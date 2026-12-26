@@ -1,0 +1,4 @@
+# Copy to infra/r2.tfbackend (ignored) and pass to every Cloudflare root:
+#   terraform init -backend-config=../r2.tfbackend
+bucket    = "encore-tf-state"
+endpoints = { s3 = "https://<cloudflare-account-id>.r2.cloudflarestorage.com" }

@@ -58,3 +58,6 @@ Encore-Handoff.md
 
 # local DJ voice audition renders (npm run voice:audition)
 /voice-auditions/
+
+# Terraform backend settings (R2 endpoint and bucket)
+infra/*.tfbackend
