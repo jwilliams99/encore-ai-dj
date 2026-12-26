@@ -22,8 +22,20 @@ The marketing page must not link to `app.hitsbyencore.com`.
 - **Glow and beat** (`glow.js`, `sound.js`): colour blobs behind the hero follow the chosen DJ. "Turn it up" plays a short loop synthesised with the Web Audio API, and the page pulses with it through the `--beat` property. Sound only ever starts from a tap.
 - **Meet the DJs** (`djs.js`): Encore's preset DJs, Roxy, Luna and Frankie. Choosing one re-themes the page, changes the beat and has the DJ speak in the example room. The names and styles are tested against the app's presets.
 - **Touches** (`motion.js`): floating reactions, magnetic buttons, tilting cards and scroll reveals.
+- **Headline scenes** (`scenes.js`): "Every _room_ / _kitchen_ / _road trip_… has a soundtrack", typed out in turn, tinting the glow until a visitor picks a DJ. Screen readers get the one steady sentence.
+- **A night in Encore** (`story.js`): on larger screens the story pins while you scroll from 7 pm to 1 am; the sky darkens and a phone shows each step. Phones, reduced motion and no-JavaScript visitors get the same steps as a list.
+- **Bento tiles**: each feature has a small CSS-only demo (queue shuffling, chat bubbles, the DJ's waveform, friends joining).
+- **Make your invite** (`invite.js`, `confetti.js`): visitors name their night and pick a DJ and a vibe; the card is drawn in the browser to download or share, with a confetti burst. Nothing is sent anywhere, the form never submits, and the invite carries no links.
 
-Without JavaScript the pages show the static room and DJ cards. Reduced motion keeps everything still, pointer effects are for mice and trackpads only, and the glow pauses while off screen.
+Without JavaScript the pages show the static room and DJ cards.
+
+### DJ voices and genre tracks
+
+`npm run generate:audio --workspace @encore/site` generates the DJs' voice lines and a 30-second instrumental track per DJ with ElevenLabs, saving them as static files in `site/src/audio/` and listing them in `site/src/js/audio-manifest.js`. The page uses whatever exists: a DJ's track replaces the synthesised beat behind "Turn it up", and their voice speaks the typed line when the music is on or "Hear" is pressed. Without the files, it falls back to the synthesised beat and typed lines.
+
+- Run it with your own key: `ELEVENLABS_API_KEY=... npm run generate:audio --workspace @encore/site`, or put the key in the root `.env`. Add `--dry-run` to see what it would make, `--only voices` or `--only tracks`, and `--force` to replace existing files. The key is never written to disk or logged.
+- The voice lines are the DJs' lines in `djs.js`; the track prompts are in `scripts/audio-plan.mjs`. The default voice is the app's DJ voice; give a DJ their own with `ENCORE_VOICE_ROXY`, `ENCORE_VOICE_LUNA` or `ENCORE_VOICE_FRANKIE`.
+- Check your ElevenLabs plan allows commercial use of generated speech and music before publishing them. Reduced motion keeps everything still, pointer effects are for mice and trackpads only, and the glow pauses while off screen.
 
 ## Publishing
 

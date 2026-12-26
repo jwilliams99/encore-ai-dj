@@ -1,4 +1,5 @@
 import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -48,6 +49,7 @@ const pages = [
 const files = [
   ['site/src/styles.css', 'styles.css'],
   ['site/src/assets/hero-friends.png', 'assets/hero-friends.png'],
+  ['site/src/assets/grain.svg', 'assets/grain.svg'],
   ['brand/variants/colour/encore-horizontal-on-light.svg', 'assets/encore-logo.svg'],
   ['brand/variants/colour/encore-horizontal-on-dark.svg', 'assets/encore-logo-on-dark.svg'],
   ['brand/web/favicon.svg', 'favicon.svg'],
@@ -74,6 +76,9 @@ for (const { slug, title, description, source } of pages) {
 
 // The site's own scripts: plain ES modules, served as they are.
 await cp(resolve(siteRoot, 'src/js'), resolve(outputRoot, 'js'), { recursive: true })
+// Generated DJ voices and genre tracks (site/scripts/generate-audio.mjs), if any.
+if (existsSync(resolve(siteRoot, 'src/audio')))
+  await cp(resolve(siteRoot, 'src/audio'), resolve(outputRoot, 'audio'), { recursive: true })
 
 for (const [source, destination] of files) {
   const outputFile = resolve(outputRoot, destination)
