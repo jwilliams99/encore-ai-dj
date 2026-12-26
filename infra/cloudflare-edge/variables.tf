@@ -11,7 +11,31 @@ variable "zone_id" {
 variable "zone_name" {
   type        = string
   default     = "hitsbyencore.com"
-  description = "The zone the app hostname lives in."
+  description = "The zone this root hardens."
+}
+
+variable "app_hostname" {
+  type        = string
+  default     = "app.hitsbyencore.com"
+  description = "The Encore app (home tunnel)."
+}
+
+variable "marketing_hostnames" {
+  type        = list(string)
+  default     = ["hitsbyencore.com", "www.hitsbyencore.com"]
+  description = "The static marketing site on Cloudflare Pages."
+}
+
+variable "app_methods" {
+  type        = list(string)
+  default     = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+  description = "HTTP methods the app accepts; anything else is blocked at the edge."
+}
+
+variable "caa_issuers" {
+  type        = list(string)
+  default     = ["letsencrypt.org", "pki.goog", "ssl.com"]
+  description = "Certificate authorities allowed to issue for the zone (those Cloudflare uses for edge certificates)."
 }
 
 variable "api_path_prefix" {
@@ -36,8 +60,8 @@ variable "requests_per_period" {
   }
 }
 
-# Free plan limits (Cloudflare docs, December 2026): one rule, path-only
-# expressions, counting by IP, a 10 s period and a 10 s block.
+# Free plan limits (Cloudflare docs, December 2026): one rate limiting rule,
+# path-only expressions, counting by IP, a 10 s period and a 10 s block.
 variable "period_seconds" {
   type        = number
   default     = 10

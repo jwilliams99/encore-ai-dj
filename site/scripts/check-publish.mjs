@@ -16,3 +16,11 @@ for (const route of routes) {
     throw new Error(`Publication blocked: the marketing page /${route}/ lacks its canonical URL`)
   }
 }
+
+const headers = await readFile(resolve(outputRoot, '_headers'), 'utf8')
+if (
+  !/Content-Security-Policy: default-src 'none';/.test(headers) ||
+  !headers.includes("frame-ancestors 'none'")
+) {
+  throw new Error('Publication blocked: the marketing site lacks its security headers')
+}

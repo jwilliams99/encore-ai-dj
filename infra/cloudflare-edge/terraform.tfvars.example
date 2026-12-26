@@ -1,4 +1,4 @@
-# Private inputs for the app edge root. Copy to terraform.tfvars (ignored).
+# Private inputs for the zone edge root. Copy to terraform.tfvars (ignored).
 account_id = "<cloudflare-account-id>"
 zone_id    = "<hitsbyencore.com-zone-id>"
 # requests_per_period = 300

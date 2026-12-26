@@ -60,14 +60,3 @@ variable "origin_secret_header" {
   sensitive   = true
   description = "Shared secret header value sent by Cloudflare to ALB to authenticate origin requests (X-Encore-Origin-Secret)"
 }
-
-variable "enable_rate_limiting" {
-  type        = bool
-  default     = false
-  description = "Retired. Edge rate limiting is owned by infra/cloudflare-app; a zone has one http_ratelimit entrypoint."
-
-  validation {
-    condition     = !var.enable_rate_limiting
-    error_message = "Edge rate limiting is owned by infra/cloudflare-app; enabling it here would fight over the zone's single rate-limit ruleset."
-  }
-}

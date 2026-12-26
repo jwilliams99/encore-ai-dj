@@ -37,11 +37,6 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "encore" {
   }
 }
 
-# DNSSEC: Cryptographically signs DNS records to prevent spoofing & cache poisoning
-resource "cloudflare_zone_dnssec" "encore" {
-  zone_id = var.cloudflare_zone_id
-}
-
 # DNS records pointing configured domains to the Cloudflare Tunnel
 resource "cloudflare_record" "encore" {
   for_each = toset(var.domains)
@@ -114,91 +109,5 @@ resource "cloudflare_zero_trust_access_policy" "oauth_callback_bypass" {
 
   include {
     everyone = true
-  }
-}
-
-# HTTP Response Headers Transform Ruleset: Injects security headers & strips server fingerprint
-resource "cloudflare_ruleset" "security_headers" {
-  zone_id     = var.cloudflare_zone_id
-  name        = "Encore HTTP Security Headers"
-  description = "Injects strict HTTP security headers and removes server fingerprint headers"
-  kind        = "zone"
-  phase       = "http_response_headers_transform"
-
-  rules {
-    action      = "rewrite"
-    expression  = "true"
-    description = "Add HSTS, nosniff, frame denial, referrer policy, permissions policy, and strip server headers"
-    enabled     = true
-
-    action_parameters {
-      headers {
-        name      = "Permissions-Policy"
-        operation = "set"
-        value     = "camera=(), microphone=(), geolocation=()"
-      }
-      headers {
-        name      = "Referrer-Policy"
-        operation = "set"
-        value     = "strict-origin-when-cross-origin"
-      }
-      headers {
-        name      = "Strict-Transport-Security"
-        operation = "set"
-        value     = "max-age=63072000; includeSubDomains; preload"
-      }
-      headers {
-        name      = "X-Content-Type-Options"
-        operation = "set"
-        value     = "nosniff"
-      }
-      headers {
-        name      = "X-Frame-Options"
-        operation = "set"
-        value     = "DENY"
-      }
-      headers {
-        name      = "X-Powered-By"
-        operation = "remove"
-      }
-    }
-  }
-}
-
-# Rate Limiting Ruleset: Protects authentication and DJ recommendation endpoints from abuse
-resource "cloudflare_ruleset" "rate_limiting" {
-  count       = var.enable_rate_limiting ? 1 : 0
-  zone_id     = var.cloudflare_zone_id
-  name        = "Encore Edge Rate Limiting"
-  description = "Protects sensitive auth endpoints and DJ recommendation generation from abuse"
-  kind        = "zone"
-  phase       = "http_ratelimit"
-
-  rules {
-    action      = "block"
-    expression  = "(http.request.uri.path wildcard \"/api/auth/*\")"
-    description = "Rate limit authentication endpoints"
-    enabled     = true
-
-    ratelimit {
-      characteristics     = ["cf.colo.id", "ip.src"]
-      period              = 60
-      requests_per_period = 10
-      mitigation_timeout  = 60
-    }
-  }
-
-  rules {
-    action      = "block"
-    expression  = "(http.request.uri.path eq \"/api/party/recommendation\")"
-    description = "Rate limit DJ recommendation endpoint"
-    enabled     = true
-
-    ratelimit {
-      characteristics     = ["cf.colo.id", "ip.src"]
-      period              = 60
-      requests_per_period = 30
-      mitigation_timeout  = 60
-    }
   }
 }

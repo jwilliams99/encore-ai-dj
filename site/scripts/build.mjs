@@ -51,6 +51,8 @@ const files = [
   ['brand/variants/colour/encore-horizontal-on-light.svg', 'assets/encore-logo.svg'],
   ['brand/variants/colour/encore-horizontal-on-dark.svg', 'assets/encore-logo-on-dark.svg'],
   ['brand/web/favicon.svg', 'favicon.svg'],
+  // Cloudflare Pages applies these security headers to every response.
+  ['site/src/_headers', '_headers'],
 ]
 
 await rm(outputRoot, { recursive: true, force: true })

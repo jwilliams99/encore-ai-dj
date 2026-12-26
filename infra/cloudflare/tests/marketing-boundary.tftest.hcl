@@ -62,13 +62,3 @@ run "other_gate_allowed" {
     error_message = "A non-marketing gate keeps both policies."
   }
 }
-
-run "legacy_rate_limit_refused" {
-  command = plan
-  variables {
-    domain               = ""
-    domains              = ["dancewithencore.com"]
-    enable_rate_limiting = true
-  }
-  expect_failures = [var.enable_rate_limiting]
-}
