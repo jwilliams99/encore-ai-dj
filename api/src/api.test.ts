@@ -1,7 +1,8 @@
+import { createLogger, createMemorySink, type Logger } from './logging/index.ts'
 import { resetSpotifyRateLimitForTesting } from './providers/rate-limit.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_CUSTOM_DJS_PER_ACCOUNT } from '@encore/contracts'
+import { MAX_CUSTOM_DJS_PER_ACCOUNT, SPOTIFY_SEARCH_MAX_LIMIT } from '@encore/contracts'
 import { resetConfigForTesting, setConfigForTesting } from './config/index.ts'
 import {
   createSongPackager,
@@ -47,6 +48,7 @@ function setup(
     packager?: SongPackager
     covers?: CoverScout
     picker?: DjPicker
+    logger?: Logger
   } = {},
 ) {
   let now = 0
@@ -108,6 +110,7 @@ function setup(
     },
     playerTokenBuckets: options.playerTokenBuckets,
     packager: options.packager,
+    logger: options.logger,
     covers: options.covers,
     picker: options.picker,
     listeningEventRepo,
@@ -3647,7 +3650,7 @@ test('when Spotify rate-limits the app, the DJ waits as told instead of retrying
   assert.equal(spotifyCalls, 1)
 })
 
-test('top-ups pick from a cached page of 20 genre songs until it is used up', async () => {
+test('top-ups pick from a cached page of genre songs until it is used up', async () => {
   const searches: string[] = []
   const page = (start: number) =>
     Array.from({ length: 20 }, (_, i) =>
@@ -3673,7 +3676,11 @@ test('top-ups pick from a cached page of 20 genre songs until it is used up', as
     assert.equal((await post('/api/party/requests', { track, djPick: true })).status, 200)
   }
   assert.deepEqual(picked, ['sp-g-0', 'sp-g-1', 'sp-g-2'])
-  assert.deepEqual(searches, ['20@0'], 'one search served all three top-ups')
+  assert.deepEqual(
+    searches,
+    [`${SPOTIFY_SEARCH_MAX_LIMIT}@0`],
+    'one search served all three top-ups',
+  )
 })
 
 test('a used-up genre page leads to the next page, and played songs are never picked again', async () => {
@@ -3699,7 +3706,7 @@ test('a used-up genre page leads to the next page, and played songs are never pi
     await post('/api/party/rotation', { genre: 'metalcore', offset: 0 })
   ).json()
   assert.equal(track.id, 'sp-next')
-  assert.deepEqual(searches, ['0', '20'])
+  assert.deepEqual(searches, ['0', String(SPOTIFY_SEARCH_MAX_LIMIT)])
 })
 
 test('song lookups are cached: repeats and "not found" are free, failures are retried', async () => {
@@ -3858,4 +3865,40 @@ test('every mute and unmute is recorded, private to the account, newest first', 
   const cleared = await send('DELETE', '/api/library/mute-events')
   assert.deepEqual(await cleared.json(), { deleted: 4 })
   assert.deepEqual(await events(host.sessionCookie), [])
+})
+
+// Spotify rejects a search limit above 10 for this app ("Invalid limit").
+const spotifyLike = (url: string) => {
+  const limit = Number(new URL(url).searchParams.get('limit'))
+  if (limit > 10) return json({ error: { status: 400, message: 'Invalid limit' } }, 400)
+  return json({ tracks: { items: [genreHit('lim-1', 'Sinner', 'Memphis May Fire')] } })
+}
+
+test('the genre search asks Spotify for no more songs than it allows', async () => {
+  const stack = setup({ handler: async (url) => spotifyLike(url) })
+  const room = await blastBeatsRoom(stack, 'search-limit-host')
+  const response = await room.post('/api/party/rotation', { genre: 'dance', offset: 0 })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).track.id, 'lim-1')
+})
+
+test('a failed DJ pick logs why, with the Spotify status, and no token', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, format: 'json' })
+  const stack = setup({
+    logger,
+    handler: async () => json({ error: { status: 400, message: 'Invalid limit' } }, 400),
+  })
+  const room = await blastBeatsRoom(stack, 'pick-log-host')
+  const response = await room.post('/api/party/rotation', { genre: 'dance', offset: 0 })
+  assert.equal(response.status, 502)
+  const records = sink.lines.map((line) => JSON.parse(line))
+  const failure = records.find((r) => r.msg === 'dj_pick_failed')
+  assert.ok(failure, 'a dj_pick_failed warning is logged')
+  assert.equal(failure.level, 'warn')
+  assert.equal(failure.route, '/api/party/rotation')
+  assert.equal(failure.reason, 'spotify_search_failed')
+  assert.equal(failure.spotify_status, 400)
+  assert.equal(failure.spotify_message, 'Invalid limit')
+  assert.ok(!sink.lines.join('\n').includes('at-pick-log-host'), 'no access token in the logs')
 })

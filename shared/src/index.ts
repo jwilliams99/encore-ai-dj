@@ -24,6 +24,9 @@ export const OPENROUTER_TIMEOUT_MS = 15000
 // room inside the 10-second request limit. The AI keeps working: its late
 // batch of ideas serves the room's next picks.
 export const DJ_PICK_TIMEOUT_MS = 7000
+// The most songs one Spotify search may return: Spotify answers "Invalid
+// limit" (400) above this for apps in development mode.
+export const SPOTIFY_SEARCH_MAX_LIMIT = 10
 // Room page timings (the browser bundle cannot read the server's config).
 // How long a status bar message shows.
 export const STATUS_MESSAGE_MS = 5000

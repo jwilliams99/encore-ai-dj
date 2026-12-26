@@ -139,6 +139,28 @@ const spotifySearchSchema = z.object({
   }),
 })
 
+// A Spotify search Spotify refused, with its status and short reason for the logs.
+export class SpotifySearchError extends Error {
+  readonly status: number
+  readonly detail: string
+  constructor(status: number, detail: string) {
+    super('Genre search unavailable')
+    this.name = 'SpotifySearchError'
+    this.status = status
+    this.detail = detail
+  }
+}
+
+async function spotifyErrorDetail(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: { message?: unknown } }
+    const message = body?.error?.message
+    return typeof message === 'string' ? message.slice(0, 200) : ''
+  } catch {
+    return ''
+  }
+}
+
 type SearchTrack = z.infer<typeof spotifySearchSchema>['tracks']['items'][number]
 
 const albumArt = (track: SearchTrack) => track.album?.images.find(Boolean)?.url ?? null
@@ -461,7 +483,8 @@ export async function searchRotation(
       },
       fetcher,
     )
-    if (!response.ok) throw new Error('Genre search unavailable')
+    if (!response.ok)
+      throw new SpotifySearchError(response.status, await spotifyErrorDetail(response))
     items = spotifySearchSchema.parse(await response.json()).tracks.items
     await cache?.set(key, items, config().cache.genreTtlMs)
   }

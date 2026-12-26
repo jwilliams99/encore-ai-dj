@@ -1,3 +1,4 @@
+import { createLogger, type Logger } from './logging/index.ts'
 import {
   InMemoryMuteEventRepository,
   type MuteEventRepository,
@@ -68,6 +69,7 @@ import {
   providerPolicy,
   resolveSpotifyTrack,
   searchRotation,
+  SpotifySearchError,
   SpotifyInsufficientScopeError,
   spotifyPlaylists,
   spotifyRecent,
@@ -179,6 +181,8 @@ export type ApiOptions = {
   covers?: CoverScout
   // The AI DJ's picks for the queue (genre search is the fallback).
   picker?: DjPicker
+  // Where the API's own warnings go (defaults to the JSON log on stdout).
+  logger?: Logger
 }
 
 // A slow AI pick gives way to the fallback in time (null after
@@ -194,13 +198,24 @@ type ProactiveResult = {
 async function withinPickTime<T extends { track: { id: string; artist: string } }>(
   pick: Promise<T | null>,
   blocklist: Blocklist,
+  log: Logger,
 ): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
+  const timeoutMs = config().dj.pickTimeoutMs
   const deadline = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), config().dj.pickTimeoutMs)
+    timer = setTimeout(() => {
+      log.warn('dj_model_pick_timed_out', { timeout_ms: timeoutMs })
+      resolve(null)
+    }, timeoutMs)
   })
   try {
-    const chosen = await Promise.race([pick.catch(() => null), deadline])
+    const chosen = await Promise.race([
+      pick.catch((err: unknown) => {
+        log.warn('dj_model_pick_failed', { error: (err as Error)?.message ?? String(err) })
+        return null
+      }),
+      deadline,
+    ])
     return chosen && !blocklist.blocks(chosen.track) ? chosen : null
   } finally {
     clearTimeout(timer)
@@ -261,6 +276,26 @@ async function classifyPlayFailure(res: Response): Promise<PlaybackFailureReason
 // Invitations are temporary guest capabilities, never part of a URL sent to the server.
 export function createApi(auth: Auth, options: ApiOptions = {}) {
   const { clock = Date.now, fetcher = fetch } = options
+  const log =
+    options.logger ??
+    createLogger({
+      service: 'encore-api',
+      env: config().server.env,
+      component: 'api',
+      format: config().server.logFormat,
+    })
+  // Why a proactive DJ pick failed, alongside the request's 502 line.
+  const logPickFailure = (route: string, err: unknown) => {
+    const fields: Record<string, unknown> = { route, error: (err as Error)?.message ?? String(err) }
+    if (err instanceof SpotifySearchError) {
+      fields.reason = 'spotify_search_failed'
+      fields.spotify_status = err.status
+      if (err.detail) fields.spotify_message = err.detail
+    } else if ((err as Error)?.message === 'Spotify access unavailable') {
+      fields.reason = 'spotify_token_unavailable'
+    } else fields.reason = 'unexpected'
+    log.warn('dj_pick_failed', fields)
+  }
   const listeningItemRepo = options.listeningItemRepo ?? new InMemoryListeningItemRepository()
   const trackPlayRepo = options.trackPlayRepo ?? new InMemoryTrackPlayRepository()
   const roomRepo = options.roomRepo ?? new InMemoryRoomRepository()
@@ -328,6 +363,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       const pick = await withinPickTime(
         options.picker.next({ roomId: room.id, dj: room.dj, excluded, allowed }),
         blocklist,
+        log,
       )
       if (pick) {
         const track = roomTrackSchema.parse(pick.track)
@@ -356,8 +392,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         result = await searchRotation(token, genre, page, excluded, fetcher, allowed, lookupCache)
       }
     } catch (err) {
-      if (err instanceof SpotifyRateLimitError) throw err
-      throw new Error('Genre search unavailable')
+      if (err instanceof SpotifyRateLimitError || err instanceof SpotifySearchError) throw err
+      throw new Error('Genre search unavailable', { cause: err })
     }
     return {
       genre,
@@ -1293,6 +1329,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         result = await proactivePick(room, req, now)
       } catch (err) {
         if (err instanceof SpotifyRateLimitError) return spotifyBusy(err)
+        logPickFailure(path, err)
         return error(502, (err as Error).message || 'Genre search unavailable')
       }
       const pick = result.pick
@@ -1496,6 +1533,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         result = await proactivePick(room, req, now)
       } catch (err) {
         if (err instanceof SpotifyRateLimitError) return spotifyBusy(err)
+        logPickFailure(path, err)
         return error(502, 'The DJ could not reach Spotify. Try again shortly.')
       }
       const pick = result.pick

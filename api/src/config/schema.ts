@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import {
+  SPOTIFY_SEARCH_MAX_LIMIT,
   coverIntervalMinutesSchema,
   MAX_CUSTOM_DJS_PER_ACCOUNT,
   MAX_DJ_QUEUE_DEPTH,
@@ -143,8 +144,8 @@ export const configSchema = z
         spotifyApiBase: httpUrl,
         spotifyAccountsBase: httpUrl,
         listenBrainzApiBase: httpUrl,
-        // Songs fetched per Spotify genre search (Spotify allows at most 50).
-        genrePageSize: positiveInt.max(50),
+        // Songs fetched per Spotify genre search; Spotify refuses more than this.
+        genrePageSize: positiveInt.max(SPOTIFY_SEARCH_MAX_LIMIT),
         // The pause after a Spotify 429 that gives no Retry-After.
         spotifyDefaultRetryAfterMs: positiveInt,
       })

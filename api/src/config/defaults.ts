@@ -14,6 +14,7 @@ import {
   MAX_TOTAL_ACTIVE_ROOMS,
   OPENROUTER_TIMEOUT_MS,
   DJ_PICK_TIMEOUT_MS,
+  SPOTIFY_SEARCH_MAX_LIMIT,
   PENDING_RECOMMENDATION_TTL_MS,
   PLAYBACK_EVENT_RETENTION_MS,
   PLAYER_TOKEN_RATE_LIMIT_PER_MINUTE,
@@ -91,7 +92,7 @@ export function defaultConfig(): EncoreConfig {
       spotifyApiBase: 'https://api.spotify.com',
       spotifyAccountsBase: 'https://accounts.spotify.com',
       listenBrainzApiBase: 'https://api.listenbrainz.org',
-      genrePageSize: 20,
+      genrePageSize: SPOTIFY_SEARCH_MAX_LIMIT,
       spotifyDefaultRetryAfterMs: 30_000,
     },
     cache: {

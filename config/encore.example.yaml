@@ -62,7 +62,7 @@
 #   spotifyApiBase: https://api.spotify.com
 #   spotifyAccountsBase: https://accounts.spotify.com
 #   listenBrainzApiBase: https://api.listenbrainz.org
-#   genrePageSize: 20                 # songs per Spotify genre search (max 50)
+#   genrePageSize: 10                 # songs per Spotify genre search (Spotify allows at most 10)
 #   spotifyDefaultRetryAfterMs: 30000 # pause after a Spotify 429 without Retry-After
 
 # Spotify lookup cache: Redis when redisUrl is set, otherwise in memory.

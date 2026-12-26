@@ -8,6 +8,7 @@ import {
   CHAT_RATE_LIMIT_PER_MINUTE,
   MAX_CUSTOM_DJS_PER_ACCOUNT,
   MAX_OPERATOR_PROMPT_LENGTH,
+  SPOTIFY_SEARCH_MAX_LIMIT,
 } from '@encore/contracts'
 import { defaultConfig } from './defaults.ts'
 import { ConfigError, DEFAULT_CONFIG_FILE, envNameFor, loadConfig } from './load.ts'
@@ -359,4 +360,13 @@ test('the DJ queue depth defaults to 5, honours file and environment, and has a 
       bad,
     )
   }
+})
+
+test('the genre search page cannot exceed what Spotify accepts', () => {
+  assert.equal(load().config.providers.genrePageSize, SPOTIFY_SEARCH_MAX_LIMIT)
+  const issues = issuesOf(() => load({}, 'providers:\n  genrePageSize: 20\n'))
+  assert.ok(
+    issues.some((issue) => issue.includes('providers.genrePageSize')),
+    issues.join('; '),
+  )
 })
