@@ -73,3 +73,21 @@ variable "mitigation_timeout_seconds" {
   default     = 10
   description = "How long an IP stays blocked. The Free plan allows only 10 for block."
 }
+
+variable "challenge_tor_on_app" {
+  type        = bool
+  default     = true
+  description = "Show a managed challenge to app visitors arriving through Tor."
+}
+
+variable "domain_sends_email" {
+  type        = bool
+  default     = false
+  description = "The zone neither sends nor receives email. While false, null MX, SPF -all, DMARC reject and an empty DKIM key stop anyone spoofing it."
+}
+
+variable "bot_fight_mode" {
+  type        = bool
+  default     = true
+  description = "Bot Fight Mode (already on for the zone). On the Free plan it cannot be bypassed per path, so a native client such as a TV app may be challenged; turn off only if that happens."
+}

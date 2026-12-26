@@ -43,8 +43,8 @@ run "hardened_zone" {
     error_message = "CAA must allow only Cloudflare's certificate authorities, for names and wildcards."
   }
   assert {
-    condition     = length(cloudflare_ruleset.waf_custom.rules) <= 5 && alltrue([for r in cloudflare_ruleset.waf_custom.rules : r.action == "block" && r.enabled])
-    error_message = "WAF custom rules must fit the Free plan's five and all block."
+    condition     = length(cloudflare_ruleset.waf_custom.rules) <= 5 && alltrue([for r in slice(cloudflare_ruleset.waf_custom.rules, 0, 3) : r.action == "block" && r.enabled])
+    error_message = "WAF custom rules must fit the Free plan's five, and the probe and method rules must block."
   }
   assert {
     condition     = strcontains(cloudflare_ruleset.waf_custom.rules[0].expression, "\"/.env\"") && strcontains(cloudflare_ruleset.waf_custom.rules[0].expression, "\"/.git\"")
@@ -70,8 +70,40 @@ run "hardened_zone" {
     error_message = "One per-IP API rate limit within the Free plan's limits."
   }
   assert {
+    condition = (
+      cloudflare_ruleset.waf_custom.rules[3].action == "managed_challenge" &&
+      strcontains(cloudflare_ruleset.waf_custom.rules[3].expression, "ip.src.continent eq \"T1\"") &&
+      strcontains(cloudflare_ruleset.waf_custom.rules[3].expression, "app.hitsbyencore.com")
+    )
+    error_message = "Tor visitors to the app must be challenged."
+  }
+  assert {
+    condition     = cloudflare_bot_management.edge.ai_bots_protection == "block" && cloudflare_bot_management.edge.fight_mode && cloudflare_bot_management.edge.enable_js
+    error_message = "AI crawlers must be blocked, with Bot Fight Mode and JavaScript detections kept on."
+  }
+  assert {
+    condition = (
+      one(cloudflare_record.null_mx).type == "MX" && one(cloudflare_record.null_mx).content == "." && one(cloudflare_record.null_mx).priority == 0 &&
+      cloudflare_record.no_mail_txt["spf"].content == "\"v=spf1 -all\"" &&
+      strcontains(cloudflare_record.no_mail_txt["dmarc"].content, "p=reject") &&
+      cloudflare_record.no_mail_txt["dmarc"].name == "_dmarc.hitsbyencore.com"
+    )
+    error_message = "A domain that sends no mail must publish null MX, SPF -all and DMARC reject."
+  }
+  assert {
     condition     = contains([for h in one(one(cloudflare_ruleset.security_headers.rules).action_parameters).headers : h.name], "Strict-Transport-Security")
     error_message = "HSTS must be set on every host."
+  }
+}
+
+run "mail_records_removed_if_the_domain_sends_email" {
+  command = plan
+  variables {
+    domain_sends_email = true
+  }
+  assert {
+    condition     = length(cloudflare_record.null_mx) == 0 && length(cloudflare_record.no_mail_txt) == 0
+    error_message = "Anti-spoofing records must not block a domain that sends email."
   }
 }
 

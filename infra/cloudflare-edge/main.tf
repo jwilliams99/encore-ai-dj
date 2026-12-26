@@ -24,7 +24,8 @@ data "cloudflare_zone" "edge" {
 
 # TLS and HTTPS. Full (strict) validates origin certificates (Pages; the app
 # is reached through a tunnel). 0-RTT is off because early data can be
-# replayed. Settings that rewrite HTML or inject scripts stay off so the
+# replayed. Custom TLS 1.2 cipher suites need Advanced Certificate Manager
+# (paid), so Cloudflare's defaults apply. Settings that rewrite HTML or inject scripts stay off so the
 # sites' Content-Security-Policies hold. WebSockets are needed for chat.
 resource "cloudflare_zone_settings_override" "edge" {
   zone_id = data.cloudflare_zone.edge.zone_id
@@ -44,6 +45,12 @@ resource "cloudflare_zone_settings_override" "edge" {
     email_obfuscation        = "off"
     server_side_exclude      = "off"
     rocket_loader            = "off"
+  }
+
+  # The provider never fills initial_settings on this zone, which otherwise
+  # shows as a change on every plan even when no setting differs.
+  lifecycle {
+    ignore_changes = [initial_settings]
   }
 }
 
@@ -67,7 +74,7 @@ resource "cloudflare_record" "caa" {
   }
 }
 
-# WAF custom rules (the Free plan allows five).
+# WAF custom rules (the Free plan allows five; four are used).
 resource "cloudflare_ruleset" "waf_custom" {
   zone_id     = data.cloudflare_zone.edge.zone_id
   name        = "Encore edge firewall"
@@ -95,13 +102,60 @@ resource "cloudflare_ruleset" "waf_custom" {
     enabled     = true
     expression  = "(http.host eq \"${var.app_hostname}\" and not http.request.method in {${local.app_methods}})"
   }
+
+  rules {
+    action      = "managed_challenge"
+    description = "Challenge app visitors arriving through Tor"
+    enabled     = var.challenge_tor_on_app
+    expression  = "(http.host eq \"${var.app_hostname}\" and ip.src.continent eq \"T1\")"
+  }
+}
+
+# Bots: AI crawlers are blocked, JavaScript detections are on and Bot Fight
+# Mode stays on (as it already was). On the Free plan Bot Fight Mode cannot be
+# bypassed per path; see var.bot_fight_mode.
+resource "cloudflare_bot_management" "edge" {
+  zone_id            = data.cloudflare_zone.edge.zone_id
+  enable_js          = true
+  fight_mode         = var.bot_fight_mode
+  ai_bots_protection = "block"
+}
+
+# The zone sends and receives no email. Publish that, so mail claiming to be
+# from it is rejected: null MX (RFC 7505), SPF that authorises no sender,
+# DMARC reject and an empty DKIM key for every selector.
+resource "cloudflare_record" "null_mx" {
+  count    = var.domain_sends_email ? 0 : 1
+  zone_id  = data.cloudflare_zone.edge.zone_id
+  name     = var.zone_name
+  type     = "MX"
+  content  = "."
+  priority = 0
+  ttl      = 3600
+  comment  = "No mail (RFC 7505). Managed by infra/cloudflare-edge"
+}
+
+resource "cloudflare_record" "no_mail_txt" {
+  for_each = var.domain_sends_email ? {} : {
+    spf   = { name = var.zone_name, content = "\"v=spf1 -all\"" }
+    dmarc = { name = "_dmarc.${var.zone_name}", content = "\"v=DMARC1; p=reject; sp=reject; adkim=s; aspf=s\"" }
+    dkim  = { name = "*._domainkey.${var.zone_name}", content = "\"v=DKIM1; p=\"" }
+  }
+  zone_id = data.cloudflare_zone.edge.zone_id
+  name    = each.value.name
+  type    = "TXT"
+  content = each.value.content
+  ttl     = 3600
+  comment = "No mail. Managed by infra/cloudflare-edge"
 }
 
 # Per-IP flood protection for the app API. The Free plan cannot match on
-# hostname, so the rule matches the API path, which only the app serves.
+# hostname, so the rule matches the API path, which only the app serves. The
+# Free plan allows one rate limiting rule; this replaced the leaked-credential
+# check, which never fires because Encore has no passwords (Spotify sign-in).
 resource "cloudflare_ruleset" "app_rate_limit" {
   zone_id     = data.cloudflare_zone.edge.zone_id
-  name        = "Encore app rate limiting"
+  name        = "default" # Cloudflare's entrypoint name; renaming would force a replacement
   description = "Per-IP flood protection for the Encore API"
   kind        = "zone"
   phase       = "http_ratelimit"
