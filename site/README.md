@@ -1,6 +1,6 @@
 # Encore marketing site
 
-`site/` is the independent static website for `hitsbyencore.com` and `www.hitsbyencore.com`. The apex domain is canonical on every page. The site follows the approved people-led homepage concept, with a shared footer and supporting pages. Advanced interactions will follow separately.
+`site/` is the independent static website for `hitsbyencore.com` and `www.hitsbyencore.com`. The apex domain is canonical on every page. The site follows the approved people-led homepage concept, with a shared footer and supporting pages.
 
 From the repository root, run `npm ci` and `npm run build:site`. The build writes `site/dist`, ready for Cloudflare Pages with:
 
@@ -13,6 +13,17 @@ The build copies the approved horizontal logos and favicon from `brand/`, togeth
 The Terms, Privacy and Contact pages contain conspicuously fictional sample operator and contact details. They are temporary draft copy, accepted for this site stage; replace them before relying on these pages as final legal or contact information. Cloudflare Web Analytics is planned but no beacon is included in this build.
 
 The marketing page must not link to `app.hitsbyencore.com`.
+
+## Interactions
+
+`site/src/js/` holds plain ES modules, served as they are with no bundler or third-party code. The content security policy allows only the site's own scripts (`script-src 'self'`), so pages carry no inline scripts, event handlers or style attributes; scripts set styles only through CSS custom properties.
+
+- **Example room** (`party.js`, drawn by `party-view.js`): a made-up Encore room in the hero where guests join, request, vote and chat, and the DJ introduces each song. Visitors can add a song, vote, react or pause it. The songs and artists are invented; no catalogue or Spotify data is used.
+- **Glow and beat** (`glow.js`, `sound.js`): colour blobs behind the hero follow the chosen DJ. "Turn it up" plays a short loop synthesised with the Web Audio API, and the page pulses with it through the `--beat` property. Sound only ever starts from a tap.
+- **Meet the DJs** (`djs.js`): Encore's preset DJs, Roxy, Luna and Frankie. Choosing one re-themes the page, changes the beat and has the DJ speak in the example room. The names and styles are tested against the app's presets.
+- **Touches** (`motion.js`): floating reactions, magnetic buttons, tilting cards and scroll reveals.
+
+Without JavaScript the pages show the static room and DJ cards. Reduced motion keeps everything still, pointer effects are for mice and trackpads only, and the glow pauses while off screen.
 
 ## Publishing
 

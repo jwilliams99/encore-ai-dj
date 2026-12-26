@@ -4,8 +4,8 @@ import test from 'node:test'
 import { URL } from 'node:url'
 
 // Cloudflare Pages applies site/dist/_headers to every response. The marketing
-// site is static, with no scripts, inline styles or third-party resources, so
-// its policy can deny everything it does not use.
+// site is static: its own scripts and styles only, with no inline code or
+// third-party resources, so its policy can deny everything it does not use.
 const headersFile = () => readFileSync(new URL('../src/_headers', import.meta.url), 'utf8')
 
 const headerFor = (name) => {
@@ -34,7 +34,7 @@ test('the marketing CSP denies everything the static site does not use', () => {
       }),
   )
   assert.equal(directives['default-src'], "'none'")
-  assert.equal(directives['script-src'], undefined, 'the site runs no scripts')
+  assert.equal(directives['script-src'], "'self'", "only the site's own scripts run")
   assert.equal(directives['style-src'], "'self'")
   assert.equal(directives['img-src'], "'self'")
   assert.equal(directives['frame-ancestors'], "'none'")

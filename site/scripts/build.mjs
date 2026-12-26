@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -71,6 +71,9 @@ for (const { slug, title, description, source } of pages) {
   await mkdir(dirname(outputFile), { recursive: true })
   await writeFile(outputFile, html)
 }
+
+// The site's own scripts: plain ES modules, served as they are.
+await cp(resolve(siteRoot, 'src/js'), resolve(outputRoot, 'js'), { recursive: true })
 
 for (const [source, destination] of files) {
   const outputFile = resolve(outputRoot, destination)

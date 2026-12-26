@@ -17,6 +17,11 @@ for (const route of routes) {
   }
 }
 
+// The pages load /js/site.js; a build without it would ship dead buttons.
+await readFile(resolve(outputRoot, 'js', 'site.js'), 'utf8').catch(() => {
+  throw new Error('Publication blocked: the marketing site script is missing')
+})
+
 const headers = await readFile(resolve(outputRoot, '_headers'), 'utf8')
 if (
   !/Content-Security-Policy: default-src 'none';/.test(headers) ||

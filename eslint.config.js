@@ -40,4 +40,27 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // The marketing site's own scripts run in the browser.
+    files: ['site/src/js/**/*.js'],
+    languageOptions: {
+      globals: Object.fromEntries(
+        [
+          'cancelAnimationFrame',
+          'clearInterval',
+          'document',
+          'IntersectionObserver',
+          'requestAnimationFrame',
+          'setInterval',
+          'setTimeout',
+          'window',
+        ].map((name) => [name, 'readonly']),
+      ),
+    },
+  },
+  {
+    // Site build scripts and tests run in Node.
+    files: ['site/scripts/**/*.mjs'],
+    languageOptions: { globals: { URL: 'readonly' } },
+  },
 )
