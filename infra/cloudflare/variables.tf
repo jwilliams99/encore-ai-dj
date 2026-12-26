@@ -64,5 +64,10 @@ variable "origin_secret_header" {
 variable "enable_rate_limiting" {
   type        = bool
   default     = false
-  description = "Enable edge WAF rate limiting ruleset (requires Zone WAF Edit permission on API token)"
+  description = "Retired. Edge rate limiting is owned by infra/cloudflare-app; a zone has one http_ratelimit entrypoint."
+
+  validation {
+    condition     = !var.enable_rate_limiting
+    error_message = "Edge rate limiting is owned by infra/cloudflare-app; enabling it here would fight over the zone's single rate-limit ruleset."
+  }
 }
