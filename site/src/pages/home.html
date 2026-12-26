@@ -8,33 +8,80 @@
       height="992"
       fetchpriority="high"
     />
-    <div class="queue-card" role="group" aria-label="Illustration of a shared music queue">
-      <div class="queue-heading">
-        <span>Shared queue</span>
-        <svg viewBox="0 0 40 40" fill="none" aria-hidden="true">
-          <path d="m4 14 16-9 16 9-16 9L4 14Zm0 8 16 9 16-9M4 29l16 9 16-9" />
-        </svg>
+    <canvas class="hero-glow" data-glow aria-hidden="true"></canvas>
+    <div class="room-card" data-party role="group" aria-label="An example Encore room">
+      <div class="room-top">
+        <span class="room-live"><span class="live-dot" aria-hidden="true"></span>Live</span>
+        <span class="room-name">Friday night</span>
+        <ul class="room-guests" data-party-guests aria-label="4 people in the room">
+          <li class="avatar avatar-one">M</li>
+          <li class="avatar avatar-two">T</li>
+          <li class="avatar avatar-three">P</li>
+          <li class="avatar avatar-four">S</li>
+        </ul>
       </div>
-      <ol>
+      <div class="now-playing">
+        <span class="album album-one" data-party-art></span>
+        <div class="now-playing-text">
+          <span class="now-playing-label">Now playing</span>
+          <strong data-party-title>Golden Hour</strong>
+          <span data-party-artist>The Velvet Hours</span>
+        </div>
+        <span class="eq" aria-hidden="true"
+          ><span></span><span></span><span></span><span></span
+        ></span>
+      </div>
+      <div class="progress" aria-hidden="true"><span data-party-progress></span></div>
+      <p class="room-heading">Up next</p>
+      <ol class="room-queue" data-party-queue aria-label="Up next">
         <li>
-          <span class="album album-one"></span><span>Golden Hour</span
-          ><span aria-hidden="true">•••</span>
+          <span class="album album-two"></span>
+          <span class="song"><strong>Next to You</strong><small>added by Mia</small></span>
+          <span class="vote">▲ 3</span>
         </li>
         <li>
-          <span class="album album-two"></span><span>Next to You</span
-          ><span aria-hidden="true">•••</span>
-        </li>
-        <li>
-          <span class="album album-three"></span><span>City Drift</span
-          ><span aria-hidden="true">•••</span>
+          <span class="album album-three"></span>
+          <span class="song"><strong>City Drift</strong><small>added by Theo</small></span>
+          <span class="vote">▲ 2</span>
         </li>
       </ol>
+      <ul class="room-chat" data-party-chat aria-label="Room chat">
+        <li><strong>Priya</strong> <span>this one!! 🔥</span></li>
+        <li class="is-dj">
+          <strong>Roxy</strong> <span>Up next: Next to You, requested by Mia.</span>
+        </li>
+      </ul>
+      <div class="room-actions" data-party-actions hidden>
+        <button class="chip" type="button" data-party-add>+ Add a song</button>
+        <span class="reactions">
+          <button type="button" data-react="🔥" aria-label="React with fire">🔥</button>
+          <button type="button" data-react="💜" aria-label="React with a heart">💜</button>
+          <button type="button" data-react="🙌" aria-label="React with raised hands">🙌</button>
+        </span>
+        <button class="chip chip-quiet" type="button" data-party-pause aria-pressed="false">
+          Pause
+        </button>
+      </div>
     </div>
   </div>
   <div class="hero-copy">
     <h1 id="hero-title">Every room<br />has a<br />soundtrack.</h1>
     <p>Make yours together.</p>
-    <a class="button hero-cta" href="#product">Explore Encore</a>
+    <div class="hero-actions">
+      <a class="button hero-cta" href="#product">Explore Encore</a>
+      <button
+        class="button button-ghost sound-toggle"
+        type="button"
+        data-sound
+        data-sound-start="Turn it up"
+        data-sound-stop="Turn it down"
+        aria-pressed="false"
+        hidden
+      >
+        <span class="sound-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span data-sound-label>Turn it up</span>
+      </button>
+    </div>
   </div>
 </section>
 
@@ -70,6 +117,55 @@
       <p>Get fresh picks and keep the music flowing with a genre-aware DJ.</p>
     </article>
   </div>
+</section>
+
+<section class="dj-picker" id="djs" aria-labelledby="djs-title">
+  <p class="eyebrow">Meet the DJs</p>
+  <h2 id="djs-title">Pick a DJ.<br />Set the night.</h2>
+  <p class="dj-intro">
+    Every room has a DJ with a style of their own. They keep the music flowing between requests and
+    say a few words along the way.
+  </p>
+  <div class="dj-records">
+    <article class="dj-record" data-dj="roxy">
+      <button class="dj-pick" type="button" data-dj-pick aria-pressed="true">
+        <span class="vinyl" aria-hidden="true"><span class="vinyl-label"></span></span>
+        <span class="dj-name">Roxy</span>
+        <span class="dj-style">Indie dance</span>
+      </button>
+      <p class="dj-line" data-dj-line>
+        “Right, shoes on. I’m starting us somewhere bright and bouncy.”
+      </p>
+    </article>
+    <article class="dj-record" data-dj="luna">
+      <button class="dj-pick" type="button" data-dj-pick aria-pressed="false">
+        <span class="vinyl" aria-hidden="true"><span class="vinyl-label"></span></span>
+        <span class="dj-name">Luna</span>
+        <span class="dj-style">Downtempo</span>
+      </button>
+      <p class="dj-line" data-dj-line>“Let’s take it slow. Something warm to ease us in.”</p>
+    </article>
+    <article class="dj-record" data-dj="frankie">
+      <button class="dj-pick" type="button" data-dj-pick aria-pressed="false">
+        <span class="vinyl" aria-hidden="true"><span class="vinyl-label"></span></span>
+        <span class="dj-name">Frankie</span>
+        <span class="dj-style">Disco</span>
+      </button>
+      <p class="dj-line" data-dj-line>“Glitter’s out, groove’s on. Four on the floor all night.”</p>
+    </article>
+  </div>
+  <button
+    class="button sound-toggle dj-listen"
+    type="button"
+    data-sound
+    data-sound-start="Hear {dj}’s groove"
+    data-sound-stop="Stop the music"
+    aria-pressed="false"
+    hidden
+  >
+    <span class="sound-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+    <span data-sound-label>Hear Roxy’s groove</span>
+  </button>
 </section>
 
 <section class="how-it-works" id="how-it-works" aria-labelledby="how-title">
