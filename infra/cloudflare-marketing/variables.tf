@@ -25,3 +25,9 @@ variable "app_hostname" {
   default     = "app.hitsbyencore.com"
   description = "The Encore app hostname, served by the home tunnel. This root never manages it; it is checked only to keep the marketing hostnames apart from it."
 }
+
+variable "www_redirect" {
+  type        = bool
+  default     = true
+  description = "301-redirect www to the apex. Needs the Single Redirect: Edit token permission; when false, www serves the site directly (pages carry a canonical link to the apex)."
+}

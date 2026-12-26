@@ -45,8 +45,10 @@ resource "cloudflare_record" "marketing" {
   comment  = "Marketing site on Cloudflare Pages (managed by infra/cloudflare-marketing)"
 }
 
-# www is attached to Pages too, but visitors are sent to the canonical apex.
+# www is attached to Pages too; with www_redirect, visitors are sent to the
+# canonical apex.
 resource "cloudflare_ruleset" "www_to_apex" {
+  count       = var.www_redirect ? 1 : 0
   zone_id     = data.cloudflare_zone.marketing.zone_id
   name        = "Marketing canonical host"
   description = "Redirect www to the canonical marketing apex"

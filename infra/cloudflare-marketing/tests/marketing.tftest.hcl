@@ -10,8 +10,9 @@ mock_provider "cloudflare" {
 }
 
 variables {
-  account_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  zone_id    = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  account_id   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  zone_id      = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  www_redirect = true
 }
 
 run "apex_and_www_on_pages" {
@@ -36,11 +37,22 @@ run "apex_and_www_on_pages" {
   }
   assert {
     condition = (
-      cloudflare_ruleset.www_to_apex.phase == "http_request_dynamic_redirect" &&
-      one(cloudflare_ruleset.www_to_apex.rules).expression == "(http.host eq \"www.hitsbyencore.com\")" &&
-      one(one(one(cloudflare_ruleset.www_to_apex.rules).action_parameters).from_value).status_code == 301
+      one(cloudflare_ruleset.www_to_apex).phase == "http_request_dynamic_redirect" &&
+      one(one(cloudflare_ruleset.www_to_apex).rules).expression == "(http.host eq \"www.hitsbyencore.com\")" &&
+      one(one(one(one(cloudflare_ruleset.www_to_apex).rules).action_parameters).from_value).status_code == 301
     )
     error_message = "www must permanently redirect to the apex."
+  }
+}
+
+run "www_served_directly_without_redirect" {
+  command = plan
+  variables {
+    www_redirect = false
+  }
+  assert {
+    condition     = length(cloudflare_ruleset.www_to_apex) == 0 && contains(keys(cloudflare_record.marketing), "www.hitsbyencore.com")
+    error_message = "Without the redirect, www must still point at Pages and no ruleset is created."
   }
 }
 
