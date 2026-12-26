@@ -1,0 +1,77 @@
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repositoryRoot = resolve(siteRoot, '..')
+const outputRoot = resolve(siteRoot, 'dist')
+
+const pages = [
+  {
+    slug: '',
+    title: 'Encore — Your music. Your DJ.',
+    description: 'Encore brings your music and your people together.',
+    source: 'home.html',
+  },
+  {
+    slug: 'about',
+    title: 'About Encore',
+    description: 'Our point of view on music and connection.',
+    source: 'about.html',
+  },
+  {
+    slug: 'terms',
+    title: 'Terms of Service — Encore',
+    description: 'Draft terms for the Encore marketing website.',
+    source: 'terms.html',
+  },
+  {
+    slug: 'privacy',
+    title: 'Privacy — Encore',
+    description: 'How the Encore marketing website handles information.',
+    source: 'privacy.html',
+  },
+  {
+    slug: 'accessibility',
+    title: 'Accessibility — Encore',
+    description: 'Our approach to an accessible Encore website.',
+    source: 'accessibility.html',
+  },
+  {
+    slug: 'contact',
+    title: 'Contact — Encore',
+    description: 'How to get in touch with Encore.',
+    source: 'contact.html',
+  },
+]
+
+const files = [
+  ['site/src/styles.css', 'styles.css'],
+  ['site/src/assets/hero-friends.png', 'assets/hero-friends.png'],
+  ['brand/variants/colour/encore-horizontal-on-light.svg', 'assets/encore-logo.svg'],
+  ['brand/variants/colour/encore-horizontal-on-dark.svg', 'assets/encore-logo-on-dark.svg'],
+  ['brand/web/favicon.svg', 'favicon.svg'],
+]
+
+await rm(outputRoot, { recursive: true, force: true })
+
+const layout = await readFile(resolve(siteRoot, 'src/layout.html'), 'utf8')
+
+for (const { slug, title, description, source } of pages) {
+  const content = await readFile(resolve(siteRoot, 'src/pages', source), 'utf8')
+  const canonicalUrl = `https://hitsbyencore.com/${slug ? `${slug}/` : ''}`
+  const html = layout
+    .replaceAll('{{TITLE}}', title)
+    .replaceAll('{{DESCRIPTION}}', description)
+    .replaceAll('{{CANONICAL_URL}}', canonicalUrl)
+    .replaceAll('{{CONTENT}}', content.trim())
+  const outputFile = resolve(outputRoot, slug, 'index.html')
+  await mkdir(dirname(outputFile), { recursive: true })
+  await writeFile(outputFile, html)
+}
+
+for (const [source, destination] of files) {
+  const outputFile = resolve(outputRoot, destination)
+  await mkdir(dirname(outputFile), { recursive: true })
+  await copyFile(resolve(repositoryRoot, source), outputFile)
+}

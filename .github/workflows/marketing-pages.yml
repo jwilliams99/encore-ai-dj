@@ -1,0 +1,153 @@
+name: Publish marketing site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'brand/variants/colour/encore-horizontal-on-light.svg'
+      - 'brand/variants/colour/encore-horizontal-on-dark.svg'
+      - 'brand/web/favicon.svg'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/marketing-pages.yml'
+  pull_request:
+    paths:
+      - 'site/**'
+      - 'brand/variants/colour/encore-horizontal-on-light.svg'
+      - 'brand/variants/colour/encore-horizontal-on-dark.svg'
+      - 'brand/web/favicon.svg'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/marketing-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketing-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: marketing-pages
+
+    steps:
+      - name: Check out the merged revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Node.js
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the static site
+        run: npm run build:site
+
+      - name: Check marketing-site links
+        run: npm run check:publish --workspace @encore/site
+
+      - name: Check Cloudflare configuration
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ENCORE_PAGES_PROJECT: ${{ vars.ENCORE_PAGES_PROJECT }}
+        run: |
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$ENCORE_PAGES_PROJECT" ]; then
+            echo '::error::Configure the marketing-pages environment secrets and ENCORE_PAGES_PROJECT variable before publishing.'
+            exit 1
+          fi
+
+      - name: Publish to Cloudflare Pages
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.177.0'
+          command: pages deploy site/dist --project-name=${{ vars.ENCORE_PAGES_PROJECT }} --branch=main
+
+  build-preview:
+    if: github.event.pull_request.number == 301 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the static site
+        run: npm run build:site
+
+      - name: Check marketing-site links
+        run: npm run check:publish --workspace @encore/site
+
+      - name: Save the checked static output
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: marketing-site-preview
+          path: site/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-preview:
+    needs: build-preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: marketing-pages-preview
+
+    steps:
+      - name: Check out the trusted base revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+
+      - name: Restore the checked static output
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: marketing-site-preview
+          path: site/dist
+
+      - name: Check Cloudflare preview configuration
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ENCORE_PAGES_PROJECT: ${{ vars.ENCORE_PAGES_PROJECT }}
+        run: |
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$ENCORE_PAGES_PROJECT" ]; then
+            echo '::error::Configure the marketing-pages-preview environment secrets and ENCORE_PAGES_PROJECT variable before publishing.'
+            exit 1
+          fi
+
+      - name: Publish the pull request preview
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.177.0'
+          command: pages deploy site/dist --project-name=${{ vars.ENCORE_PAGES_PROJECT }} --branch=pr-${{ github.event.pull_request.number }} --commit-hash=${{ github.event.pull_request.head.sha }}
+
+      - name: Show the preview address
+        env:
+          ENCORE_PAGES_PROJECT: ${{ vars.ENCORE_PAGES_PROJECT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          printf 'Preview: https://pr-%s.%s.pages.dev/\n' "$PR_NUMBER" "$ENCORE_PAGES_PROJECT" >> "$GITHUB_STEP_SUMMARY"

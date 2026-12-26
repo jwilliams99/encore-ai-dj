@@ -2,6 +2,8 @@
 
 Encore is a social music app built around an AI DJ. A host plays music in the browser and invites friends to request songs. Each DJ has its own genre and persona, and everything the DJ suggests on its own stays within that genre.
 
+The independent static marketing site lives in [`site/`](site/README.md). Run `npm run build:site` to generate `site/dist` for Cloudflare Pages; the Encore application and its Docker deployment remain separate.
+
 This is the **MySubscriptions take-home project**. Phase 1 foundation work is implemented locally in this checkout: Spotify registration, the sample party flow, display-only Spotify recent plays, MetaBrainz OAuth → ListenBrainz listens (for Musical DNA), server-side OpenRouter DJ picks limited to the DJ's genre with a Spotify genre-search fallback, Concerts/Merch stubs, and a Docker Compose environment with PostgreSQL. It is not deployed, not pushed and not yet verified with a live account-to-model run in this checkout. See the [private handoff](Encore-Handoff.md) for recovery history and interview notes.
 
 ## First experience
