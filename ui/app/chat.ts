@@ -2,11 +2,8 @@ import {
   djChatRequestSchema,
   djChatResponseSchema,
   isDjAddressed,
-  type DjChatActionCard,
   type DjChatMessage,
-  type Party,
 } from '@encore/contracts'
-import { addRequest, type QueueTarget, type RoomApiCall } from './transport.ts'
 
 export type ChatConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 
@@ -48,39 +45,6 @@ export function appendDjMention(text: string, djName: string): string {
     return `${text}${mention} `
   }
   return `${text} ${mention} `
-}
-
-// djPick: a host queues the DJ's songs as DJ picks, so they join the end of
-// the queue behind people's requests. Guests cannot add DJ picks.
-export async function queueSuggestionAction(
-  callApi: RoomApiCall,
-  room: QueueTarget,
-  actionCard: DjChatActionCard,
-  options: { djPick?: boolean } = {},
-): Promise<Party> {
-  if (actionCard.type !== 'queue_suggestion' && actionCard.type !== 'cover_suggestion') {
-    throw new Error('Action card is not a queue suggestion')
-  }
-  return addRequest(callApi, room, actionCard.track, options)
-}
-
-export async function acceptRunningOrderAction(
-  callApi: RoomApiCall,
-  room: QueueTarget,
-  actionCard: DjChatActionCard,
-  options: { djPick?: boolean } = {},
-): Promise<Party> {
-  if (actionCard.type !== 'running_order') {
-    throw new Error('Action card is not a running order')
-  }
-  let latestParty: Party | null = null
-  for (const track of actionCard.tracks) {
-    latestParty = await addRequest(callApi, latestParty ?? room, track, options)
-  }
-  if (!latestParty) {
-    throw new Error('No tracks to queue in running order')
-  }
-  return latestParty
 }
 
 export type ChatClientOptions = {

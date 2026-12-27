@@ -858,41 +858,6 @@ p.chat-text {
   text-align: center;
   padding: 0;
 }
-.chat-action-card {
-  margin-top: 8px;
-  background: var(--panel);
-  border-radius: 18px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.action-card-label {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--violet-2);
-}
-.action-card-track {
-  display: flex;
-  flex-direction: column;
-}
-.action-card-artist,
-.action-card-reason {
-  font-size: 13px;
-  color: var(--muted);
-}
-.action-card-running-order {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 14px;
-}
-.chat-action-button {
-  align-self: flex-start;
-  min-height: 38px;
-  padding: 8px 16px;
-}
 .chat-typing-indicator {
   display: flex;
   align-items: center;

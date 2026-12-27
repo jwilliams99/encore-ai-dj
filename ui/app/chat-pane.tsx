@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   MAX_CHAT_MESSAGE_LENGTH,
-  type DjChatActionCard,
   type DjChatMessage,
   type Party,
   type ResolvedSpotifyTrack,
@@ -13,8 +12,6 @@ import {
   appendDjMention,
   getSenderAttribution,
   mergeChatMessages,
-  queueSuggestionAction,
-  acceptRunningOrderAction,
   suggestionSlot,
   suggestionSongLine,
   type ChatConnectionStatus,
@@ -123,33 +120,6 @@ function formatChatTime(createdAt: string): string {
   }
 }
 
-function ActionCardButton({
-  status,
-  pendingLabel,
-  activeLabel,
-  completedLabel,
-  onClick,
-}: {
-  status?: 'queuing' | 'queued' | 'failed'
-  pendingLabel: string
-  activeLabel: string
-  completedLabel: string
-  onClick: () => void
-}) {
-  const isQueued = status === 'queued'
-  const isQueuing = status === 'queuing'
-  return (
-    <button
-      type="button"
-      className="chat-action-button play"
-      disabled={isQueuing || isQueued}
-      onClick={onClick}
-    >
-      {isQueued ? completedLabel : isQueuing ? pendingLabel : activeLabel}
-    </button>
-  )
-}
-
 export function ChatPane({
   room,
   callApi,
@@ -168,9 +138,6 @@ export function ChatPane({
   const [humansPresent, setHumansPresent] = useState(1)
   const [isDjTyping, setIsDjTyping] = useState(false)
   const [draftText, setDraftText] = useState('')
-  const [cardStatusMap, setCardStatusMap] = useState<
-    Record<string, 'queuing' | 'queued' | 'failed'>
-  >({})
 
   const clientRef = useRef<ChatClient | null>(null)
   // The latest handler, so a new callback never reconnects the chat socket.
@@ -233,10 +200,11 @@ export function ChatPane({
     }
   }, [roomId, djName, callApi])
 
-  // Auto-scroll to bottom as new messages arrive or typing changes
+  // Scroll to the bottom when a message or suggestion arrives or the DJ starts
+  // typing; never on other redraws, so reading back up stays put.
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isDjTyping, suggestion])
+  }, [messages, isDjTyping, suggestion?.at])
 
   const handleSend = (e: FormEvent) => {
     e.preventDefault()
@@ -281,24 +249,6 @@ export function ChatPane({
       if (retryAfterMs) onSpotifyLimited?.(retryAfterMs)
       else onStatus?.(message || `Couldn't add ${named}.`)
       return false
-    }
-  }
-
-  const handleActionCardClick = async (cardKey: string, card: DjChatActionCard) => {
-    setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'queuing' }))
-    try {
-      let updated: Party
-      if (card.type === 'queue_suggestion' || card.type === 'cover_suggestion') {
-        updated = await queueSuggestionAction(callApi, room, card, { djPick: isHost })
-      } else {
-        updated = await acceptRunningOrderAction(callApi, room, card, { djPick: isHost })
-      }
-      setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'queued' }))
-      if (onPartyUpdated && updated) {
-        onPartyUpdated(updated)
-      }
-    } catch {
-      setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'failed' }))
     }
   }
 
@@ -376,79 +326,6 @@ export function ChatPane({
                     <DjText text={msg.text} onAdd={addListedSong} />
                   ) : (
                     <p className="chat-text">{msg.text}</p>
-                  )}
-                  {msg.actionCard && (
-                    <div className="chat-action-card" data-testid="chat-action-card">
-                      {msg.actionCard.type === 'queue_suggestion' ? (
-                        <>
-                          <span className="action-card-label">DJ Suggestion</span>
-                          <div className="action-card-track">
-                            <strong>{msg.actionCard.track.title}</strong>
-                            <span className="action-card-artist">
-                              {msg.actionCard.track.artist}
-                            </span>
-                          </div>
-                          {msg.actionCard.reason && (
-                            <small className="action-card-reason">{msg.actionCard.reason}</small>
-                          )}
-                          <ActionCardButton
-                            status={cardStatusMap[msg.id]}
-                            activeLabel="Queue suggestion"
-                            pendingLabel="Queuing…"
-                            completedLabel="Queued"
-                            onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                          />
-                        </>
-                      ) : msg.actionCard.type === 'cover_suggestion' ? (
-                        <>
-                          <span className="action-card-label">DJ Cover Pick</span>
-                          <div className="action-card-track">
-                            <strong>{msg.actionCard.track.title}</strong>
-                            <span className="action-card-artist">
-                              {msg.actionCard.track.artist}
-                            </span>
-                          </div>
-                          {msg.actionCard.original && (
-                            <small className="action-card-reason">
-                              Originally by {msg.actionCard.original.artist}
-                              {msg.actionCard.original.year
-                                ? ` (${msg.actionCard.original.year})`
-                                : ''}
-                            </small>
-                          )}
-                          {isHost && (
-                            <ActionCardButton
-                              status={cardStatusMap[msg.id]}
-                              activeLabel="Queue cover"
-                              pendingLabel="Queuing…"
-                              completedLabel="Queued"
-                              onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                            />
-                          )}
-                        </>
-                      ) : (
-                        <>
-                          <span className="action-card-label">Running Order</span>
-                          <ul className="action-card-running-order">
-                            {msg.actionCard.tracks.map((t, idx) => (
-                              <li key={t.id || idx}>
-                                <strong>{t.title}</strong> · {t.artist}
-                              </li>
-                            ))}
-                          </ul>
-                          {msg.actionCard.reason && (
-                            <small className="action-card-reason">{msg.actionCard.reason}</small>
-                          )}
-                          <ActionCardButton
-                            status={cardStatusMap[msg.id]}
-                            activeLabel="Accept running order"
-                            pendingLabel="Accepting…"
-                            completedLabel="Running order accepted"
-                            onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                          />
-                        </>
-                      )}
-                    </div>
                   )}
                 </div>
               )

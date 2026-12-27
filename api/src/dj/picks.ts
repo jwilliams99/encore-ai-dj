@@ -49,9 +49,18 @@ const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
 const BATCH_TTL_MS = 30 * 60 * 1000
 // After a batch yields nothing, wait before asking the AI again.
 const EMPTY_BACKOFF_MS = 60 * 1000
+// With this few ideas left, the next batch is fetched in the background, so
+// a pick never has to wait on the AI.
+const TOP_UP_AT = 2
 
 type Batch = { dj: string; ideas: PickIdea[]; at: number }
-type RoomState = { batch?: Batch; emptyAt?: number; busy?: Promise<null> }
+type RoomState = {
+  batch?: Batch
+  emptyAt?: number
+  busy?: Promise<null>
+  // The background top-up in flight, if any.
+  topUp?: Promise<void>
+}
 
 export function createDjPicker(deps: DjPickerDeps) {
   const clock = deps.clock ?? Date.now
@@ -139,6 +148,11 @@ export function createDjPicker(deps: DjPickerDeps) {
           })
       }
     }
+    // Run dry while a top-up is on its way: wait for it, not a second AI call.
+    if (!isFresh(state.batch, request.dj, now) && state.topUp) {
+      await state.topUp
+      if (isFresh(state.batch, request.dj, clock())) return state.batch
+    }
     if (isFresh(state.batch, request.dj, now)) return state.batch
     if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) {
       trace('dj_batch_backoff', request, { retry_in_ms: EMPTY_BACKOFF_MS - (now - state.emptyAt) })
@@ -159,6 +173,40 @@ export function createDjPicker(deps: DjPickerDeps) {
     state.emptyAt = undefined
     await save(request.roomId, state.batch)
     return state.batch
+  }
+
+  const ideaKey = (idea: PickIdea) => `${normaliseTitle(idea.title)}|${idea.artist.toLowerCase()}`
+  // Fetch the next ideas in the background and add them to the end of the
+  // batch, skipping any already waiting. One top-up per room at a time.
+  const startTopUp = (state: RoomState, request: PickRequest, ideasLeft: number) => {
+    if (state.topUp) return
+    const { roomId, dj } = request
+    trace('dj_batch_top_up_started', request, { ideas_left: ideasLeft })
+    state.topUp = refill(state, { roomId, dj, excluded: new Set() })
+      .catch((err: unknown) => {
+        trace('dj_batch_empty', request, {
+          reason: 'error',
+          error: (err as Error)?.message ?? String(err),
+        })
+        return [] as PickIdea[]
+      })
+      .then(async (ideas) => {
+        const batch = state.batch
+        if (!batch || batch.dj !== dj) return
+        const waiting = new Set(batch.ideas.map(ideaKey))
+        const added = ideas.filter((idea) => !waiting.has(ideaKey(idea)))
+        if (added.length === 0) return
+        batch.ideas.push(...added)
+        batch.at = clock()
+        await save(roomId, batch)
+        trace('dj_batch_topped_up', request, {
+          added: added.length,
+          ideas_left: batch.ideas.length,
+        })
+      })
+      .finally(() => {
+        state.topUp = undefined
+      })
   }
 
   const take = async (state: RoomState, request: PickRequest): Promise<DjPick | null> => {
@@ -206,6 +254,7 @@ export function createDjPicker(deps: DjPickerDeps) {
         artist: track.artist,
         ideas_left: batch.ideas.length,
       })
+      if (batch.ideas.length <= TOP_UP_AT) startTopUp(state, request, batch.ideas.length)
       return { track, ...(idea.reason ? { reason: idea.reason } : {}) }
     }
     await save(request.roomId, batch)

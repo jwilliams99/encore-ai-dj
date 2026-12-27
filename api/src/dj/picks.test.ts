@@ -54,15 +54,15 @@ test('the DJ picks only fit-checked songs confirmed on Spotify, one batch for se
       ideas.flatMap((idea, index) => (idea.genre === 'pop punk' ? [index] : [])),
     find,
   })
-  const picks = []
-  for (let i = 0; i < 3; i++) picks.push(await picker.next(request()))
+  const picks = [await picker.next(request())]
+  assert.equal(asked, 1, 'one AI batch')
+  for (let i = 0; i < 2; i++) picks.push(await picker.next(request()))
   assert.deepEqual(
     picks.map((pick) => pick?.track.id),
     ['b182', 'nfg', 'sum'],
     'Africa is off-style and the made-up song is not on Spotify',
   )
   assert.equal(picks[0]?.reason, 'A classic!')
-  assert.equal(asked, 1, 'one AI batch fills several queue slots')
 })
 
 test('songs already played, queued or muted are never picked again', async () => {
@@ -351,3 +351,77 @@ test('trace logs say where a batch came from and when a warm or the AI gives not
 function byMsgAfter(sink: { lines: string[] }, msg: string) {
   return sink.lines.map((line) => JSON.parse(line)).filter((record) => record.msg === msg)
 }
+
+// Eight resolvable ideas in two batches of four.
+const firstFour: PickIdea[] = [
+  { title: 'All the Small Things', artist: 'blink-182' },
+  { title: 'My Friends Over You', artist: 'New Found Glory' },
+  { title: 'Fat Lip', artist: 'Sum 41' },
+  { title: 'Lost Cause', artist: 'Stand Atlantic' },
+]
+const nextFour: PickIdea[] = [
+  // A repeat of an idea still waiting in the batch is dropped.
+  { title: 'Lost Cause', artist: 'Stand Atlantic' },
+  { title: 'Africa', artist: 'TOTO' },
+]
+
+test('when the batch runs low it tops up in the background, and picks never wait for it', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  let asked = 0
+  let release: () => void = () => {}
+  const second = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) return firstFour
+      await second
+      return nextFour
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    logger,
+  })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 1, 'three ideas left: no top-up yet')
+  assert.equal((await picker.next(request()))?.track.id, 'nfg')
+  assert.equal(asked, 2, 'two ideas left: the top-up starts')
+  // The top-up is still waiting on the AI, yet the next pick is immediate.
+  assert.equal((await picker.next(request()))?.track.id, 'sum')
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal((await picker.next(request()))?.track.id, 'sa')
+  assert.equal((await picker.next(request()))?.track.id, 'toto', 'the topped-up idea follows')
+  const msgs = sink.lines.map((line) => JSON.parse(line))
+  const started = msgs.find((record) => record.msg === 'dj_batch_top_up_started')
+  assert.equal(started?.ideas_left, 2)
+  const done = msgs.find((record) => record.msg === 'dj_batch_topped_up')
+  assert.equal(done?.added, 1, 'the repeat of Lost Cause was dropped')
+})
+
+test('a batch that runs dry during a top-up waits for it instead of asking the AI again', async () => {
+  let asked = 0
+  let release: () => void = () => {}
+  const second = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) return firstFour.slice(0, 2)
+      await second
+      return [
+        { title: 'Africa', artist: 'TOTO' },
+        { title: 'Fat Lip', artist: 'Sum 41' },
+        { title: 'Lost Cause', artist: 'Stand Atlantic' },
+        { title: 'Not A Real Song', artist: 'Sum 41' },
+      ]
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal((await picker.next(request()))?.track.id, 'nfg')
+  const waiting = picker.next(request())
+  release()
+  assert.equal((await waiting)?.track.id, 'toto')
+  assert.equal(asked, 2, 'one top-up, not a second AI call')
+})
