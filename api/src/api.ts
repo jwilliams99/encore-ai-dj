@@ -431,7 +431,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   const initialDjSeededAccounts = new Set<string>()
   const seedInitialDjIfNeeded = async (accountId: string) => {
     if (initialDjSeededAccounts.has(accountId)) return
-    await ensureInitialCustomDj(djRepo, accountId)
+    await ensureInitialCustomDj(djRepo, accountId, (await entitlementsFor(accountId)).maxCustomDjs)
     initialDjSeededAccounts.add(accountId)
   }
   const playerTokenBuckets = options.playerTokenBuckets ?? new Map<string, PlayerTokenBucket>()

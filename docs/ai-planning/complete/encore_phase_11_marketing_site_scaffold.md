@@ -41,7 +41,7 @@ Establish an independent, static marketing site for `hitsbyencore.com` and `www.
 
 ## Phase 11 · Static scaffold
 
-- **Status:** 🟡 In Progress
+- **Status:** 🟢 Complete
 - **Acceptance criteria:** `npm run build:site` generates the approved visual direction, supporting pages and brand assets from committed source; the root workspace resolves `@encore/site`; every footer link resolves within the static output; the output contains no runtime dependency on the Encore API and no link to `app.hitsbyencore.com`. A site-scoped workflow builds and uploads a reviewable Pages preview for the marketing PR and publishes to production after an eligible `main` push.
 - **Required validation:** clean `npm ci`, successful site build and output inspection, workflow syntax, `npm run check` and browser checks before push.
 - **Merge boundary:** one pull request, independent review by a different model, and owner approval at the current head. The owner explicitly authorised continuous publishing for this marketing site; the workflow requires one-time Cloudflare project and credential configuration.

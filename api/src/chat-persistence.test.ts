@@ -66,7 +66,7 @@ test('party close purges room chat messages and users can read and delete their 
 
   // Create Room A
   const createRes = await api(
-    request('/api/party', { method: 'POST', body: { dj: 'Roxy', current: realTrack() } }),
+    request('/api/party', { method: 'POST', body: { dj: 'Rusty', current: realTrack() } }),
   )
   assert.equal(createRes.status, 201)
   const { guest: guestToken } = (await createRes.json()) as { guest: string; host: string }
@@ -176,7 +176,7 @@ test('bulk message deletion is scoped to the active room (#196)', async () => {
 
   // Host creates Room A
   const createResA = await api(
-    request('/api/party', { method: 'POST', body: { dj: 'Roxy', current: realTrack() } }),
+    request('/api/party', { method: 'POST', body: { dj: 'Rusty', current: realTrack() } }),
   )
   assert.equal(createResA.status, 201)
   const { guest: guestTokenA } = (await createResA.json()) as { guest: string; host: string }
@@ -192,7 +192,7 @@ test('bulk message deletion is scoped to the active room (#196)', async () => {
     request('/api/party', {
       method: 'POST',
       body: {
-        dj: 'Luna',
+        dj: 'Gigi',
         current: { ...realTrack(), id: 'sp-track-2', title: 'Sun Room' },
       },
     }),

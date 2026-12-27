@@ -27,7 +27,7 @@ import { KnexPlaybackEventRepository } from './repositories/playback-event-repos
 import { KnexPlaylistRepository } from './repositories/playlist-repository.ts'
 import { KnexChatMessageRepository } from './repositories/chat-message-repository.ts'
 import { KnexListeningEventRepository } from './repositories/listening-event-repository.ts'
-import { presetDjs, type DjChatMessage, type Evidence, type RoomTrack } from '@encore/contracts'
+import { type DjChatMessage, type Evidence, type RoomTrack } from '@encore/contracts'
 import { commentaryTemplate, createConversationalDjEngine } from './dj/conversational.ts'
 import { createSongPackager } from './dj/song-packages.ts'
 import { coverCardHook, createCoverScout } from './dj/covers.ts'
@@ -40,6 +40,7 @@ import { extractPlaylistPreferenceSignals } from './dj/playlist-evidence.ts'
 import { KnexCoverRepository } from './repositories/cover-repository.ts'
 import { KnexMuteEventRepository } from './repositories/mute-event-repository.ts'
 import { KnexLikeRepository } from './repositories/like-repository.ts'
+import { resolveDjPersona } from './dj/persona.ts'
 import { createLookupCache } from './cache/lookup-cache.ts'
 import { resolveSpotifyTrack } from './providers/index.ts'
 
@@ -101,7 +102,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     accountRepo,
     sessionRepo,
     onAccountReady: async (account) => {
-      await ensureInitialCustomDj(djRepo, account.id)
+      await ensureInitialCustomDj(
+        djRepo,
+        account.id,
+        (await entitlementsFor(account.id)).maxCustomDjs,
+      )
     },
   })
   // The AI DJ chooses the music: batches in the room's style and the DJ's
@@ -284,18 +289,14 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   let chatRef: PartyChat | null = null
   // The DJ's authored style and persona prompt: a custom DJ's own, otherwise
-  // the preset's style.
+  // the default DJ's.
   const djPersona = async (ownerId: string, dj: string) => {
-    let djPrompt: string | null = null
-    let djStyle = presetDjs.find((p) => p.dj === dj)?.style ?? ''
     try {
-      const custom = (await djRepo.listByAccount(ownerId)).find((d) => d.name === dj || d.id === dj)
-      if (custom?.prompt) djPrompt = custom.prompt
-      if (custom?.style) djStyle = custom.style
+      return resolveDjPersona(await djRepo.listByAccount(ownerId), dj)
     } catch {
       // Isolate custom DJ lookup
+      return resolveDjPersona([], dj)
     }
-    return { djStyle, djPrompt }
   }
   const djPipeline = {
     async onHumanMessage(message: DjChatMessage) {

@@ -34,20 +34,20 @@ class FakeSpeechSynthesis implements MockSpeechSynthesis {
 
 test('formatAnnouncement formats DJ attribution and announcement text including title when present', () => {
   const withTitle = formatAnnouncement({
-    dj: 'Roxy',
+    dj: 'Rusty',
     title: 'Sun Room',
     reason: 'Builds from your shared ListenBrainz evidence.',
   })
   assert.equal(
     withTitle,
-    'Roxy announcing Sun Room: Builds from your shared ListenBrainz evidence.',
+    'Rusty announcing Sun Room: Builds from your shared ListenBrainz evidence.',
   )
 
   const withoutTitle = formatAnnouncement({
-    dj: 'Luna',
+    dj: 'Gigi',
     reason: 'Genre continuity selection.',
   })
-  assert.equal(withoutTitle, 'Luna: Genre continuity selection.')
+  assert.equal(withoutTitle, 'Gigi: Genre continuity selection.')
 })
 
 test('playAnnouncement synthesises speech and resolves after onend when voice is enabled', async () => {
@@ -55,7 +55,7 @@ test('playAnnouncement synthesises speech and resolves after onend when voice is
   let speechFinished = false
 
   const promise = playAnnouncement({
-    text: 'Roxy: Next up is Sun Room.',
+    text: 'Rusty: Next up is Sun Room.',
     voiceEnabled: true,
     speechSynthesis: synth,
     utteranceFactory: (text) => new FakeUtterance(text),
@@ -63,7 +63,7 @@ test('playAnnouncement synthesises speech and resolves after onend when voice is
 
   assert.equal(synth.cancelled, 1, 'Cancels prior speech before speaking')
   assert.equal(synth.spoken.length, 1, 'Speaks new utterance')
-  assert.equal(synth.spoken[0].text, 'Roxy: Next up is Sun Room.')
+  assert.equal(synth.spoken[0].text, 'Rusty: Next up is Sun Room.')
   assert.equal(speechFinished, false, 'Playback must wait for announcement to complete')
 
   // Simulate browser speech ending
@@ -73,14 +73,14 @@ test('playAnnouncement synthesises speech and resolves after onend when voice is
   const result = await promise
   assert.equal(result.spoken, true)
   assert.equal(result.cancelled, false)
-  assert.equal(result.text, 'Roxy: Next up is Sun Room.')
+  assert.equal(result.text, 'Rusty: Next up is Sun Room.')
 })
 
 test('playAnnouncement silences speech and resolves immediately when voice-off toggle is active', async () => {
   const synth = new FakeSpeechSynthesis()
 
   const result = await playAnnouncement({
-    text: 'Luna: Playing deep cut.',
+    text: 'Gigi: Playing deep cut.',
     voiceEnabled: false,
     speechSynthesis: synth,
     utteranceFactory: (text) => new FakeUtterance(text),
@@ -90,14 +90,14 @@ test('playAnnouncement silences speech and resolves immediately when voice-off t
   assert.equal(synth.spoken.length, 0, 'Does not speak when voice is disabled')
   assert.equal(result.spoken, false)
   assert.equal(result.cancelled, false)
-  assert.equal(result.text, 'Luna: Playing deep cut.')
+  assert.equal(result.text, 'Gigi: Playing deep cut.')
 })
 
 test('playAnnouncement handles utterance error as degraded speech without cancelling track playback', async () => {
   const synth = new FakeSpeechSynthesis()
 
   const promise = playAnnouncement({
-    text: 'Frankie: Vibe check.',
+    text: 'Vex: Vibe check.',
     voiceEnabled: true,
     speechSynthesis: synth,
     utteranceFactory: (text) => new FakeUtterance(text),
@@ -114,7 +114,7 @@ test('playAnnouncement treats synthesis-failed and audio-busy as degraded speech
   for (const code of ['synthesis-failed', 'audio-busy'] as const) {
     const synth = new FakeSpeechSynthesis()
     const promise = playAnnouncement({
-      text: `Roxy: ${code}`,
+      text: `Rusty: ${code}`,
       voiceEnabled: true,
       speechSynthesis: synth,
       utteranceFactory: (text) => new FakeUtterance(text),
@@ -130,7 +130,7 @@ test('playAnnouncement treats interrupted and canceled as explicit cancellation'
   for (const code of ['interrupted', 'canceled'] as const) {
     const synth = new FakeSpeechSynthesis()
     const promise = playAnnouncement({
-      text: `Roxy: ${code}`,
+      text: `Rusty: ${code}`,
       voiceEnabled: true,
       speechSynthesis: synth,
       utteranceFactory: (text) => new FakeUtterance(text),
@@ -151,7 +151,7 @@ test('cancelAnnouncement stops speech synthesis', () => {
 test('playAnnouncement times out as degraded speech without cancelling track playback', async () => {
   const synth = new FakeSpeechSynthesis()
   const promise = playAnnouncement({
-    text: 'Roxy: Lengthy announcement.',
+    text: 'Rusty: Lengthy announcement.',
     voiceEnabled: true,
     speechSynthesis: synth,
     utteranceFactory: (text) => new FakeUtterance(text),
@@ -170,7 +170,7 @@ test('executeQueueTransition stops prior audio before announcement and preserves
   let previewAudioStopped = false
 
   const result = await executeQueueTransition({
-    announcementText: 'Roxy announcing Sun Room: Great song.',
+    announcementText: 'Rusty announcing Sun Room: Great song.',
     voiceEnabled: true,
     stopPriorAudio: () => {
       callOrder.push('stopPriorAudio')
@@ -217,7 +217,7 @@ test('executeQueueTransition clears status and aborts before track change or pla
   const callOrder: string[] = []
 
   const result = await executeQueueTransition({
-    announcementText: 'Roxy announcing Sun Room: Great song.',
+    announcementText: 'Rusty announcing Sun Room: Great song.',
     voiceEnabled: true,
     stopPriorAudio: () => {
       callOrder.push('stopPriorAudio')
@@ -247,7 +247,7 @@ test('executeQueueTransition still initiates playback when announcement fails or
   const callOrder: string[] = []
 
   const result = await executeQueueTransition({
-    announcementText: 'Roxy announcing Sun Room: Great song.',
+    announcementText: 'Rusty announcing Sun Room: Great song.',
     voiceEnabled: true,
     stopPriorAudio: () => {
       callOrder.push('stopPriorAudio')
@@ -285,7 +285,7 @@ test('executeQueueTransition aborts when real playAnnouncement reports canceled 
   const callOrder: string[] = []
 
   const transition = executeQueueTransition({
-    announcementText: 'Roxy announcing Sun Room: Great song.',
+    announcementText: 'Rusty announcing Sun Room: Great song.',
     voiceEnabled: true,
     stopPriorAudio: () => {
       callOrder.push('stopPriorAudio')
@@ -323,7 +323,7 @@ test('executeQueueTransition continues when real playAnnouncement reports synthe
   const callOrder: string[] = []
 
   const transition = executeQueueTransition({
-    announcementText: 'Roxy announcing Sun Room: Great song.',
+    announcementText: 'Rusty announcing Sun Room: Great song.',
     voiceEnabled: true,
     stopPriorAudio: () => {
       callOrder.push('stopPriorAudio')

@@ -100,7 +100,7 @@ test('an artist is asked about once for every room and DJ until the recheck inte
   })
   await scout.discover({ roomId: 'r1', dj: 'Punk', artist: 'A Day to Remember' })
   await scout.discover({ roomId: 'r1', dj: 'Punk', artist: 'a day to remember' })
-  await scout.discover({ roomId: 'r1', dj: 'Luna', artist: 'A Day to Remember' })
+  await scout.discover({ roomId: 'r1', dj: 'Gigi', artist: 'A Day to Remember' })
   await scout.discover({ roomId: 'r2', dj: 'Punk', artist: 'A Day to Remember' })
   assert.equal(asked.length, 1, 'other rooms and DJs reuse what was learnt')
   now += config().dj.coverRecheckMs
@@ -161,7 +161,7 @@ test("off, excluded, the wrong DJ or an artist's own song never produce a card",
   await scout.discover({ roomId: 'r1', dj: 'Punk', artist: 'Kelly Clarkson' })
   await scout.discover({ roomId: 'r1', dj: 'Punk', artist: 'Punk Rock Factory' })
   assert.equal(await scout.pick({ roomId: 'r1', dj: 'Punk', intervalMinutes: 0 }), null)
-  assert.equal(await scout.pick({ roomId: 'r1', dj: 'Luna', intervalMinutes: 15 }), null)
+  assert.equal(await scout.pick({ roomId: 'r1', dj: 'Gigi', intervalMinutes: 15 }), null)
   assert.equal(
     await scout.pick({
       roomId: 'r1',
@@ -242,7 +242,7 @@ test("the interval is the custom DJ's own setting, otherwise the configured defa
   assert.equal(await coverIntervalFor(repo, 'o', 'Punk'), 15)
   assert.equal(await coverIntervalFor(repo, 'o', 'Chill'), 0)
   assert.equal(await coverIntervalFor(repo, 'o', 'Unset'), 60)
-  assert.equal(await coverIntervalFor(repo, 'o', 'Luna'), 60, 'built-in DJs use the default')
+  assert.equal(await coverIntervalFor(repo, 'o', 'Gigi'), 60, 'built-in DJs use the default')
 })
 
 test("the DJ engine asks for covers by the artist in the DJ's style and keeps only well-formed ideas", async (t) => {
@@ -454,7 +454,7 @@ test("a due cover card never offers a song on the host's mute list", async () =>
   }
   const hook = (blocked: boolean) =>
     coverCardHook({
-      scout: { discover: async () => {}, pick: () => ({ dj: 'Roxy', track: cover }) } as never,
+      scout: { discover: async () => {}, pick: () => ({ dj: 'Rusty', track: cover }) } as never,
       roomRepo: { findById: async () => ({ ownerId: 'owner', currentTrack: null }) },
       queueRepo: { getRequests: async () => [] },
       djRepo: { listByAccount: async () => [] },
@@ -464,8 +464,8 @@ test("a due cover card never offers a song on the host's mute list", async () =>
       },
     })
   assert.equal(
-    ((await hook(false)({ roomId: 'r', dj: 'Roxy' })) as { track?: RoomTrack } | null)?.track?.id,
+    ((await hook(false)({ roomId: 'r', dj: 'Rusty' })) as { track?: RoomTrack } | null)?.track?.id,
     'cv-1',
   )
-  assert.equal(await hook(true)({ roomId: 'r', dj: 'Roxy' }), null)
+  assert.equal(await hook(true)({ roomId: 'r', dj: 'Rusty' }), null)
 })

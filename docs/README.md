@@ -1,10 +1,11 @@
 # Documentation
 
 - `ai-planning/` — the phased implementation plan; the source of truth for
-  scope, phase status, and validation/merge boundaries.
+  scope, phase status, and validation/merge boundaries. Completed phase plans
+  are in `ai-planning/complete/`.
 - `decisions/` — architecture decision records (ADRs), numbered sequentially.
-- `interview/` — interview playbook material linked to Phase 7: the agentic
-  development process, architecture, decision defences and the AWS solution.
+- `design/` — design material, including the AWS and Cloudflare architecture
+  diagram.
 
 ## Working conventions
 

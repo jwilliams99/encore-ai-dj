@@ -398,7 +398,7 @@ test('playlist tracks seed rooms and queues through the real-track contract with
     makeRequest('/api/party', {
       method: 'POST',
       cookie: owner.sessionCookie,
-      body: { dj: 'Roxy', current: seededOpener },
+      body: { dj: 'Rusty', current: seededOpener },
     }),
   )
   assert.equal(created.status, 201)
@@ -548,7 +548,7 @@ test('playlist content never reaches the model in MU0d', async () => {
     makeRequest('/api/party', {
       method: 'POST',
       cookie: owner.sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   const keys = (await created.json()) as { guest: string; host: string }

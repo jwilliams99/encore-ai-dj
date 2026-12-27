@@ -212,8 +212,8 @@ test('addRequest sends no DJ pick flag for ordinary requests', async () => {
   const posts: object[] = []
   const call = (async (_path: string, _roomId: string, body?: object) => {
     posts.push(body ?? {})
-    return { id: 'room-1', dj: 'Roxy', revision: 2 }
+    return { id: 'room-1', dj: 'Rusty', revision: 2 }
   }) as RoomApiCall
-  await addRequest(call, { id: 'room-1', dj: 'Roxy', revision: 1 }, track)
+  await addRequest(call, { id: 'room-1', dj: 'Rusty', revision: 1 }, track)
   assert.deepEqual(posts, [{ track, revision: 1 }])
 })

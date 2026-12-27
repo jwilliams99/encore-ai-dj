@@ -66,7 +66,7 @@ test('DJ recommendation strictly excludes active muted tracks', async () => {
     new Request('http://localhost/api/party', {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: 'http://localhost' },
-      body: JSON.stringify({ dj: 'Roxy', current: realTrack }),
+      body: JSON.stringify({ dj: 'Rusty', current: realTrack }),
     }),
   )
   assert.equal(createRes.status, 201)

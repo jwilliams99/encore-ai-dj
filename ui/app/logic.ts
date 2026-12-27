@@ -59,7 +59,7 @@ export function resolveNextRoomDj(
   selectedPresetDj?: string,
 ): string {
   if (selectedPresetDj) return selectedPresetDj
-  return currentRoomDj ?? 'Roxy'
+  return currentRoomDj ?? presetDjs[0].dj
 }
 
 export type RoomDjOption = { name: string; genre: string }

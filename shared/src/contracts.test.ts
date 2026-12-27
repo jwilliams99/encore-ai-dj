@@ -131,24 +131,24 @@ test('room and resolved tracks accept optional artwork only from Spotify image h
 })
 
 test('room and change schemas carry resolved tracks and accept any DJ name', () => {
-  assert.deepEqual(roomSchema.parse({ dj: 'Roxy' }), { dj: 'Roxy' })
-  assert.equal(roomSchema.safeParse({ dj: 'Roxy', current: null }).success, true)
+  assert.deepEqual(roomSchema.parse({ dj: 'Rusty' }), { dj: 'Rusty' })
+  assert.equal(roomSchema.safeParse({ dj: 'Rusty', current: null }).success, true)
   assert.equal(changeSchema.safeParse({ track: null }).success, false)
-  assert.equal(updateCurrentSchema.safeParse({ dj: 'Luna', current: null }).success, false)
-  assert.equal(updateCurrentSchema.safeParse({ dj: 'Luna', revision: 2 }).success, true)
-  assert.deepEqual(roomSchema.parse({ dj: 'Roxy', current: resolvedTrack }), {
-    dj: 'Roxy',
+  assert.equal(updateCurrentSchema.safeParse({ dj: 'Gigi', current: null }).success, false)
+  assert.equal(updateCurrentSchema.safeParse({ dj: 'Gigi', revision: 2 }).success, true)
+  assert.deepEqual(roomSchema.parse({ dj: 'Rusty', current: resolvedTrack }), {
+    dj: 'Rusty',
     current: resolvedTrack,
   })
   // Issue #138 reconciliation: rooms can be hosted by arbitrary DJ names, not only presets
   assert.equal(roomSchema.safeParse({ dj: 'Steel DJ', current: resolvedTrack }).success, true)
   assert.equal(roomSchema.safeParse({ dj: '', current: resolvedTrack }).success, false)
   assert.equal(
-    roomSchema.safeParse({ dj: 'Roxy', current: resolvedTrack, extra: true }).success,
+    roomSchema.safeParse({ dj: 'Rusty', current: resolvedTrack, extra: true }).success,
     false,
   )
   // Fictional catalogue IDs are no longer valid room or queue payloads
-  assert.equal(roomSchema.safeParse({ dj: 'Roxy', current: 'lights' }).success, false)
+  assert.equal(roomSchema.safeParse({ dj: 'Rusty', current: 'lights' }).success, false)
   assert.equal(changeSchema.safeParse({ track: resolvedTrack }).success, true)
   assert.equal(changeSchema.safeParse({ track: 'sun' }).success, false)
   assert.equal(
@@ -160,7 +160,7 @@ test('room and change schemas carry resolved tracks and accept any DJ name', () 
     false,
   )
   assert.equal(
-    updateCurrentSchema.safeParse({ dj: 'Roxy', current: resolvedTrack, revision: 3 }).success,
+    updateCurrentSchema.safeParse({ dj: 'Rusty', current: resolvedTrack, revision: 3 }).success,
     true,
   )
   assert.equal(
@@ -168,11 +168,11 @@ test('room and change schemas carry resolved tracks and accept any DJ name', () 
     true,
   )
   assert.equal(
-    updateCurrentSchema.safeParse({ dj: 'Roxy', current: 'sun', revision: 3 }).success,
+    updateCurrentSchema.safeParse({ dj: 'Rusty', current: 'sun', revision: 3 }).success,
     false,
   )
   assert.equal(
-    updateCurrentSchema.safeParse({ dj: 'Roxy', current: resolvedTrack, revision: -1 }).success,
+    updateCurrentSchema.safeParse({ dj: 'Rusty', current: resolvedTrack, revision: -1 }).success,
     false,
   )
 })
@@ -197,7 +197,7 @@ test('party schema carries resolved track metadata beside queue IDs', () => {
       id: 'room-abc',
       current: 'sp-123',
       currentTrack: null,
-      dj: 'Roxy',
+      dj: 'Rusty',
       requests: [],
       requestTracks: [],
       revision: 1,
@@ -205,14 +205,14 @@ test('party schema carries resolved track metadata beside queue IDs', () => {
     true,
   )
   assert.equal(
-    partySchema.safeParse({ current: 'sp-123', dj: 'Roxy', requests: [], revision: 1 }).success,
+    partySchema.safeParse({ current: 'sp-123', dj: 'Rusty', requests: [], revision: 1 }).success,
     false,
   )
   assert.equal(
     partySchema.safeParse({
       current: 'sp-123',
       currentTrack: null,
-      dj: 'Roxy',
+      dj: 'Rusty',
       requests: [],
       requestTracks: [],
       revision: 1,
@@ -222,16 +222,34 @@ test('party schema carries resolved track metadata beside queue IDs', () => {
   )
 })
 
-test('preset DJs describe genre affinities without catalogue or tempo content', () => {
+test('the default DJs are Rusty (rock), Gigi (pop) and Vex (metalcore), each with a persona prompt', () => {
   assert.deepEqual(
-    presetDjs.map((preset) => preset.dj),
-    ['Roxy', 'Luna', 'Frankie'],
+    presetDjs.map((preset) => [preset.dj, preset.style]),
+    [
+      ['Rusty', 'rock'],
+      ['Gigi', 'pop'],
+      ['Vex', 'metalcore'],
+    ],
   )
   for (const preset of presetDjs) {
-    assert.deepEqual(Object.keys(preset).sort(), ['dj', 'reason', 'style'])
-    assert.ok(preset.style.length > 0)
+    assert.deepEqual(Object.keys(preset).sort(), ['dj', 'prompt', 'reason', 'style'])
+    assert.equal(
+      searchGenreFor(preset.style),
+      preset.style,
+      `${preset.dj} searches their own genre`,
+    )
     assert.ok(preset.reason.length > 0)
     assert.doesNotMatch(preset.reason, /bpm/i)
+    assert.ok(
+      createDjInputSchema.safeParse({ name: preset.dj, style: preset.style, prompt: preset.prompt })
+        .success,
+    )
+    assert.match(
+      preset.prompt,
+      new RegExp(`\\b${preset.dj}\\b`),
+      `${preset.dj}'s prompt names them`,
+    )
+    assert.ok(preset.prompt.length >= 200, `${preset.dj}'s prompt gives a real persona`)
   }
 })
 
@@ -288,7 +306,7 @@ test('connection status and recommendation schemas validate shapes', () => {
   assert.equal(
     recommendationSchema.safeParse({
       trackId: 'sun',
-      dj: 'Roxy',
+      dj: 'Rusty',
       reason: 'Grounded in a shared recent listen.',
       evidenceIds: ['lb-1'],
       source: 'model',
@@ -353,7 +371,7 @@ test('connection status and recommendation schemas validate shapes', () => {
   assert.equal(
     recommendationSchema.safeParse({
       trackId: 'sun',
-      dj: 'Roxy',
+      dj: 'Rusty',
       reason: 'x',
       evidenceIds: [],
       source: 'other',
@@ -571,8 +589,8 @@ test('dj chat message schema binds room, sender class and bounded text and menti
     sender: 'human',
     senderId: 'acc-host',
     senderName: 'Host',
-    text: 'Hey @Roxy play something loud',
-    mentions: ['Roxy'],
+    text: 'Hey @Rusty play something loud',
+    mentions: ['Rusty'],
     createdAt: '2026-12-20T00:00:00.000Z',
   }
   assert.deepEqual(shared.djChatMessageSchema.parse(message), message)
@@ -581,8 +599,8 @@ test('dj chat message schema binds room, sender class and bounded text and menti
     shared.djChatMessageSchema.parse({
       ...message,
       sender: 'dj',
-      senderId: 'Roxy',
-      senderName: 'Roxy',
+      senderId: 'Rusty',
+      senderName: 'Rusty',
     }).sender,
     'dj',
   )
@@ -683,14 +701,17 @@ test('dj chat frame envelopes discriminate message, presence and error frames', 
 
 test('canonical mention parser dedupes, caps and bounds @tokens', async () => {
   const shared = await import('./index.ts')
-  assert.deepEqual(shared.parseChatMentions('Hey @Roxy play @Luna after @Roxy'), ['Roxy', 'Luna'])
-  assert.deepEqual(shared.parseChatMentions('@Roxy at the start'), ['Roxy'])
+  assert.deepEqual(shared.parseChatMentions('Hey @Rusty play @Gigi after @Rusty'), [
+    'Rusty',
+    'Gigi',
+  ])
+  assert.deepEqual(shared.parseChatMentions('@Rusty at the start'), ['Rusty'])
   assert.deepEqual(shared.parseChatMentions('no mentions here'), [])
   assert.deepEqual(shared.parseChatMentions('@ alone is not a mention'), [])
   // Email addresses are not mentions: the @ must not follow a word character.
   assert.deepEqual(shared.parseChatMentions('mail bob@example.com'), [])
   // Tokens stop at the first character outside the bounded mention alphabet.
-  assert.deepEqual(shared.parseChatMentions('@Roxy! @Steel-DJ_2?'), ['Roxy', 'Steel-DJ_2'])
+  assert.deepEqual(shared.parseChatMentions('@Rusty! @Steel-DJ_2?'), ['Rusty', 'Steel-DJ_2'])
   // Unicode DJ names stay mentionable (arbitrary renaming is a Phase 4 contract).
   assert.deepEqual(shared.parseChatMentions('ola @Ünïcode'), ['Ünïcode'])
   const capped = shared.parseChatMentions(
@@ -743,8 +764,8 @@ test('operator prompt, action card and addressing policy contracts are canonical
     id: 'msg-card',
     roomId: 'room-1',
     sender: 'dj' as const,
-    senderId: 'Roxy',
-    senderName: 'Roxy',
+    senderId: 'Rusty',
+    senderName: 'Rusty',
     text: 'Here is Daft Punk!',
     mentions: [],
     actionCard: card,
@@ -753,9 +774,9 @@ test('operator prompt, action card and addressing policy contracts are canonical
   assert.deepEqual(shared.djChatMessageSchema.parse(messageWithCard), messageWithCard)
 
   // Addressing policy tests
-  assert.equal(shared.isDjAddressed({ text: 'hi', djName: 'Roxy', humansPresent: 1 }), true)
-  assert.equal(shared.isDjAddressed({ text: 'hi', djName: 'Roxy', humansPresent: 2 }), false)
-  assert.equal(shared.isDjAddressed({ text: 'hi @Roxy', djName: 'Roxy', humansPresent: 2 }), true)
+  assert.equal(shared.isDjAddressed({ text: 'hi', djName: 'Rusty', humansPresent: 1 }), true)
+  assert.equal(shared.isDjAddressed({ text: 'hi', djName: 'Rusty', humansPresent: 2 }), false)
+  assert.equal(shared.isDjAddressed({ text: 'hi @Rusty', djName: 'Rusty', humansPresent: 2 }), true)
   assert.equal(
     shared.isDjAddressed({ text: 'hi @Steel DJ', djName: 'Steel DJ', humansPresent: 2 }),
     true,

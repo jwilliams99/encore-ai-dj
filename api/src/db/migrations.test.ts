@@ -783,7 +783,7 @@ test('migration 0010 creates chat_messages table reversibly', async () => {
       owner_id: 'acc_mig_0010',
       host_key: 'hk-10',
       guest_key: 'gk-10',
-      dj: 'Roxy',
+      dj: 'Rusty',
       current_track: 'sp-1',
       revision: 1,
     })
@@ -953,23 +953,23 @@ test('migration 0014 retains legacy requests under the active DJ and refuses a l
       owner_id: 'owner',
       host_key: 'hk',
       guest_key: 'gk',
-      dj: 'Luna',
+      dj: 'Gigi',
       current_track: 'sp-a',
     })
     const request = { room_id: 'r', track_id: 'sp-b', position: 2 }
     await testDb('queue_items').insert({ ...request, id: 'original' })
     await testDb.migrate.up()
-    assert.equal((await testDb('queue_items').first()).dj, 'Luna')
+    assert.equal((await testDb('queue_items').first()).dj, 'Gigi')
     await assert.rejects(
-      testDb('queue_items').insert({ ...request, id: 'duplicate', dj: 'Luna' }),
+      testDb('queue_items').insert({ ...request, id: 'duplicate', dj: 'Gigi' }),
       { code: '23505' },
     )
-    await testDb('queue_items').insert({ ...request, id: 'second', dj: 'Roxy' })
+    await testDb('queue_items').insert({ ...request, id: 'second', dj: 'Rusty' })
     await assert.rejects(testDb.migrate.down(), /multiple DJs/)
     assert.equal((await testDb('queue_items')).length, 2)
     await testDb('queue_items').where({ id: 'second' }).delete()
     await testDb.migrate.down()
-    await assert.rejects(testDb('queue_items').insert({ ...request, id: 'second', dj: 'Roxy' }), {
+    await assert.rejects(testDb('queue_items').insert({ ...request, id: 'second', dj: 'Rusty' }), {
       code: '23505',
     })
     await testDb.migrate.up()
@@ -989,7 +989,7 @@ test('migration 0013 preserves existing rooms, bounds old invites and supports i
   try {
     for (let i = 0; i < 12; i++) await testDb.migrate.up()
     await testDb('accounts').insert({ id: 'owner', name: 'Owner' })
-    const room = { id: 'room', owner_id: 'owner', host_key: 'hk', guest_key: 'gk', dj: 'Luna' }
+    const room = { id: 'room', owner_id: 'owner', host_key: 'hk', guest_key: 'gk', dj: 'Gigi' }
     await testDb('rooms').insert({ ...room, current_track: 'sp-1', expires_at: 1, revision: 7 })
     await testDb('queue_items').insert({ id: 'q', room_id: 'room', track_id: 'sp-2', position: 1 })
     const created = new Date('2026-01-01T00:00:00Z')

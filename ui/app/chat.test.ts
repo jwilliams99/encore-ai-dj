@@ -36,8 +36,8 @@ const sampleHumanMsg: DjChatMessage = {
   sender: 'human',
   senderId: 'user-1',
   senderName: 'Alice',
-  text: 'Hey @Roxy play something upbeat',
-  mentions: ['Roxy'],
+  text: 'Hey @Rusty play something upbeat',
+  mentions: ['Rusty'],
   createdAt: '2026-12-20T10:00:00.000Z',
 }
 
@@ -45,8 +45,8 @@ const sampleDjMsg: DjChatMessage = {
   id: 'msg-2',
   roomId: 'room-1',
   sender: 'dj',
-  senderId: 'dj-roxy',
-  senderName: 'Roxy',
+  senderId: 'dj-rusty',
+  senderName: 'Rusty',
   text: 'Right on! Spinning this upbeat classic for you.',
   mentions: [],
   actionCard: {
@@ -89,23 +89,23 @@ test('getSenderAttribution clearly distinguishes humans from DJs with Australian
 
   const djAttr = getSenderAttribution(sampleDjMsg)
   assert.equal(djAttr.isDj, true)
-  assert.equal(djAttr.displayName, 'Roxy')
+  assert.equal(djAttr.displayName, 'Rusty')
   assert.equal(djAttr.badge, 'DJ')
 })
 
 test('appendDjMention inserts @<djName> affordance cleanly into input text', () => {
-  assert.equal(appendDjMention('', 'Roxy'), '@Roxy ')
-  assert.equal(appendDjMention('   ', 'Roxy'), '@Roxy ')
-  assert.equal(appendDjMention('Hello', 'Roxy'), 'Hello @Roxy ')
-  assert.equal(appendDjMention('Hello ', 'Roxy'), 'Hello @Roxy ')
+  assert.equal(appendDjMention('', 'Rusty'), '@Rusty ')
+  assert.equal(appendDjMention('   ', 'Rusty'), '@Rusty ')
+  assert.equal(appendDjMention('Hello', 'Rusty'), 'Hello @Rusty ')
+  assert.equal(appendDjMention('Hello ', 'Rusty'), 'Hello @Rusty ')
   assert.equal(appendDjMention('Hey @Steel DJ', 'Steel DJ'), 'Hey @Steel DJ ')
 })
 
-const room = { id: 'room-1', dj: 'Roxy', revision: 1 }
+const room = { id: 'room-1', dj: 'Rusty', revision: 1 }
 
 test('a stale chat suggestion never follows a different room or DJ', async () => {
   for (const latest of [
-    { ...room, dj: 'Luna' },
+    { ...room, dj: 'Gigi' },
     { ...room, id: 'room-2' },
   ]) {
     const requests: string[] = []
@@ -259,7 +259,7 @@ test('ChatClient lifecycle: connection, messages, typing indicator and presence'
   const createdSockets: MockWebSocket[] = []
   const client = new ChatClient({
     url: 'ws://127.0.0.1:3000/api/party/chat?room=room-1',
-    djName: 'Roxy',
+    djName: 'Rusty',
     WebSocketClass: class extends MockWebSocket {
       constructor() {
         super()
@@ -294,10 +294,10 @@ test('ChatClient lifecycle: connection, messages, typing indicator and presence'
   assert.equal(presenceCount, 2)
 
   // Send message addressing DJ -> typing indicator activates
-  client.send('Hey @Roxy play disco')
+  client.send('Hey @Rusty play disco')
   assert.equal(typingState, true)
   assert.equal(activeWs.sent.length, 1)
-  assert.deepEqual(JSON.parse(activeWs.sent[0]), { type: 'send', text: 'Hey @Roxy play disco' })
+  assert.deepEqual(JSON.parse(activeWs.sent[0]), { type: 'send', text: 'Hey @Rusty play disco' })
 
   // DJ replies -> typing indicator clears
   activeWs.emit('message', {

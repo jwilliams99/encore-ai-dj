@@ -63,10 +63,10 @@ function request(path: string, options: { method?: string; body?: unknown; token
   })
 }
 
-// A Roxy room (the account's own Roxy DJ, genre "Electronic / Pop") playing Red Lights, with Sun Room queued.
+// A Rusty room (the account's own Rusty DJ, genre "rock") playing Red Lights, with Sun Room queued.
 async function roomWithQueue(api: Api) {
   const created = await api(
-    request('/api/party', { method: 'POST', body: { dj: 'Roxy', current: realTrack() } }),
+    request('/api/party', { method: 'POST', body: { dj: 'Rusty', current: realTrack() } }),
   )
   assert.equal(created.status, 201)
   const keys = (await created.json()) as { guest: string; host: string }
@@ -106,8 +106,8 @@ test('liking the playing song records everything known about it, the DJ and the 
     actorClass: 'host',
     action: 'like',
     source: 'player',
-    dj: 'Roxy',
-    djGenre: 'Electronic / Pop',
+    dj: 'Rusty',
+    djGenre: 'rock',
     trackId: 'sp-red-1',
     uri: 'spotify:track:spred1',
     title: 'Red Lights',

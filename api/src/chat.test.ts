@@ -264,7 +264,7 @@ async function withChatServer<T>(
       ownerId,
       hostKey: randomBytes(12).toString('base64url'),
       guestKey,
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: null,
     })
     const invite = await hub.invitationRepo.createInvitation(
@@ -306,14 +306,14 @@ test('party chat relays human and DJ messages to every member and the DJ pipelin
 
       // Human-to-human relay: the message reaches every room participant with
       // server-derived sender identity, room binding and parsed mentions.
-      hostClient.send('Hey @Roxy play @Luna next')
+      hostClient.send('Hey @Rusty play @Gigi next')
       const message = await guestClient.waitForMessage()
       assert.equal(message.roomId, roomId)
       assert.equal(message.sender, 'human')
       assert.equal(message.senderId, host.account.id)
       assert.equal(message.senderName, 'Host')
-      assert.equal(message.text, 'Hey @Roxy play @Luna next')
-      assert.deepEqual(message.mentions, ['Roxy', 'Luna'])
+      assert.equal(message.text, 'Hey @Rusty play @Gigi next')
+      assert.deepEqual(message.mentions, ['Rusty', 'Gigi'])
       assert.ok(message.id)
       assert.ok(message.createdAt)
       // The sender receives its own message on the same ordered stream.
@@ -330,8 +330,8 @@ test('party chat relays human and DJ messages to every member and the DJ pipelin
       assert.equal(sent, true)
       for (const client of [hostClient, guestClient]) {
         const djMessage = await client.waitForMessage((candidate) => candidate.sender === 'dj')
-        assert.equal(djMessage.senderId, 'Roxy')
-        assert.equal(djMessage.senderName, 'Roxy')
+        assert.equal(djMessage.senderId, 'Rusty')
+        assert.equal(djMessage.senderName, 'Rusty')
         assert.equal(djMessage.roomId, roomId)
         assert.equal(djMessage.text, 'Queueing something loud @Guest')
         assert.deepEqual(djMessage.mentions, ['Guest'])
@@ -439,8 +439,8 @@ test('chat checks admission again when delayed history is ready for replay', asy
         id: 'historic',
         roomId,
         sender: 'dj',
-        senderId: 'Roxy',
-        senderName: 'Roxy',
+        senderId: 'Rusty',
+        senderName: 'Rusty',
         text: 'members only',
         mentions: [],
         createdAt: new Date(hub.now()).toISOString(),
@@ -698,12 +698,12 @@ test('party chat disconnects and reconnects cleanly with relay intact', async ()
       const guestAgain = await openChat(port, roomId, guest.cookie)
       try {
         await hostClient.waitForPresence(2, 3000, framesBeforeRejoin)
-        guestAgain.send('I am back @Roxy')
+        guestAgain.send('I am back @Rusty')
         const relayed = await hostClient.waitForMessage(
-          (message) => message.text === 'I am back @Roxy',
+          (message) => message.text === 'I am back @Rusty',
         )
         assert.equal(relayed.senderId, guest.account.id)
-        assert.deepEqual(relayed.mentions, ['Roxy'])
+        assert.deepEqual(relayed.mentions, ['Rusty'])
       } finally {
         guestAgain.ws.terminate()
       }
@@ -718,14 +718,14 @@ test('a delayed DJ reply is not relabelled or saved after a DJ switch', async ()
   await withChatServer({ chatMessageRepo }, async ({ hub, signIn, createRoom }) => {
     const host = await signIn('Host')
     const room = await createRoom(host.account.id, [])
-    const late = { dj: 'Roxy', text: 'Old reply' }
-    await hub.roomRepo.updateCurrentTrack(room, undefined, 'Luna', 1)
+    const late = { dj: 'Rusty', text: 'Old reply' }
+    await hub.roomRepo.updateCurrentTrack(room, undefined, 'Gigi', 1)
     assert.equal(await hub.chat.sendDjMessage(room, late), false)
     assert.deepEqual(await chatMessageRepo.findByRoom(room), [])
-    assert.equal(await hub.chat.sendDjMessage(room, { dj: 'Luna', text: 'New reply' }), true)
+    assert.equal(await hub.chat.sendDjMessage(room, { dj: 'Gigi', text: 'New reply' }), true)
     assert.deepEqual(
       (await chatMessageRepo.findByRoom(room)).map((msg) => msg.dj),
-      ['Luna'],
+      ['Gigi'],
     )
   })
 })
@@ -818,7 +818,7 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
       ownerId: host.id,
       hostKey: 'hk-chat',
       guestKey: 'gk-chat',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-1',
       revision: 1,
     })
@@ -829,11 +829,11 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
     await new KnexChatMessageRepository(testDb).create({
       id: 'luna-only',
       roomId: room.id,
-      dj: 'Luna',
+      dj: 'Gigi',
       sender: 'human',
       senderId: host.id,
       senderName: host.name,
-      text: 'Luna conversation only',
+      text: 'Gigi conversation only',
       mentions: [],
       createdAt: new Date(now).toISOString(),
     })
@@ -841,7 +841,7 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
       room.id,
       {
         id: 'sp-other',
-        title: 'Luna only',
+        title: 'Gigi only',
         artist: 'Band',
         provider: 'spotify',
         uri: 'spotify:track:sp-other',
@@ -849,7 +849,7 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
       'request',
       host.id,
     )
-    await new KnexQueueRepository(testDb).addTrack(room.id, 'sp-other', host.id, undefined, 'Luna')
+    await new KnexQueueRepository(testDb).addTrack(room.id, 'sp-other', host.id, undefined, 'Gigi')
     for (const [id, title] of [
       ['sp-1', 'First'],
       ['sp-2', 'Next'],
@@ -862,10 +862,10 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
       )
     }
     const seen = new Set<string>()
-    // The last round has the model down: the fallback offers only Roxy's own
+    // The last round has the model down: the fallback offers only Rusty's own
     // queue (empty here), never songs the room played before, so no card.
     for (const expected of [['sp-2'], ['sp-2', 'sp-1'], ['sp-3'], null]) {
-      hostClient.send('@Roxy suggest a song')
+      hostClient.send('@Rusty suggest a song')
       const reply = await hostClient.waitForMessage((m) => m.sender === 'dj' && !seen.has(m.id))
       seen.add(reply.id)
       const card = reply.actionCard
@@ -884,7 +884,7 @@ test('party chat binds to persisted Postgres rooms, memberships and hashed sessi
     }
     const echoed = await hostClient.waitForMessage((m) => m.sender === 'human')
     assert.equal(modelRequests.length, 4)
-    assert.doesNotMatch(modelRequests.join(' '), /Luna conversation only/)
+    assert.doesNotMatch(modelRequests.join(' '), /Gigi conversation only/)
     assert.equal(echoed.roomId, room.id)
     assert.equal(echoed.senderName, 'Chat Host')
     hostClient.ws.terminate()
@@ -929,8 +929,8 @@ test('party chat persists messages and replays history within retention on recon
       await guestClient.waitForPresence(2)
 
       // Host sends a message within retention
-      hostClient.send('First live message @Roxy')
-      const msg1 = await guestClient.waitForMessage((m) => m.text === 'First live message @Roxy')
+      hostClient.send('First live message @Rusty')
+      const msg1 = await guestClient.waitForMessage((m) => m.text === 'First live message @Rusty')
       assert.equal(msg1.senderId, host.account.id)
 
       // DJ sends a message
@@ -954,7 +954,7 @@ test('party chat persists messages and replays history within retention on recon
 
         // The reconnected guest receives replayed history of messages within retention
         const replayed1 = await guestReconnected.waitForMessage((m) => m.id === msg1.id)
-        assert.equal(replayed1.text, 'First live message @Roxy')
+        assert.equal(replayed1.text, 'First live message @Rusty')
         const replayed2 = await guestReconnected.waitForMessage((m) => m.id === msg2.id)
         assert.equal(replayed2.text, 'DJ replying live')
 

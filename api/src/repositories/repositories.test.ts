@@ -461,7 +461,7 @@ test('concurrent owner opens across PostgreSQL connections create once and recov
       new KnexRoomRepository(db).create(
         {
           ownerId: account.id,
-          dj: 'Roxy',
+          dj: 'Rusty',
           currentTrack: null,
           hostKey: `host-${index}`,
           guestKey: `guest-${index}`,
@@ -507,7 +507,7 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
       ownerId: account.id,
       hostKey: 'hk-secret-1234',
       guestKey: 'gk-invite-1234',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: null,
       revision: 1,
     })
@@ -531,10 +531,10 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
     assert.equal(ownerRooms[0].id, room.id)
 
     // Update current track
-    const updated = await roomRepo.updateCurrentTrack(room.id, 'sp-sun-1', 'Luna')
+    const updated = await roomRepo.updateCurrentTrack(room.id, 'sp-sun-1', 'Gigi')
     assert.ok(updated)
     assert.equal(updated.currentTrack, 'sp-sun-1')
-    assert.equal(updated.dj, 'Luna')
+    assert.equal(updated.dj, 'Gigi')
     assert.equal(updated.revision, 2)
 
     assert.deepEqual(await new KnexRoomRepository(db).findById(room.id), updated)
@@ -548,7 +548,7 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
         ownerId: account.id,
         hostKey: 'hk-2',
         guestKey: 'gk-2',
-        dj: 'Roxy',
+        dj: 'Rusty',
         currentTrack: 'sp-red-1',
       },
       { maxPerOwner: 2, maxTotal: 100 },
@@ -559,7 +559,7 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
         ownerId: account.id,
         hostKey: 'hk-3',
         guestKey: 'gk-3',
-        dj: 'Roxy',
+        dj: 'Rusty',
         currentTrack: 'sp-red-1',
       },
       { maxPerOwner: 2, maxTotal: 100 },
@@ -595,7 +595,7 @@ test('RoomTrackRepository upserts room-scoped tracks, merges conflicts atomicall
       ownerId: account.id,
       hostKey: 'hk-rt',
       guestKey: 'gk-rt',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-red-1',
       revision: 1,
     })
@@ -718,7 +718,7 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
       ownerId: hostAccount.id,
       hostKey: 'hk-inv-test',
       guestKey: 'gk-inv-test',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-red-1',
       revision: 1,
     })
@@ -793,7 +793,7 @@ test('QueueRepository adds tracks, suppresses duplicates, pops tracks, and clear
       ownerId: account.id,
       hostKey: 'hk-q',
       guestKey: 'gk-q',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-red-1',
     })
 
@@ -851,25 +851,25 @@ for (const store of ['memory', 'PostgreSQL']) {
     try {
       const room = await new KnexRoomRepository(db).create({
         ownerId: account.id,
-        dj: 'Roxy',
+        dj: 'Rusty',
         hostKey: 'dj-move-h',
         guestKey: 'dj-move-g',
         currentTrack: null,
       })
       const queue = store === 'memory' ? new InMemoryQueueRepository() : new KnexQueueRepository(db)
       const add = (dj: string, id: string) => queue.addTrack(room.id, id, account.id, undefined, dj)
-      for (const dj of ['Luna', 'Roxy']) {
+      for (const dj of ['Gigi', 'Rusty']) {
         assert.equal((await add(dj, 'one')).queued, true)
         assert.equal((await add(dj, 'two')).queued, true)
         assert.equal((await add(dj, 'one')).queued, false)
       }
-      await queue.moveTrack(room.id, 'two', 'one', undefined, 'Luna')
-      assert.deepEqual(await queue.getRequests(room.id, 'Roxy'), ['one', 'two'])
-      assert.deepEqual(await queue.getRequests(room.id, 'Luna'), ['two', 'one'])
-      await queue.popTrack(room.id, 'two', 'Luna')
-      await queue.removeTrack(room.id, 'one', 'Roxy')
-      assert.deepEqual(await queue.getRequests(room.id, 'Luna'), ['one'])
-      assert.deepEqual(await queue.getRequests(room.id, 'Roxy'), ['two'])
+      await queue.moveTrack(room.id, 'two', 'one', undefined, 'Gigi')
+      assert.deepEqual(await queue.getRequests(room.id, 'Rusty'), ['one', 'two'])
+      assert.deepEqual(await queue.getRequests(room.id, 'Gigi'), ['two', 'one'])
+      await queue.popTrack(room.id, 'two', 'Gigi')
+      await queue.removeTrack(room.id, 'one', 'Rusty')
+      assert.deepEqual(await queue.getRequests(room.id, 'Gigi'), ['one'])
+      assert.deepEqual(await queue.getRequests(room.id, 'Rusty'), ['two'])
     } finally {
       await db('accounts').where({ id: account.id }).delete()
       await closeDb()
@@ -884,14 +884,14 @@ for (const store of ['memory', 'PostgreSQL']) {
     try {
       const room = await new KnexRoomRepository(db).create({
         ownerId: account.id,
-        dj: 'Roxy',
+        dj: 'Rusty',
         hostKey: 'dj-depth-h',
         guestKey: 'dj-depth-g',
         currentTrack: null,
       })
       const queue = store === 'memory' ? new InMemoryQueueRepository() : new KnexQueueRepository(db)
-      const pick = (id: string) => queue.addTrack(room.id, id, undefined, undefined, 'Roxy')
-      const request = (id: string) => queue.addTrack(room.id, id, account.id, undefined, 'Roxy')
+      const pick = (id: string) => queue.addTrack(room.id, id, undefined, undefined, 'Rusty')
+      const request = (id: string) => queue.addTrack(room.id, id, account.id, undefined, 'Rusty')
       await pick('dj-1')
       await pick('dj-2')
       await pick('dj-3')
@@ -906,9 +906,9 @@ for (const store of ['memory', 'PostgreSQL']) {
       assert.deepEqual((await pick('dj-4')).requests.at(-1), 'dj-4', 'a DJ pick goes last')
       assert.equal((await request('dj-2')).queued, false, 'a queued song is not repeated')
       // Another DJ's picks do not hold back this DJ's requests, and vice versa.
-      await queue.addTrack(room.id, 'other-pick', undefined, undefined, 'Luna')
+      await queue.addTrack(room.id, 'other-pick', undefined, undefined, 'Gigi')
       await request('ask-3')
-      assert.deepEqual(await queue.getRequests(room.id, 'Roxy'), [
+      assert.deepEqual(await queue.getRequests(room.id, 'Rusty'), [
         'ask-1',
         'ask-2',
         'ask-3',
@@ -917,10 +917,10 @@ for (const store of ['memory', 'PostgreSQL']) {
         'dj-3',
         'dj-4',
       ])
-      assert.deepEqual(await queue.getRequests(room.id, 'Luna'), ['other-pick'])
-      await queue.popTrack(room.id, 'ask-1', 'Roxy')
+      assert.deepEqual(await queue.getRequests(room.id, 'Gigi'), ['other-pick'])
+      await queue.popTrack(room.id, 'ask-1', 'Rusty')
       await request('ask-4')
-      assert.deepEqual((await queue.getRequests(room.id, 'Roxy')).slice(0, 4), [
+      assert.deepEqual((await queue.getRequests(room.id, 'Rusty')).slice(0, 4), [
         'ask-2',
         'ask-3',
         'ask-4',
@@ -946,19 +946,19 @@ test('QueueRepository scopes requests by DJ and supports removeTrack with revisi
       ownerId: account.id,
       hostKey: 'hk-djq',
       guestKey: 'gk-djq',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-seed-1',
       revision: 1,
     })
 
-    // Add track for Roxy
-    await queueRepo.addTrack(room.id, 'sp-roxy-1', account.id, undefined, 'Roxy')
+    // Add track for Rusty
+    await queueRepo.addTrack(room.id, 'sp-rusty-1', account.id, undefined, 'Rusty')
     // Add track for Iron Tyrant
     await queueRepo.addTrack(room.id, 'sp-iron-1', account.id, undefined, 'The Iron Tyrant')
 
     // Scoped reads return only that DJ's queue
-    const roxyQueue = await queueRepo.getRequests(room.id, 'Roxy')
-    assert.deepEqual(roxyQueue, ['sp-roxy-1'])
+    const rustyQueue = await queueRepo.getRequests(room.id, 'Rusty')
+    assert.deepEqual(rustyQueue, ['sp-rusty-1'])
 
     const ironQueue = await queueRepo.getRequests(room.id, 'The Iron Tyrant')
     assert.deepEqual(ironQueue, ['sp-iron-1'])
@@ -975,8 +975,8 @@ test('QueueRepository scopes requests by DJ and supports removeTrack with revisi
     const afterRemove = await queueRepo.getRequests(room.id, 'The Iron Tyrant')
     assert.deepEqual(afterRemove, [])
 
-    // Roxy queue remains intact
-    assert.deepEqual(await queueRepo.getRequests(room.id, 'Roxy'), ['sp-roxy-1'])
+    // Rusty queue remains intact
+    assert.deepEqual(await queueRepo.getRequests(room.id, 'Rusty'), ['sp-rusty-1'])
   } finally {
     const acc = await db('accounts').where({ spotify_id: 'sp-dj-queue-user' }).first()
     if (acc) {
@@ -1000,7 +1000,7 @@ test('QueueRepository and RoomRepository concurrency: concurrent duplicate adds 
       ownerId: account.id,
       hostKey: 'hk-conc',
       guestKey: 'gk-conc',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-red-1',
       revision: 1,
     })
@@ -1044,8 +1044,8 @@ test('QueueRepository and RoomRepository concurrency: concurrent duplicate adds 
     const currentRoom = await roomRepo.findById(room.id)
     const revBefore = currentRoom!.revision
     const [upd1, upd2] = await Promise.all([
-      roomRepo.updateCurrentTrack(room.id, 'sp-sun-1', 'Luna', revBefore),
-      roomRepo.updateCurrentTrack(room.id, 'sp-night-1', 'Frankie', revBefore),
+      roomRepo.updateCurrentTrack(room.id, 'sp-sun-1', 'Gigi', revBefore),
+      roomRepo.updateCurrentTrack(room.id, 'sp-night-1', 'Vex', revBefore),
     ])
     // Exactly one update succeeds; the other fails due to revision mismatch
     const succeeded = [upd1, upd2].filter((u) => u !== null)
@@ -1072,21 +1072,21 @@ test('DjRepository creates custom DJs up to the ceiling, allows renaming, and re
 
     // Create 3 DJs
     const dj1 = await djRepo.create(account.id, {
-      name: 'Heavy Metal Luna',
+      name: 'Heavy Metal Gigi',
       prompt: 'Announce heavy metal facts with high energy',
       style: 'Metal',
     })
     assert.ok(dj1.id)
-    assert.equal(dj1.name, 'Heavy Metal Luna')
+    assert.equal(dj1.name, 'Heavy Metal Gigi')
     assert.equal(dj1.accountId, account.id)
 
     const dj2 = await djRepo.create(account.id, {
-      name: 'Ambient Frankie',
+      name: 'Ambient Vex',
       prompt: 'Speak softly and focus on ambient soundscapes',
       style: 'Ambient',
     })
     const dj3 = await djRepo.create(account.id, {
-      name: 'Disco Roxy',
+      name: 'Disco Rusty',
       prompt: 'Bring upbeat disco commentary',
       style: 'Disco',
     })
@@ -1100,9 +1100,9 @@ test('DjRepository creates custom DJs up to the ceiling, allows renaming, and re
     assert.equal((await djRepo.listByAccount(account.id)).length, MAX_CUSTOM_DJS_PER_ACCOUNT)
 
     // Rename DJ
-    const renamed = await djRepo.update(dj1.id, account.id, { name: 'Thrash Metal Luna' })
+    const renamed = await djRepo.update(dj1.id, account.id, { name: 'Thrash Metal Gigi' })
     assert.ok(renamed)
-    assert.equal(renamed.name, 'Thrash Metal Luna')
+    assert.equal(renamed.name, 'Thrash Metal Gigi')
 
     // One DJ past the ceiling must reject with a limit error
     await assert.rejects(
@@ -1128,7 +1128,7 @@ test('DjRepository creates custom DJs up to the ceiling, allows renaming, and re
     await assert.rejects(
       async () => {
         await djRepo.create(account.id, {
-          name: 'Thrash Metal Luna',
+          name: 'Thrash Metal Gigi',
           prompt: 'Duplicate create',
           style: 'Metal',
         })
@@ -1141,7 +1141,7 @@ test('DjRepository creates custom DJs up to the ceiling, allows renaming, and re
     await assert.rejects(
       async () => {
         await djRepo.update(dj3.id, account.id, {
-          name: 'Thrash Metal Luna',
+          name: 'Thrash Metal Gigi',
         })
       },
       (err: unknown) => (err as Error & { statusCode?: number })?.statusCode === 409,
@@ -1151,7 +1151,7 @@ test('DjRepository creates custom DJs up to the ceiling, allows renaming, and re
     // The freed slot can be filled again with a 4000-character prompt
     const prompt4000 = 'x'.repeat(4000)
     const djNew = await djRepo.create(account.id, {
-      name: 'Synth Roxy',
+      name: 'Synth Rusty',
       prompt: prompt4000,
       style: 'Synthwave',
     })
