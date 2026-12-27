@@ -7,3 +7,15 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   ! Access-Control-Allow-Origin
+
+# Scripts, styles, images and audio carry a content hash in their names
+# (site/scripts/fingerprint.mjs): a new build means new names, so browsers and
+# the edge may keep each file for a year. Pages are always fetched fresh.
+/js/*
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/audio/*
+  Cache-Control: public, max-age=31536000, immutable
+/styles.*
+  Cache-Control: public, max-age=31536000, immutable

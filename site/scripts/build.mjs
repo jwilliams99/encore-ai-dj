@@ -1,7 +1,8 @@
-import { copyFile, cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fingerprint } from './fingerprint.mjs'
 
 const siteRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryRoot = resolve(siteRoot, '..')
@@ -84,4 +85,27 @@ for (const [source, destination] of files) {
   const outputFile = resolve(outputRoot, destination)
   await mkdir(dirname(outputFile), { recursive: true })
   await copyFile(resolve(repositoryRoot, source), outputFile)
+}
+
+// Content-hashed names for scripts, styles, images and audio (see
+// fingerprint.mjs), so a fresh page never runs with another build's files.
+const built = new Map()
+for (const entry of await readdir(outputRoot, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue
+  const full = resolve(entry.parentPath, entry.name)
+  built.set(
+    '/' +
+      full
+        .slice(outputRoot.length + 1)
+        .split('\\')
+        .join('/'),
+    await readFile(full),
+  )
+}
+const { files: hashed } = fingerprint(built)
+await rm(outputRoot, { recursive: true, force: true })
+for (const [path, content] of hashed) {
+  const outputFile = resolve(outputRoot, '.' + path)
+  await mkdir(dirname(outputFile), { recursive: true })
+  await writeFile(outputFile, content)
 }
