@@ -3,35 +3,47 @@ import { existsSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { DJS } from '../src/js/djs.js'
 import { AUDIO } from '../src/js/audio-manifest.js'
-import { DEFAULT_VOICE_ID, TRACK_PROMPTS, audioPlan } from './audio-plan.mjs'
+import { SONG_LENGTH_MS, audioPlan } from './audio-plan.mjs'
 
 const srcFile = (url) => new URL(`../src${url}`, import.meta.url)
 
-test('every audio file the manifest lists exists, served from the site itself', () => {
-  const listed = [...Object.values(AUDIO.voices).flat(), ...Object.values(AUDIO.tracks)].filter(
-    Boolean,
-  )
-  for (const url of listed) {
-    assert.match(url, /^\/audio\/(voices|tracks)\/[a-z0-9-]+\.mp3$/)
-    assert.ok(existsSync(srcFile(url)), `${url} is in site/src`)
-  }
-})
-
-test('each DJ has one voice slot per typed line, and a track prompt', () => {
+test('every DJ has a spoken intro and a full-length song, served from the site itself', () => {
   for (const dj of DJS) {
-    assert.equal(AUDIO.voices[dj.id].length, dj.lines.length, `${dj.name} voice slots`)
-    assert.ok(TRACK_PROMPTS[dj.id], `${dj.name} has a track prompt`)
+    for (const url of [AUDIO.intros[dj.id], AUDIO.songs[dj.id]]) {
+      assert.match(url, /^\/audio\/(intros|songs)\/[a-z0-9-]+\.mp3$/, `${dj.name}: ${url}`)
+      assert.ok(existsSync(srcFile(url)), `${url} is in site/src`)
+    }
+  }
+  assert.ok(SONG_LENGTH_MS > 3 * 60_000, 'songs run over three minutes')
+})
+
+test('each DJ introduces their own song by name', () => {
+  for (const dj of DJS) {
+    assert.ok(dj.song.title, `${dj.name} has a song`)
+    assert.ok(dj.intro.includes(dj.name), `${dj.name} says their name`)
+    assert.ok(dj.intro.includes(dj.song.title), `${dj.name} names "${dj.song.title}"`)
   }
 })
 
-test('the audio plan speaks the DJs’ own lines, with per-DJ voice overrides', () => {
-  const plan = audioPlan({ ENCORE_VOICE_LUNA: 'luna-voice' })
+test('the audio plan speaks each intro in its own voice and records the song prompts', () => {
+  const plan = audioPlan()
   assert.deepEqual(
-    plan.voices.map((v) => v.lines),
-    DJS.map((dj) => dj.lines),
+    plan.intros.map((intro) => intro.text),
+    DJS.map((dj) => dj.intro),
   )
-  assert.equal(plan.voices.find((v) => v.dj === 'luna').voiceId, 'luna-voice')
-  assert.equal(plan.voices.find((v) => v.dj === 'roxy').voiceId, DEFAULT_VOICE_ID)
+  assert.equal(new Set(plan.intros.map((intro) => intro.voiceId)).size, DJS.length)
+  for (const song of plan.songs) {
+    const dj = DJS.find((d) => d.id === song.dj)
+    assert.match(song.prompt, new RegExp(dj.style, 'i'), `${dj.name}'s prompt names the genre`)
+  }
+  assert.equal(audioPlan({ ENCORE_VOICE_VEX: 'other' }).intros[2].voiceId, 'other')
+})
+
+test('the old DJs’ audio is gone', () => {
+  for (const old of ['roxy', 'luna', 'frankie']) {
+    assert.ok(!existsSync(srcFile(`/audio/tracks/${old}.mp3`)), `${old} track removed`)
+    assert.ok(!existsSync(srcFile(`/audio/voices/${old}-0.mp3`)), `${old} voices removed`)
+  }
 })
 
 test('the CSP lets the site play only its own audio', () => {

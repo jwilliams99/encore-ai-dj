@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
-import { presetDjs } from '../../shared/src/index.ts'
 import { DJS } from '../src/js/djs.js'
 import { SONGS, createParty } from '../src/js/party.js'
 
@@ -29,13 +28,21 @@ test('no page has inline scripts, event handlers or style attributes (the CSP bl
   }
 })
 
-test("the DJ picker shows Encore's own preset DJs", () => {
+test('the DJ picker shows one DJ per genre: rock, pop and metalcore', () => {
   assert.deepEqual(
     DJS.map((dj) => [dj.name, dj.style]),
-    presetDjs.map((dj) => [dj.dj, dj.style]),
+    [
+      ['Rusty Cole', 'rock'],
+      ['Gigi Bloom', 'pop'],
+      ['Vex Mercer', 'metalcore'],
+    ],
   )
   const home = source('pages/home.html')
-  for (const dj of DJS) assert.ok(home.includes(`data-dj="${dj.id}"`), `${dj.name} has a record`)
+  for (const dj of DJS) {
+    assert.ok(home.includes(`data-dj="${dj.id}"`), `${dj.name} has a record`)
+    assert.ok(home.includes(`data-invite-dj="${dj.id}"`), `${dj.name} is on the invite`)
+  }
+  assert.doesNotMatch(home, /Roxy|Luna|Frankie/, 'the old DJs are gone')
 })
 
 test('the demo room plays a full run of events and keeps its lists short', () => {
