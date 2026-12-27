@@ -130,6 +130,8 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       return conversationalDj.pickFits({ ...(await djPersona(room.ownerId, dj)), ideas })
     },
     find: (title, artist) => resolveTrack(title, artist),
+    // Batches outlive a restart, so a deploy doesn't send rooms back to the AI.
+    cache: lookupCache,
   })
   // Cover suggestions: when the DJ queues a song, ask which covers its artist
   // recorded, in the DJ's style, and keep those Spotify confirms. They ride

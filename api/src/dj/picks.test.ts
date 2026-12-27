@@ -5,6 +5,7 @@ import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
 import { resetConfigForTesting } from '../config/index.ts'
+import { MemoryLookupCache } from '../cache/lookup-cache.ts'
 
 const track = (id: string, title: string, artist: string): RoomTrack => ({
   id,
@@ -190,4 +191,91 @@ test("the DJ skips ideas on the host's mute list and moves to the next", async (
     request({ allowed: (t) => t.artist !== 'blink-182' && t.id !== 'toto' }),
   )
   assert.equal(pick?.track.id, 'nfg')
+})
+
+test('warming builds the batch ahead of the first pick, and only once while it is fresh', async () => {
+  let asked = 0
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      await gate
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  release()
+  const pick = await picker.next(request())
+  assert.equal(pick?.track.id, 'b182', 'the first pick comes from the warmed batch')
+  assert.equal(asked, 1, 'warming twice and picking asks the AI once')
+  // A warm for another DJ builds that DJ's batch.
+  picker.warm({ roomId: 'r1', dj: 'DJ Other' })
+  await picker.next(request({ dj: 'DJ Other' }))
+  assert.equal(asked, 2)
+})
+
+test('a warm that fails is quiet and the next pick still asks', async () => {
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) throw new Error('AI down')
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    clock: (() => {
+      let now = 0
+      return () => (now += 120_000)
+    })(),
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 2)
+})
+
+test('batches are kept in the shared cache, so a restarted server picks up where it left off', async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const deps = {
+    ideas: async () => {
+      asked++
+      return popPunk
+    },
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  }
+  const before = createDjPicker(deps)
+  assert.equal((await before.next(request()))?.track.id, 'b182')
+  // A new picker (a restart) with the same cache continues the batch.
+  const after = createDjPicker(deps)
+  assert.equal(
+    (await after.next(request()))?.track.id,
+    'toto',
+    'the next idea, not the first again',
+  )
+  assert.equal(asked, 1, 'the restart does not ask the AI again')
+  // Another DJ in the same room has its own cached batch.
+  await after.next(request({ dj: 'DJ Other' }))
+  assert.equal(asked, 2)
+})
+
+test('reset forgets the cached batch too', async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  })
+  await picker.next(request())
+  await picker.reset('r1')
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 2)
 })

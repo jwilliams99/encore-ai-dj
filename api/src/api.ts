@@ -1238,6 +1238,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
             maxTotal: config().rooms.maxTotalActive,
           },
         )
+        // Have the DJ's song ideas ready before the first pick asks for them.
+        options.picker?.warm({ roomId: created.id, dj: created.dj })
         if (reuseLatest) return Response.json(await partyState(created))
         if (parsed.data.current) {
           await roomTrackRepo.upsert(created.id, parsed.data.current, 'seed', account.id)
@@ -1452,7 +1454,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         }
         return missing()
       }
-      if (dj !== room.dj) pendingRecommendations.delete(room.id)
+      if (dj !== room.dj) {
+        pendingRecommendations.delete(room.id)
+        options.picker?.warm({ roomId: room.id, dj })
+      }
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';
       // the room-track entry source stays within its seed/host/request union.

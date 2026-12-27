@@ -1,5 +1,6 @@
 import { MAX_TOTAL_ACTIVE_ROOMS, type RoomTrack } from '@encore/contracts'
 import { creditIncludes, normaliseTitle } from './covers.ts'
+import type { LookupCache } from '../cache/lookup-cache.ts'
 
 /**
  * AI DJ picks: the DJ chooses the music. When the queue needs a song, the AI
@@ -9,7 +10,10 @@ import { creditIncludes, normaliseTitle } from './covers.ts'
  * exact artist, and a separate fit check rejects anything off-style before it
  * can be queued. One batch fills several queue slots.
  *
- * Batches live in memory per room and DJ; a restart simply asks again.
+ * Batches live in memory per room and DJ, and in the shared cache when one
+ * is given, so a restart carries on with the batch instead of asking again.
+ * A room can warm its batch ahead of the first pick (on opening, or when its
+ * DJ changes), so that pick need not wait on the AI.
  */
 
 export type PickIdea = { title: string; artist: string; genre?: string; reason?: string }
@@ -34,6 +38,8 @@ export type DjPickerDeps = {
   fits: (input: { roomId: string; dj: string; ideas: PickIdea[] }) => Promise<number[] | null>
   // The Spotify recording of `title` by `artist`, or null.
   find: (title: string, artist: string) => Promise<RoomTrack | null>
+  // Where batches outlive a restart (Redis or memory). Optional.
+  cache?: LookupCache
 }
 
 const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
@@ -42,7 +48,7 @@ const BATCH_TTL_MS = 30 * 60 * 1000
 const EMPTY_BACKOFF_MS = 60 * 1000
 
 type Batch = { dj: string; ideas: PickIdea[]; at: number }
-type RoomState = { batch?: Batch; emptyAt?: number; busy?: Promise<DjPick | null> }
+type RoomState = { batch?: Batch; emptyAt?: number; busy?: Promise<null> }
 
 export function createDjPicker(deps: DjPickerDeps) {
   const clock = deps.clock ?? Date.now
@@ -72,24 +78,45 @@ export function createDjPicker(deps: DjPickerDeps) {
     return ideas.filter((_, index) => fitting.includes(index))
   }
 
-  const take = async (state: RoomState, request: PickRequest): Promise<DjPick | null> => {
+  const cacheKey = (roomId: string) => `encore:v1:dj-batch:${roomId}`
+  const isFresh = (batch: Batch | undefined, dj: string, now: number): batch is Batch =>
+    !!batch && batch.dj === dj && now - batch.at < BATCH_TTL_MS && batch.ideas.length > 0
+  // Save what is left of the batch for the rest of its 30 minutes.
+  const save = async (roomId: string, batch: Batch) => {
+    if (!deps.cache) return
+    const ttlMs = Math.max(1, BATCH_TTL_MS - (clock() - batch.at))
+    await deps.cache.set(cacheKey(roomId), batch, ttlMs).catch(() => undefined)
+  }
+  const load = async (roomId: string): Promise<Batch | undefined> => {
+    if (!deps.cache) return undefined
+    const stored = await deps.cache.get<Batch | null>(cacheKey(roomId)).catch(() => null)
+    const value = stored?.hit ? stored.value : null
+    return value && typeof value.dj === 'string' && Array.isArray(value.ideas) ? value : undefined
+  }
+
+  // The room's fresh batch for the DJ: from memory, the cache, or the AI.
+  const ensureBatch = async (state: RoomState, request: PickRequest): Promise<Batch | null> => {
     const now = clock()
-    if (
-      !state.batch ||
-      state.batch.dj !== request.dj ||
-      now - state.batch.at >= BATCH_TTL_MS ||
-      state.batch.ideas.length === 0
-    ) {
-      if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) return null
-      const ideas = await refill(state, request).catch(() => [])
-      state.batch = { dj: request.dj, ideas, at: clock() }
-      if (ideas.length === 0) {
-        state.emptyAt = clock()
-        return null
-      }
-      state.emptyAt = undefined
+    if (!isFresh(state.batch, request.dj, now)) {
+      const stored = await load(request.roomId)
+      if (stored) state.batch = stored
     }
-    const batch = state.batch
+    if (isFresh(state.batch, request.dj, now)) return state.batch
+    if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) return null
+    const ideas = await refill(state, request).catch(() => [])
+    state.batch = { dj: request.dj, ideas, at: clock() }
+    if (ideas.length === 0) {
+      state.emptyAt = clock()
+      return null
+    }
+    state.emptyAt = undefined
+    await save(request.roomId, state.batch)
+    return state.batch
+  }
+
+  const take = async (state: RoomState, request: PickRequest): Promise<DjPick | null> => {
+    const batch = await ensureBatch(state, request)
+    if (!batch) return null
     while (batch.ideas.length > 0) {
       const idea = batch.ideas.shift() as PickIdea
       const track = await deps.find(idea.title, idea.artist).catch(() => null)
@@ -101,25 +128,48 @@ export function createDjPicker(deps: DjPickerDeps) {
         !creditIncludes(track.artist, idea.artist)
       )
         continue
+      await save(request.roomId, batch)
       return { track, ...(idea.reason ? { reason: idea.reason } : {}) }
     }
+    await save(request.roomId, batch)
     return null
+  }
+
+  // One job at a time per room, so a batch is never asked for twice.
+  const queue = <T>(state: RoomState, job: () => Promise<T>): Promise<T> => {
+    const run = (state.busy ?? Promise.resolve(null)).catch(() => null).then(job)
+    state.busy = run.then(
+      () => null,
+      () => null,
+    )
+    return run
   }
 
   /** The DJ's next pick for the room, or null to fall back to the genre. */
   const next = (request: PickRequest): Promise<DjPick | null> => {
     const state = roomState(request.roomId)
-    // One pick at a time per room, so a batch is never asked for twice.
-    const previous = state.busy ?? Promise.resolve(null)
-    const run = previous.catch(() => null).then(() => take(state, request))
-    state.busy = run
-    return run
+    return queue(state, () => take(state, request))
+  }
+
+  /**
+   * Build the room's batch for `dj` in the background, so the first pick
+   * finds it ready. Nothing happens while a fresh batch exists; a failure is
+   * quiet and the next pick simply asks again.
+   */
+  const warm = (input: { roomId: string; dj: string }): void => {
+    const state = roomState(input.roomId)
+    void queue(state, () =>
+      ensureBatch(state, { roomId: input.roomId, dj: input.dj, excluded: new Set() }),
+    ).catch(() => undefined)
   }
 
   /** Forget a room's batch (its DJ or style changed). */
-  const reset = (roomId: string) => rooms.delete(roomId)
+  const reset = (roomId: string) => {
+    void deps.cache?.set(cacheKey(roomId), null, 1).catch(() => undefined)
+    return rooms.delete(roomId)
+  }
 
-  return { next, reset }
+  return { next, warm, reset }
 }
 
 export type DjPicker = ReturnType<typeof createDjPicker>

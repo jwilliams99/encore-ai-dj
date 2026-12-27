@@ -2968,6 +2968,7 @@ test('the AI DJ picks the queue song first; the genre search is only the fallbac
         reason: 'Pure pop punk joy.',
       }
     },
+    warm: () => {},
     reset: () => true,
   }
   const genreSearches: string[] = []
@@ -3041,6 +3042,7 @@ test('Ask DJ for next answers with the AI DJ pick and its in-character reason', 
       },
       reason: 'Singalong chorus incoming, mate!',
     }),
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({ picker })
@@ -3273,6 +3275,7 @@ test('a slow AI DJ pick gives way to the genre search within the request time li
     // Never answers, like an AI model that runs past the request time limit.
     // It is not cancelled: a late batch still serves the room's next picks.
     next: () => new Promise(() => {}),
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({
@@ -3441,6 +3444,7 @@ test("the DJ's picks and suggestions skip the host's muted songs and artists", a
   let aiTrack = muteTrack('ai-p', 'Nightmare', 'Polaris')
   const picker: DjPicker = {
     next: async () => ({ track: aiTrack, reason: 'Heavy.' }),
+    warm: () => {},
     reset: () => true,
   }
   const genreItems = [
@@ -3555,6 +3559,7 @@ test('the AI picker is given only the DJ, never chat, taste, history or the curr
       requests.push(request as unknown as Record<string, unknown>)
       return { track: muteTrack('mc-ai', 'Nightmare', 'Polaris') }
     },
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({ picker })
@@ -3658,6 +3663,35 @@ test('a slow suggestion pitch gives way to the plain line within the request tim
   assert.ok(Date.now() - started < 2000, 'the suggestion does not wait on the pitch')
 })
 
+test("the DJ's batch warms when a room opens and when its DJ changes", async () => {
+  const warmed: { roomId: string; dj: string }[] = []
+  const picker: DjPicker = {
+    next: async () => null,
+    warm: (input) => void warmed.push(input),
+    reset: () => true,
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'warm-host')
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
+  assert.equal(warmed.length, 1, 'opening a room warms its DJ')
+  assert.equal(warmed[0].dj, 'Rusty')
+  const roomId = warmed[0].roomId
+  const party = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie, token: keys.guest }))
+  ).json()
+  assert.equal(party.id, roomId)
+  // Switching DJ warms the new DJ; a request that keeps the DJ does not.
+  await stack.api(
+    makeRequest('/api/party/current', {
+      method: 'POST',
+      cookie: host.sessionCookie,
+      token: keys.guest,
+      body: { dj: 'Gigi', revision: party.revision },
+    }),
+  )
+  assert.deepEqual(warmed.slice(1), [{ roomId, dj: 'Gigi' }])
+})
+
 test('a model pick keeps its own reason and asks for no extra pitch', async () => {
   let pitched = 0
   const picker: DjPicker = {
@@ -3665,6 +3699,7 @@ test('a model pick keeps its own reason and asks for no extra pitch', async () =
       track: muteTrack('mc-ai2', 'Nightmare', 'Polaris'),
       reason: 'A modern classic.',
     }),
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({ picker, pitch: async () => (pitched++, 'unused') })
