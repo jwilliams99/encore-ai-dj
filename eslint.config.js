@@ -46,13 +46,17 @@ export default tseslint.config(
     languageOptions: {
       globals: Object.fromEntries(
         [
+          'Audio',
           'cancelAnimationFrame',
           'clearInterval',
           'document',
+          'File',
           'IntersectionObserver',
+          'navigator',
           'requestAnimationFrame',
           'setInterval',
           'setTimeout',
+          'URL',
           'window',
         ].map((name) => [name, 'readonly']),
       ),
@@ -61,6 +65,13 @@ export default tseslint.config(
   {
     // Site build scripts and tests run in Node.
     files: ['site/scripts/**/*.mjs'],
-    languageOptions: { globals: { URL: 'readonly' } },
+    languageOptions: {
+      globals: Object.fromEntries(
+        ['AbortSignal', 'Buffer', 'console', 'fetch', 'process', 'URL'].map((name) => [
+          name,
+          'readonly',
+        ]),
+      ),
+    },
   },
 )

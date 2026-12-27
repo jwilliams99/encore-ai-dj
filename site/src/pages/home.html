@@ -65,7 +65,12 @@
     </div>
   </div>
   <div class="hero-copy">
-    <h1 id="hero-title">Every room<br />has a<br />soundtrack.</h1>
+    <h1 id="hero-title">
+      <span class="visually-hidden">Every room has a soundtrack.</span>
+      <span aria-hidden="true"
+        >Every <span class="scene-word" data-scene-word>room</span><br />has a<br />soundtrack.</span
+      >
+    </h1>
     <p>Make yours together.</p>
     <div class="hero-actions">
       <a class="button hero-cta" href="#product">Explore Encore</a>
@@ -85,36 +90,65 @@
   </div>
 </section>
 
+<div class="mood-marquee" aria-hidden="true">
+  <div class="mood-track">
+    <span>Kitchen disco</span><span>Late-night lo-fi</span><span>Road trip anthems</span
+    ><span>Rooftop sunset</span><span>Backyard barbecue</span><span>Birthday bangers</span
+    ><span>Cosy night in</span><span>Dinner party</span><span>Kitchen disco</span
+    ><span>Late-night lo-fi</span><span>Road trip anthems</span><span>Rooftop sunset</span
+    ><span>Backyard barbecue</span><span>Birthday bangers</span><span>Cosy night in</span
+    ><span>Dinner party</span>
+  </div>
+</div>
+
 <section class="features" id="product" aria-labelledby="features-title">
   <h2 id="features-title">A more social way<br />to listen together.</h2>
-  <div class="feature-grid">
-    <article class="feature">
-      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path d="M32 5 59 19 32 33 5 19 32 5Zm-27 26 27 14 27-14M5 43l27 14 27-14" />
-      </svg>
+  <div class="bento">
+    <article class="bento-tile bento-queue">
+      <div class="bento-demo" aria-hidden="true">
+        <div class="mini-queue">
+          <span class="mini-song mini-song-a"><i></i>Peach Fizz<b>▲ 5</b></span>
+          <span class="mini-song mini-song-b"><i></i>Rooftop Radio<b>▲ 3</b></span>
+          <span class="mini-song mini-song-c"><i></i>Late Bus Home<b>▲ 2</b></span>
+        </div>
+      </div>
       <h3>Shared queue</h3>
-      <p>Add, reorder and shape the vibe together in real time.</p>
+      <p>Everyone adds songs and votes. The crowd favourite plays next.</p>
     </article>
-    <article class="feature">
-      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path
-          d="M32 7c14.9 0 27 10.1 27 22.5S46.9 52 32 52c-4.1 0-8-.8-11.5-2.2L8 56l3.5-12.5C7.4 39.7 5 34.8 5 29.5 5 17.1 17.1 7 32 7Z"
-        />
-        <circle cx="21" cy="30" r="2" />
-        <circle cx="32" cy="30" r="2" />
-        <circle cx="43" cy="30" r="2" />
-      </svg>
+    <article class="bento-tile bento-chat">
+      <div class="bento-demo" aria-hidden="true">
+        <div class="mini-chat">
+          <span class="bubble bubble-a">who put this on?? 🔥</span>
+          <span class="bubble bubble-b">me 😌</span>
+          <span class="bubble bubble-c">turn it up</span>
+          <span class="bubble bubble-typing"><i></i><i></i><i></i></span>
+        </div>
+      </div>
       <h3>Room chat</h3>
-      <p>Keep the energy going with a built-in chat for your room.</p>
+      <p>Banter, reactions and requests, all in the room.</p>
     </article>
-    <article class="feature">
-      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-        <path
-          d="M32 4c3.2 17.2 10.8 24.8 28 28-17.2 3.2-24.8 10.8-28 28C28.8 42.8 21.2 35.2 4 32 21.2 28.8 28.8 21.2 32 4Z"
-        />
-      </svg>
-      <h3>Genre-guided DJ</h3>
-      <p>Get fresh picks and keep the music flowing with a genre-aware DJ.</p>
+    <article class="bento-tile bento-dj">
+      <div class="bento-demo" aria-hidden="true">
+        <div class="mini-dj">
+          <span class="mini-dj-name">🎧 Frankie</span>
+          <span class="waveform"
+            ><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i
+          ></span>
+          <span class="mini-dj-line">“This one has strings. You know what to do.”</span>
+        </div>
+      </div>
+      <h3>A DJ with a voice</h3>
+      <p>Your DJ picks songs in their genre and introduces them between requests.</p>
+    </article>
+    <article class="bento-tile bento-join">
+      <div class="bento-demo" aria-hidden="true">
+        <div class="mini-join">
+          <i class="join-a">M</i><i class="join-b">T</i><i class="join-c">P</i
+          ><i class="join-d">S</i><i class="join-e">+</i>
+        </div>
+      </div>
+      <h3>Bring your people</h3>
+      <p>Send an invite and friends join the room from their own phones.</p>
     </article>
   </div>
 </section>
@@ -136,6 +170,7 @@
       <p class="dj-line" data-dj-line>
         “Right, shoes on. I’m starting us somewhere bright and bouncy.”
       </p>
+      <button class="dj-hear" type="button" data-dj-hear hidden>🔊 Hear Roxy</button>
     </article>
     <article class="dj-record" data-dj="luna">
       <button class="dj-pick" type="button" data-dj-pick aria-pressed="false">
@@ -144,6 +179,7 @@
         <span class="dj-style">Downtempo</span>
       </button>
       <p class="dj-line" data-dj-line>“Let’s take it slow. Something warm to ease us in.”</p>
+      <button class="dj-hear" type="button" data-dj-hear hidden>🔊 Hear Luna</button>
     </article>
     <article class="dj-record" data-dj="frankie">
       <button class="dj-pick" type="button" data-dj-pick aria-pressed="false">
@@ -152,6 +188,7 @@
         <span class="dj-style">Disco</span>
       </button>
       <p class="dj-line" data-dj-line>“Glitter’s out, groove’s on. Four on the floor all night.”</p>
+      <button class="dj-hear" type="button" data-dj-hear hidden>🔊 Hear Frankie</button>
     </article>
   </div>
   <button
@@ -168,24 +205,114 @@
   </button>
 </section>
 
-<section class="how-it-works" id="how-it-works" aria-labelledby="how-title">
-  <p class="eyebrow">How it works</p>
-  <h2 id="how-title">The best nights are made together.</h2>
-  <div class="steps">
-    <div>
-      <span>01</span>
-      <h3>Make a room</h3>
-      <p>Set the mood and bring your people in.</p>
+<section class="story" id="how-it-works" data-story aria-labelledby="story-title">
+  <div class="story-sticky">
+    <div class="story-sky" aria-hidden="true"><span class="stars"></span></div>
+    <div class="story-copy">
+      <p class="eyebrow">How it works</p>
+      <h2 id="story-title">A night in Encore.</h2>
+      <ol class="story-steps">
+        <li data-story-step="0">
+          <span class="story-time">7 pm</span>
+          <h3>Make a room</h3>
+          <p>Name the night, pick a DJ and send the invite. Friends join from their phones.</p>
+        </li>
+        <li data-story-step="1">
+          <span class="story-time">9 pm</span>
+          <h3>Shape the sound together</h3>
+          <p>Everyone adds requests and votes. The songs the room loves rise to the top.</p>
+        </li>
+        <li data-story-step="2">
+          <span class="story-time">11 pm</span>
+          <h3>The DJ keeps it flowing</h3>
+          <p>Between requests, your DJ keeps the music going and says a few words.</p>
+        </li>
+        <li data-story-step="3">
+          <span class="story-time">1 am</span>
+          <h3>Wind it down</h3>
+          <p>Change the DJ for a slower set, and save the songs you want to keep.</p>
+        </li>
+      </ol>
     </div>
-    <div>
-      <span>02</span>
-      <h3>Shape the sound</h3>
-      <p>Trade requests and build a queue together.</p>
+    <div class="story-phone" aria-hidden="true">
+      <div class="phone-notch"></div>
+      <div class="phone-screen screen-0">
+        <span class="screen-label">Friday night</span>
+        <strong class="screen-title">Room ready 🎉</strong>
+        <span class="screen-pill">Invite sent to 6 friends</span>
+        <span class="screen-row">👋 Mia joined</span>
+        <span class="screen-row">👋 Theo joined</span>
+        <span class="screen-row">👋 Priya joined</span>
+      </div>
+      <div class="phone-screen screen-1">
+        <span class="screen-label">Up next</span>
+        <span class="screen-song">Peach Fizz <b>▲ 7</b></span>
+        <span class="screen-song">Disco Biscuit <b>▲ 5</b></span>
+        <span class="screen-song">City Drift <b>▲ 4</b></span>
+        <span class="screen-row">Sam added Rooftop Radio</span>
+      </div>
+      <div class="phone-screen screen-2">
+        <span class="screen-label">Now playing</span>
+        <strong class="screen-title">Velvet Rope</strong>
+        <span class="screen-row">Mirror Ball Society</span>
+        <span class="screen-bubble"
+          >🎧 Frankie: Somebody find the mirror ball. We’re going in.</span
+        >
+        <span class="screen-row">🔥🔥🙌</span>
+      </div>
+      <div class="phone-screen screen-3">
+        <span class="screen-label">Luna on the decks</span>
+        <strong class="screen-title">Northern Lights</strong>
+        <span class="screen-bubble">🎧 Luna: Top up your drinks. We have all night.</span>
+        <span class="screen-pill">Saved 12 songs to your playlist</span>
+      </div>
     </div>
-    <div>
-      <span>03</span>
-      <h3>Let it flow</h3>
-      <p>Your DJ keeps the next track in sight.</p>
+  </div>
+</section>
+
+<section class="finale" id="invite" data-invite aria-labelledby="finale-title">
+  <div class="finale-copy">
+    <span class="finale-record" aria-hidden="true"><span class="vinyl-label"></span></span>
+    <p class="eyebrow">Your night starts here</p>
+    <h2 id="finale-title">Make your invite.</h2>
+    <p>Name the night, pick a DJ and a vibe, then send it to your people.</p>
+  </div>
+  <div class="invite-maker">
+    <form class="invite-form" data-invite-controls hidden>
+      <label for="invite-name">Name your night</label>
+      <input
+        id="invite-name"
+        type="text"
+        data-invite-name
+        placeholder="Mia’s 30th"
+        autocomplete="off"
+      />
+      <p class="invite-label" id="invite-dj-label">DJ</p>
+      <div class="invite-chips" role="group" aria-labelledby="invite-dj-label">
+        <button class="chip" type="button" data-invite-dj="roxy">Roxy</button>
+        <button class="chip" type="button" data-invite-dj="luna">Luna</button>
+        <button class="chip" type="button" data-invite-dj="frankie">Frankie</button>
+      </div>
+      <p class="invite-label" id="invite-vibe-label">Vibe</p>
+      <div class="invite-chips" role="group" aria-labelledby="invite-vibe-label">
+        <button class="chip" type="button" data-invite-vibe="kitchen">🪩 Kitchen disco</button>
+        <button class="chip" type="button" data-invite-vibe="rooftop">🌇 Rooftop sunset</button>
+        <button class="chip" type="button" data-invite-vibe="road">🚗 Road trip</button>
+        <button class="chip" type="button" data-invite-vibe="cosy">🕯️ Cosy night in</button>
+        <button class="chip" type="button" data-invite-vibe="party">🎉 House party</button>
+      </div>
+      <div class="invite-actions">
+        <button class="button" type="button" data-invite-download>Download invite</button>
+        <button class="button button-ghost" type="button" data-invite-share hidden>Share</button>
+      </div>
+      <p class="invite-status" data-invite-status role="status"></p>
+    </form>
+    <div class="invite-card" data-invite-card data-dj="roxy">
+      <span class="invite-record" aria-hidden="true"><span class="vinyl-label"></span></span>
+      <span class="invite-kicker">You’re invited</span>
+      <strong data-invite-preview-name>Our night</strong>
+      <span data-invite-preview-vibe>🪩 Kitchen disco</span>
+      <span class="invite-dj" data-invite-preview-dj>Roxy on the decks</span>
     </div>
   </div>
 </section>

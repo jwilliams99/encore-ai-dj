@@ -1,14 +1,18 @@
-// A short loop synthesised in the browser, so no recorded music is involved.
-// It starts only when a visitor asks for it, and each DJ has their own tempo,
-// bass line and chord. level() feeds the glow and the page's pulse.
+// The music behind "Turn it up". Each DJ plays their generated genre track
+// when site/src/audio has one, and otherwise a short loop synthesised in the
+// browser with their own tempo, bass line and chord. Sound starts only when
+// a visitor asks for it. level() feeds the glow and the page's pulse, and
+// say() plays a DJ voice line over the music, which dips while they talk.
 
 const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
 const MASTER_VOLUME = 0.22
+const TRACK_VOLUME = 0.8
+const DUCKED = 0.35
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
-export function createSound() {
+export function createSound({ tracks = {} } = {}) {
   let context = null
   let master = null
   let analyser = null
@@ -18,6 +22,9 @@ export function createSound() {
   let step = 0
   let nextTime = 0
   let beat = 0
+  let track = null
+  let trackGain = null
+  let musicBus = null
 
   const envelope = (gain, time, peak, decay) => {
     gain.gain.setValueAtTime(peak, time)
@@ -36,7 +43,7 @@ export function createSound() {
       osc.connect(filter)
       node = filter
     }
-    node.connect(gain).connect(master)
+    node.connect(gain).connect(musicBus)
     envelope(gain, time, peak, decay)
     osc.start(time)
     osc.stop(time + decay + 0.05)
@@ -57,7 +64,7 @@ export function createSound() {
     source.buffer = buffer
     filter.type = 'highpass'
     filter.frequency.value = 7000
-    source.connect(filter).connect(gain).connect(master)
+    source.connect(filter).connect(gain).connect(musicBus)
     envelope(gain, time, open ? 0.12 : 0.08, open ? 0.12 : 0.04)
     source.start(time)
   }
@@ -82,6 +89,27 @@ export function createSound() {
     step += 1
   }
 
+  let playing = false
+  // The DJ's track if one was generated, otherwise the synthesised loop.
+  const play = async () => {
+    clearInterval(timer)
+    timer = null
+    const url = tracks[dj.id]
+    if (url) {
+      if (!track.src.endsWith(url)) track.src = url
+      try {
+        await track.play()
+        return
+      } catch {
+        // Fall back to the synthesised loop.
+      }
+    }
+    track.pause()
+    step = 0
+    nextTime = context.currentTime + 0.05
+    timer = setInterval(schedule, SCHEDULE_EVERY_MS)
+  }
+
   const schedule = () => {
     const sixteenth = 60 / dj.tempo / 4
     while (nextTime < context.currentTime + LOOKAHEAD_S) {
@@ -91,7 +119,7 @@ export function createSound() {
   }
 
   return {
-    playing: () => timer !== null,
+    playing: () => playing,
     async start(nextDj) {
       dj = nextDj
       if (!context) {
@@ -103,25 +131,53 @@ export function createSound() {
         analyser = context.createAnalyser()
         analyser.fftSize = 256
         samples = new Uint8Array(analyser.frequencyBinCount)
+        musicBus = context.createGain()
+        musicBus.connect(master)
         master.connect(analyser).connect(context.destination)
+        track = new Audio()
+        track.loop = true
+        track.preload = 'none'
+        trackGain = context.createGain()
+        trackGain.gain.value = TRACK_VOLUME
+        context.createMediaElementSource(track).connect(trackGain).connect(musicBus)
       }
       await context.resume()
-      step = 0
-      nextTime = context.currentTime + 0.05
-      timer = setInterval(schedule, SCHEDULE_EVERY_MS)
+      playing = true
+      await play()
       return true
     },
     stop() {
+      playing = false
       clearInterval(timer)
       timer = null
+      track?.pause()
       context?.suspend()
     },
-    setDj(nextDj) {
+    async setDj(nextDj) {
+      const changed = dj?.id !== nextDj.id
       dj = nextDj
+      if (playing && changed) await play()
+    },
+    // A DJ voice line over the music; resolves when they finish talking.
+    async say(url) {
+      if (!url) return
+      const voice = new Audio(url)
+      if (context && playing) {
+        musicBus.gain.setTargetAtTime(DUCKED, context.currentTime, 0.08)
+        voice.addEventListener('ended', () =>
+          musicBus.gain.setTargetAtTime(1, context.currentTime, 0.25),
+        )
+      }
+      try {
+        await voice.play()
+      } catch {
+        // The browser refused to play: leave the music as it was.
+        musicBus?.gain.setTargetAtTime(1, context.currentTime, 0.25)
+      }
     },
     // Loudness from 0 to 1, with a kick on each beat that decays.
     level() {
-      if (!analyser || timer === null) return 0
+      if (!analyser || !playing) return 0
       analyser.getByteFrequencyData(samples)
       let sum = 0
       for (let i = 0; i < 24; i++) sum += samples[i]
