@@ -3,6 +3,7 @@ import {
   InMemoryMuteEventRepository,
   type MuteEventRepository,
 } from './repositories/mute-event-repository.ts'
+import { InMemoryLikeRepository, type LikeRepository } from './repositories/like-repository.ts'
 import { MemoryLookupCache, type LookupCache } from './cache/lookup-cache.ts'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
@@ -52,6 +53,9 @@ import {
   ROTATION_WINDOW,
   MAX_MUTE_EVENTS_PER_PAGE,
   muteEventSchema,
+  likeEventSchema,
+  likeTrackInputSchema,
+  MAX_LIKE_EVENTS_PER_PAGE,
 } from '@encore/contracts'
 import { config } from './config/index.ts'
 import { type Blocklist, artistKey, loadBlocklist } from './dj/blocklist.ts'
@@ -165,6 +169,8 @@ export type ApiOptions = {
   mutedArtistRepo?: MutedArtistRepository
   // Every mute and unmute, kept forever.
   muteEventRepo?: MuteEventRepository
+  // Each account's liked songs and every like and unlike, kept forever.
+  likeRepo?: LikeRepository
   // Remembers Spotify lookups (Redis in Docker; in memory otherwise).
   lookupCache?: LookupCache
   playbackEventRepo?: PlaybackEventRepository
@@ -310,6 +316,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   const mutedArtistRepo = options.mutedArtistRepo ?? new InMemoryMutedArtistRepository()
   const lookupCache = options.lookupCache ?? new MemoryLookupCache()
   const muteEventRepo = options.muteEventRepo ?? new InMemoryMuteEventRepository()
+  const likeRepo = options.likeRepo ?? new InMemoryLikeRepository()
   // Playback events are pruned only when a retention period is configured (0 keeps them forever).
   const prunePlaybackEvents = async (now: number) => {
     const { playbackEventMs } = config().retention
@@ -974,6 +981,23 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (path === '/api/library/mute-events' && req.method === 'DELETE') {
         return Response.json({ deleted: await muteEventRepo.deleteByAccount(account.id) })
       }
+      // The songs this account has liked, newest first: the filled thumbs.
+      if (path === '/api/library/likes' && req.method === 'GET') {
+        return Response.json({ trackIds: await likeRepo.likedTrackIds(account.id) })
+      }
+      // The account's own like and unlike history, newest first.
+      if (path === '/api/library/like-events' && req.method === 'GET') {
+        const requested = Number(url.searchParams.get('limit'))
+        const limit =
+          Number.isInteger(requested) && requested > 0
+            ? Math.min(requested, MAX_LIKE_EVENTS_PER_PAGE)
+            : MAX_LIKE_EVENTS_PER_PAGE
+        const events = await likeRepo.findEvents(account.id, limit)
+        return Response.json({ events: events.map((event) => likeEventSchema.parse(event)) })
+      }
+      if (path === '/api/library/like-events' && req.method === 'DELETE') {
+        return Response.json({ deleted: await likeRepo.deleteEvents(account.id) })
+      }
       if (path === '/api/library/muted-artists' && req.method === 'GET') {
         return Response.json({ artists: await mutedArtistRepo.findByAccount(account.id) })
       }
@@ -1241,6 +1265,47 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         kind: parsed.data.kind,
       })
       return Response.json(playbackEventSchema.parse(record), { status: 201 })
+    }
+    // A thumbs up (or its removal) on the playing song or a queued one. The
+    // song, the DJ and their genre come from the room, never from the client.
+    if (path === '/api/party/likes' && req.method === 'POST') {
+      const parsed = likeTrackInputSchema.safeParse(await readJson(req))
+      if (!parsed.success) return error(400, 'Invalid like')
+      const { trackId, liked, source } = parsed.data
+      const party = await partyState(room)
+      const playing = party.current === trackId
+      const queuePosition = party.requests.indexOf(trackId)
+      const track = (await roomTrackRepo.findByRoom(room.id)).find((r) => r.id === trackId)
+      if (!track || (!playing && queuePosition < 0))
+        return error(404, 'That song is not playing or queued here')
+      const albumArtUrl = track.albumArtUrl ?? null
+      await likeRepo.setLiked(
+        account.id,
+        { trackId, title: track.title, artist: track.artist, albumArtUrl },
+        liked,
+      )
+      await likeRepo.recordEvent({
+        accountId: account.id,
+        roomId: room.id,
+        actorClass,
+        action: liked ? 'like' : 'unlike',
+        source,
+        dj: party.dj,
+        djGenre: party.djGenre || null,
+        trackId,
+        uri: track.uri,
+        title: track.title,
+        artist: track.artist,
+        genre: track.genre ?? null,
+        albumArtUrl,
+        durationMs: track.durationMs ?? null,
+        previewUrl: track.previewUrl ?? null,
+        playing,
+        queuePosition: playing ? null : queuePosition,
+        addedBy: track.addedBy,
+        trackSource: track.source,
+      })
+      return Response.json({ trackId, liked }, { status: 201 })
     }
     if (path === '/api/party/invitations' && req.method === 'POST') {
       if (!isHost) return error(403, 'Host access required')

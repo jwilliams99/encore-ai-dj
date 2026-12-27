@@ -15,12 +15,14 @@ import {
   muteTrackInputSchema,
   playlistSchema,
   playlistTrackSchema,
+  partySchema,
   roomTrackSchema,
   updateDjInputSchema,
 } from '@encore/contracts'
 import { createDb, createDbConfig, getDb, closeDb } from './connection.ts'
 import { KnexRoomRepository } from '../repositories/room-repository.ts'
 import { KnexMuteEventRepository } from '../repositories/mute-event-repository.ts'
+import { KnexLikeRepository } from '../repositories/like-repository.ts'
 
 test('migration 0001 creates accounts, sessions and listening_connections tables reversibly', async () => {
   const db = getDb()
@@ -1168,6 +1170,16 @@ test('bounded columns are at least as wide as the validation limits that feed th
     ['room_tracks', 'title', 'roomTrackSchema.title', roomTrackSchema.shape.title],
     ['room_tracks', 'artist', 'roomTrackSchema.artist', roomTrackSchema.shape.artist],
     ['room_tracks', 'genre', 'roomTrackSchema.genre', roomTrackSchema.shape.genre],
+    ['track_likes', 'track_id', 'roomTrackSchema.id', roomTrackSchema.shape.id],
+    ['track_likes', 'title', 'roomTrackSchema.title', roomTrackSchema.shape.title],
+    ['track_likes', 'artist', 'roomTrackSchema.artist', roomTrackSchema.shape.artist],
+    ['like_events', 'track_id', 'roomTrackSchema.id', roomTrackSchema.shape.id],
+    ['like_events', 'uri', 'roomTrackSchema.uri', roomTrackSchema.shape.uri],
+    ['like_events', 'title', 'roomTrackSchema.title', roomTrackSchema.shape.title],
+    ['like_events', 'artist', 'roomTrackSchema.artist', roomTrackSchema.shape.artist],
+    ['like_events', 'genre', 'roomTrackSchema.genre', roomTrackSchema.shape.genre],
+    ['like_events', 'dj', 'partySchema.dj', partySchema.shape.dj],
+    ['like_events', 'dj_genre', 'partySchema.djGenre', partySchema.shape.djGenre],
     [
       'spotify_playlist_tracks',
       'provider_track_id',
@@ -1434,8 +1446,88 @@ test('migration 0021 adds mute_events and keeps playback events when their room 
     await testDb('accounts').where({ id: 'acc_0021' }).delete()
     assert.equal(Number((await testDb('mute_events').count('* as n').first())?.n), 0)
     assert.equal(Number((await testDb('playback_events').count('* as n').first())?.n), 0)
-    await testDb.migrate.down()
+    // Later migrations stay applied; this rolls back 0021 alone.
+    await testDb.migrate.down({ name: '0021_mute_events_keep_telemetry.ts' })
     assert.equal(await testDb.schema.hasTable('mute_events'), false)
+  } finally {
+    await testDb.destroy()
+    await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
+    await closeDb()
+  }
+})
+
+test('migration 0022 keeps each account’s liked songs and every like and unlike', async () => {
+  const db = getDb()
+  const schemaName = 'mig_test_0022_' + Date.now()
+  await db.raw(`CREATE SCHEMA IF NOT EXISTS "${schemaName}"`)
+  const testDb = createDb({ ...createDbConfig(), searchPath: [schemaName] })
+  try {
+    await testDb.migrate.latest()
+    await testDb('accounts').insert({ id: 'acc_0022', spotify_id: 'sp_0022', name: 'Owner' })
+    const room = await new KnexRoomRepository(testDb).create({
+      ownerId: 'acc_0022',
+      hostKey: 'host_0022',
+      guestKey: 'guest_0022',
+      dj: 'DJ',
+      currentTrack: null,
+    })
+    const likes = new KnexLikeRepository(testDb)
+    const song = { trackId: 'sp-1', title: 'Song', artist: 'Band', albumArtUrl: null }
+    await likes.setLiked('acc_0022', song, true)
+    // Liking twice keeps one row (atomic upsert).
+    await likes.setLiked('acc_0022', song, true)
+    assert.deepEqual(await likes.likedTrackIds('acc_0022'), ['sp-1'])
+    const event = await likes.recordEvent({
+      accountId: 'acc_0022',
+      roomId: room.id,
+      actorClass: 'host',
+      action: 'like',
+      source: 'player',
+      dj: 'DJ',
+      djGenre: 'rock',
+      trackId: 'sp-1',
+      uri: 'spotify:track:sp1',
+      title: 'Song',
+      artist: 'Band',
+      genre: 'rock',
+      albumArtUrl: null,
+      durationMs: 200000,
+      previewUrl: null,
+      playing: true,
+      queuePosition: null,
+      addedBy: 'acc_0022',
+      trackSource: 'seed',
+    })
+    assert.equal((await likes.findEvents('acc_0022', 10))[0].id, event.id)
+    await assert.rejects(
+      testDb('like_events').insert({
+        id: 'bad',
+        account_id: 'acc_0022',
+        actor_class: 'host',
+        action: 'love',
+        source: 'player',
+        dj: 'DJ',
+        track_id: 'sp-1',
+        title: 'Song',
+        artist: 'Band',
+        playing: false,
+      }),
+      /like_events_action_check/,
+    )
+    await likes.setLiked('acc_0022', song, false)
+    assert.deepEqual(await likes.likedTrackIds('acc_0022'), [])
+    // Like events outlive their room, like other telemetry.
+    await testDb('rooms').where({ id: room.id }).delete()
+    const kept = await testDb('like_events').where({ id: event.id }).first()
+    assert.equal(kept.room_id, null)
+    // Deleting the account deletes its likes and their history.
+    await likes.setLiked('acc_0022', song, true)
+    await testDb('accounts').where({ id: 'acc_0022' }).delete()
+    assert.equal(Number((await testDb('like_events').count('* as n').first())?.n), 0)
+    assert.equal(Number((await testDb('track_likes').count('* as n').first())?.n), 0)
+    await testDb.migrate.down()
+    assert.equal(await testDb.schema.hasTable('like_events'), false)
+    assert.equal(await testDb.schema.hasTable('track_likes'), false)
   } finally {
     await testDb.destroy()
     await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)

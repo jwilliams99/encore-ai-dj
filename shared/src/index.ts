@@ -514,6 +514,50 @@ export const muteEventSchema = z.object({
 export type MuteEvent = z.infer<typeof muteEventSchema>
 export const MAX_MUTE_EVENTS_PER_PAGE = 100
 
+// Likes: a thumbs up on the playing song or a song in Coming up. The client
+// says only which song, like or unlike, and where it was clicked; the server
+// looks the song up in the room and records everything known about it, with
+// the DJ and the time. Liked songs and every click are private to the account
+// and kept forever (telemetry retention, owner direction 26 December 2026).
+export const likeSources = ['player', 'queue'] as const
+export type LikeSource = (typeof likeSources)[number]
+export const likeTrackInputSchema = z
+  .object({
+    trackId: roomTrackSchema.shape.id,
+    liked: z.boolean(),
+    source: z.enum(likeSources),
+  })
+  .strict()
+export type LikeTrackInput = z.infer<typeof likeTrackInputSchema>
+export const likeEventSchema = z.object({
+  id: z.string().min(1).max(64),
+  accountId: z.string().min(1).max(64),
+  roomId: z.string().min(1).max(64).nullable(),
+  actorClass: z.enum(['host', 'guest']),
+  action: z.enum(['like', 'unlike']),
+  source: z.enum(likeSources),
+  dj: djNameSchema,
+  djGenre: z.string().max(64).nullable(),
+  trackId: roomTrackSchema.shape.id,
+  uri: z.string().max(MAX_TRACK_URI_LENGTH).nullable(),
+  title: roomTrackSchema.shape.title,
+  artist: roomTrackSchema.shape.artist,
+  genre: z.string().max(64).nullable(),
+  albumArtUrl: z.string().nullable(),
+  durationMs: z.number().int().nonnegative().nullable(),
+  previewUrl: z.string().nullable(),
+  // The song was the one playing (the player), rather than queued.
+  playing: z.boolean(),
+  // Its place in Coming up, from 0; null for the playing song.
+  queuePosition: z.number().int().nonnegative().nullable(),
+  // Who put the song in the room, and how (seed, host or request).
+  addedBy: z.string().max(64).nullable(),
+  trackSource: z.string().max(16).nullable(),
+  createdAt: z.string(),
+})
+export type LikeEvent = z.infer<typeof likeEventSchema>
+export const MAX_LIKE_EVENTS_PER_PAGE = 100
+
 // Canonical actor-attributed playback telemetry (MU0e), extending the
 // dj_track_events pattern. The actor class is always derived server-side from
 // the session and the room role; clients never assert it, so the emission

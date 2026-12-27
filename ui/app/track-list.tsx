@@ -73,6 +73,8 @@ export function IconButton(props: {
   onClick: () => void
   disabled?: boolean
   className?: string
+  // A toggle (such as Like): on or off, announced as pressed.
+  pressed?: boolean
   children: ReactNode
 }) {
   return (
@@ -80,6 +82,7 @@ export function IconButton(props: {
       type="button"
       className={['icon-btn', props.className].filter(Boolean).join(' ')}
       aria-label={props.label}
+      aria-pressed={props.pressed}
       data-tip={props.tip}
       disabled={props.disabled}
       onClick={(e) => {
@@ -112,6 +115,13 @@ export const icons = {
   ),
   remove: <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6" />,
   play: <path d="M8 5v14l11-7z" />,
+  // A thumbs up: an outline until liked, then filled (see .icon-btn.like).
+  like: (
+    <>
+      <path d="M7 10v12" />
+      <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+    </>
+  ),
   addToQueue: <path d="M12 5v14M5 12h14" />,
   removeFromQueue: <path d="M5 12h14" />,
   // Off the mute list: the note or microphone again, without the strike.

@@ -25,6 +25,7 @@ import {
   type MusicalDna,
   type MutedArtist,
   type MutedTrack,
+  type LikeSource,
   type PlaybackEventKind,
   DJ_VOICE_DUCK_RATIO,
   SPOTIFY_LIMIT_TICK_MS,
@@ -244,6 +245,8 @@ export default function Home() {
   // The host's private mute list: songs and artists the DJ never picks.
   const [mutedSongs, setMutedSongs] = useState<MutedTrack[]>([])
   const [mutedArtists, setMutedArtists] = useState<MutedArtist[]>([])
+  // The songs this account has liked: their thumbs show filled.
+  const [likedIds, setLikedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [mobilePane, setMobilePane] = useState<'chat' | 'queue'>('chat')
   const [accountOpen, setAccountOpen] = useState(false)
   const [spotifyRecent, setSpotifyRecent] = useState<ListeningResponse | null>(null)
@@ -628,6 +631,19 @@ export default function Home() {
   useEffect(() => {
     if (session && tab === 'listening') void loadMuted()
   }, [session, tab])
+
+  useEffect(() => {
+    if (!session) return
+    let live = true
+    call<{ trackIds: string[] }>('library/likes')
+      .then(({ trackIds }) => live && setLikedIds(new Set(trackIds)))
+      .catch(() => {
+        // Thumbs start as outlines; a click still records the like.
+      })
+    return () => {
+      live = false
+    }
+  }, [session])
 
   // Keep the DJ's songs queued: whenever the host has the room open (playing,
   // paused, stopped or just reloaded), add one DJ pick at a time until the
@@ -1170,6 +1186,27 @@ export default function Home() {
       },
       `Muted ${primaryArtist(track.artist)}. The DJ won't pick their songs again.`,
     )
+  // A thumbs up on the playing song or a queued one. The thumb fills straight
+  // away; the server records the like with everything known about the song.
+  async function toggleLike(track: RoomTrack, source: LikeSource) {
+    const room = partyRef.current
+    if (!room) return
+    const liked = !likedIds.has(track.id)
+    const flip = (on: boolean) =>
+      setLikedIds((ids) => {
+        const next = new Set(ids)
+        if (on) next.add(track.id)
+        else next.delete(track.id)
+        return next
+      })
+    flip(liked)
+    try {
+      await call('party/likes', room.id, { trackId: track.id, liked, source })
+    } catch (err: unknown) {
+      flip(!liked)
+      tell((err as Error).message || 'Could not save your like.')
+    }
+  }
   async function loadMuted() {
     try {
       const [songs, artists] = await Promise.all([
@@ -2349,6 +2386,16 @@ export default function Home() {
                       Skip
                     </button>
                   )}
+                  <IconButton
+                    className="like"
+                    label={playerTrack ? `Like ${playerTrack.title}` : 'Like'}
+                    tip={playerTrack && likedIds.has(playerTrack.id) ? 'Liked' : 'Like'}
+                    pressed={!!playerTrack && likedIds.has(playerTrack.id)}
+                    disabled={!playerTrack}
+                    onClick={() => playerTrack && void toggleLike(playerTrack, 'player')}
+                  >
+                    {icons.like}
+                  </IconButton>
                   <label className="volume">
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                       <path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" />
@@ -2470,7 +2517,18 @@ export default function Home() {
                   meta={track.genre && <small className="style">{track.genre}</small>}
                   actions={
                     guest ? (
-                      <b>Requested</b>
+                      <div className="track-actions">
+                        <IconButton
+                          className="like"
+                          label={`Like ${track.title}`}
+                          tip={likedIds.has(track.id) ? 'Liked' : 'Like'}
+                          pressed={likedIds.has(track.id)}
+                          onClick={() => void toggleLike(track, 'queue')}
+                        >
+                          {icons.like}
+                        </IconButton>
+                        <b>Requested</b>
+                      </div>
                     ) : (
                       <div className="track-actions">
                         <IconButton
@@ -2493,6 +2551,15 @@ export default function Home() {
                           onClick={() => void removeQueuedTrack(track.id)}
                         >
                           {icons.remove}
+                        </IconButton>
+                        <IconButton
+                          className="like"
+                          label={`Like ${track.title}`}
+                          tip={likedIds.has(track.id) ? 'Liked' : 'Like'}
+                          pressed={likedIds.has(track.id)}
+                          onClick={() => void toggleLike(track, 'queue')}
+                        >
+                          {icons.like}
                         </IconButton>
                         <IconButton
                           className="play-icon"
