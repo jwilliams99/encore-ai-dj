@@ -6,6 +6,7 @@ import {
   type DjChatMessage,
   type Party,
   type ResolvedSpotifyTrack,
+  type RoomTrack,
 } from '@encore/contracts'
 import {
   ChatClient,
@@ -13,6 +14,7 @@ import {
   getSenderAttribution,
   mergeChatMessages,
   suggestionSlot,
+  cardSongs,
   suggestionSongLine,
   type ChatConnectionStatus,
 } from './chat'
@@ -44,7 +46,16 @@ function SongAddButton({ title, onAdd }: { title: string; onAdd: () => Promise<b
 
 // A DJ message laid out for reading: paragraphs, lists and bold, all as text.
 // Songs in a DJ list get a + button that adds them to Coming up.
-function DjText({ text, onAdd }: { text: string; onAdd?: (song: DjListSong) => Promise<boolean> }) {
+function DjText({
+  text,
+  onAdd,
+  extra = [],
+}: {
+  text: string
+  onAdd?: (song: DjListSong) => Promise<boolean>
+  // Songs the DJ attached that its text does not list, as + lines after it.
+  extra?: { key: string; line: string; title: string; onAdd?: () => Promise<boolean> }[]
+}) {
   const line = (spans: DjSpan[]) =>
     spans.map((span, i) =>
       span.bold ? (
@@ -75,7 +86,29 @@ function DjText({ text, onAdd }: { text: string; onAdd?: (song: DjListSong) => P
           <ol key={i}>{block.items.map((spans, j) => item(spans, `${i}:${j}`))}</ol>
         ),
       )}
+      {extra.length > 0 && (
+        <ul>
+          {extra.map((song) => (
+            <li key={song.key} className="song-item">
+              {song.onAdd && <SongAddButton title={song.title} onAdd={song.onAdd} />}
+              <span>{song.line}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
+  )
+}
+
+// The songs a DJ message lists in its text, so attached songs aren't repeated.
+function listedSongs(text: string): DjListSong[] {
+  return parseDjText(text).flatMap((block) =>
+    block.kind === 'p'
+      ? []
+      : block.items.flatMap((spans) => {
+          const song = listItemSong(spans)
+          return song ? [song] : []
+        }),
   )
 }
 
@@ -252,6 +285,23 @@ export function ChatPane({
     }
   }
 
+  // A song the DJ attached: already confirmed on Spotify, so it goes straight
+  // to the end of Coming up (the host's as a DJ pick, a guest's as a request).
+  const addAttachedSong = async (track: RoomTrack): Promise<boolean> => {
+    const named = `"${track.title}" by ${track.artist}`
+    try {
+      const updated = await addRequest(callApi, room, track, { djPick: isHost })
+      onPartyUpdated?.(updated)
+      onStatus?.(`Added ${named} to Coming up.`)
+      return true
+    } catch (err) {
+      const { retryAfterMs, message } = err as Error & { retryAfterMs?: number }
+      if (retryAfterMs) onSpotifyLimited?.(retryAfterMs)
+      else onStatus?.(message || `Couldn't add ${named}.`)
+      return false
+    }
+  }
+
   // The host's suggestion reads like any DJ message with a song list: the
   // DJ's words, then the song with its +, in its place in the conversation.
   const suggestionMessage = suggestion && (
@@ -323,7 +373,18 @@ export function ChatPane({
                     <time className="chat-time">{formatChatTime(msg.createdAt)}</time>
                   </div>
                   {msg.sender === 'dj' ? (
-                    <DjText text={msg.text} onAdd={addListedSong} />
+                    <DjText
+                      text={msg.text}
+                      onAdd={addListedSong}
+                      extra={cardSongs(msg.actionCard, listedSongs(msg.text)).map((song) => ({
+                        key: song.track.id,
+                        line: song.line,
+                        title: song.track.title,
+                        ...(!song.hostOnly || isHost
+                          ? { onAdd: () => addAttachedSong(song.track) }
+                          : {}),
+                      }))}
+                    />
                   ) : (
                     <p className="chat-text">{msg.text}</p>
                   )}

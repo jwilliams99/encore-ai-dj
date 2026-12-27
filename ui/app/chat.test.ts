@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { DjChatMessage, RoomTrack } from '@encore/contracts'
+import type { DjChatActionCard, DjChatMessage, RoomTrack } from '@encore/contracts'
 import {
   mergeChatMessages,
   suggestionSlot,
+  cardSongs,
   suggestionSongLine,
   getSenderAttribution,
   appendDjMention,
@@ -203,5 +204,50 @@ test('a DJ suggestion names its song the way DJ lists do', () => {
   assert.equal(
     suggestionSongLine({ title: 'Masochist', artist: 'Polaris' }),
     '"Masochist" – Polaris',
+  )
+})
+
+test('every song the DJ suggests shows in its message: card songs become + lines, never repeated', () => {
+  const song = (id: string, title: string, artist: string): RoomTrack => ({
+    id,
+    provider: 'spotify',
+    uri: `spotify:track:${id}`,
+    title,
+    artist,
+  })
+  const order: DjChatActionCard = {
+    type: 'running_order',
+    tracks: [
+      song('a', 'Heaven in Hiding', 'Imminence'),
+      song('b', 'Temptation', 'Imminence'),
+      song('c', 'The Black', 'Imminence'),
+    ],
+  }
+  // The DJ's text already lists two of them (case aside).
+  const listed = [
+    { title: 'heaven in hiding', artist: 'Imminence' },
+    { title: 'Temptation', artist: 'IMMINENCE' },
+  ]
+  assert.deepEqual(
+    cardSongs(order, listed).map((entry) => [entry.track.id, entry.line, entry.hostOnly]),
+    [['c', '"The Black" – Imminence', false]],
+  )
+  assert.deepEqual(cardSongs(undefined, listed), [])
+  const suggestion: DjChatActionCard = {
+    type: 'queue_suggestion',
+    track: song('d', 'Masochist', 'Polaris'),
+  }
+  assert.deepEqual(
+    cardSongs(suggestion, []).map((entry) => entry.line),
+    ['"Masochist" – Polaris'],
+  )
+  const cover: DjChatActionCard = {
+    type: 'cover_suggestion',
+    track: song('e', 'Since U Been Gone', 'A Day to Remember'),
+    original: { title: 'Since U Been Gone', artist: 'Kelly Clarkson', year: 2004 },
+  }
+  assert.deepEqual(
+    cardSongs(cover, []).map((entry) => [entry.line, entry.hostOnly]),
+    [['"Since U Been Gone" – A Day to Remember (a Kelly Clarkson cover, 2004)', true]],
   )
 })

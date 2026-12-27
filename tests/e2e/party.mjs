@@ -342,8 +342,7 @@ const apiFetcher = async (input, init) => {
             {
               message: {
                 content: JSON.stringify({
-                  reply:
-                    'Smooth sounds coming right up! Check out this track.\n\n- "Sun Room" – Mira Lane',
+                  reply: 'Smooth sounds coming right up! Check out this track.',
                   adaptation: {
                     type: 'queue_suggestion',
                     title: 'Sun Room',
@@ -1458,8 +1457,14 @@ try {
     .getByText('Smooth sounds coming right up! Check out this track.')
     .waitFor()
 
-  // 6. Suggestions live only inside the DJ's chat message: no separate card
-  // is ever drawn below it, for the host or a guest.
+  // 6. Suggestions live only inside the DJ's chat message: a song the reply
+  // only attached still shows there as a + line, and no separate card is
+  // ever drawn below it, for the host or a guest.
+  await guestPage
+    .locator('.chat-message-dj', { hasText: 'Smooth sounds coming right up!' })
+    .last()
+    .getByText('"Sun Room" – Mira Lane')
+    .waitFor()
   assert.equal(await hostPage.locator('.chat-action-card').count(), 0)
   assert.equal(await guestPage.locator('.chat-action-card').count(), 0)
   assert.equal(await hostPage.getByRole('button', { name: 'Queue suggestion' }).count(), 0)
@@ -2066,14 +2071,20 @@ try {
   await hostPage.locator('.hero h1').getByText('Red Lights').waitFor()
   assert.equal(playRequests, playsBeforeShortSongs + 3, 'each song started exactly once')
 
-  // Red Lights' comment is posted as a plain DJ message: no card is drawn
-  // under it, and the cover is never voiced.
+  // Red Lights' comment carries the DJ's cover pick inside the message (not
+  // voiced); no card is drawn under it.
   const redLightsComment = hostPage.locator('.chat-message-dj', {
     hasText: 'Here comes Red Lights by The Afterhours!',
   })
   await redLightsComment.first().waitFor({ timeout: 10000 })
   assert.equal(await redLightsComment.locator('.chat-action-card').count(), 0)
   assert.equal(await hostPage.getByText('DJ Cover Pick').count(), 0)
+  // The DJ's cover pick is a + line inside the comment; the host queues it.
+  const coverLine = redLightsComment.locator('li', { hasText: 'Cover Song' }).last()
+  await coverLine.getByText('(a Original Band cover, 1999)').waitFor({ timeout: 10000 })
+  await coverLine.getByRole('button', { name: 'Add Cover Song to the queue' }).click()
+  await coverLine.getByRole('button', { name: 'Added Cover Song' }).waitFor()
+  await hostPage.locator('.queue .track').getByText('Cover Song').first().waitFor()
   assert.ok(
     !renderedVoices.some((text) => text.includes('Cover Song')),
     'the cover is never voiced',

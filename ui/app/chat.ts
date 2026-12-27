@@ -2,7 +2,9 @@ import {
   djChatRequestSchema,
   djChatResponseSchema,
   isDjAddressed,
+  type DjChatActionCard,
   type DjChatMessage,
+  type RoomTrack,
 } from '@encore/contracts'
 
 export type ChatConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
@@ -287,4 +289,40 @@ export function suggestionSlot(messages: readonly { createdAt: string }[], at: s
 // "Title" – Artist, as the DJ writes songs in a list.
 export function suggestionSongLine(track: { title: string; artist: string }): string {
   return `"${track.title}" – ${track.artist}`
+}
+
+// A song the DJ attached to its message, shown as a + line inside it.
+export type CardSong = {
+  track: RoomTrack
+  line: string
+  // A cover pick can only be queued by the host.
+  hostOnly: boolean
+}
+
+const songKey = (title: string, artist: string) =>
+  `${title}|${artist}`.toLowerCase().replace(/[^\p{L}\p{N}|]/gu, '')
+
+// The attached songs the DJ's text does not already list, as + lines for the
+// message. Nothing is drawn apart from the message.
+export function cardSongs(
+  card: DjChatActionCard | undefined,
+  listed: readonly { title: string; artist: string }[],
+): CardSong[] {
+  if (!card) return []
+  const already = new Set(listed.map((song) => songKey(song.title, song.artist)))
+  const entries: CardSong[] =
+    card.type === 'running_order'
+      ? card.tracks.map((track) => ({ track, line: suggestionSongLine(track), hostOnly: false }))
+      : card.type === 'queue_suggestion'
+        ? [{ track: card.track, line: suggestionSongLine(card.track), hostOnly: false }]
+        : [
+            {
+              track: card.track,
+              line: card.original
+                ? `${suggestionSongLine(card.track)} (a ${card.original.artist} cover${card.original.year ? `, ${card.original.year}` : ''})`
+                : suggestionSongLine(card.track),
+              hostOnly: true,
+            },
+          ]
+  return entries.filter((entry) => !already.has(songKey(entry.track.title, entry.track.artist)))
 }
