@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createSound } from '../src/js/sound.js'
+
+// Just enough of the browser's audio to see what plays, and in what order.
+const played = []
+class FakeAudio {
+  constructor() {
+    this.src = ''
+    this.currentTime = 0
+    this.paused = true
+    this.listeners = {}
+  }
+  addEventListener(type, fn) {
+    ;(this.listeners[type] ??= []).push(fn)
+  }
+  removeEventListener(type, fn) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter((f) => f !== fn)
+  }
+  emit(type) {
+    for (const fn of [...(this.listeners[type] ?? [])]) fn()
+  }
+  async play() {
+    this.paused = false
+    played.push(`${this.src}@${this.currentTime}`)
+  }
+  pause() {
+    this.paused = true
+    this.emit('pause')
+  }
+}
+const node = () => ({
+  gain: { value: 1, setTargetAtTime() {} },
+  connect: (next) => next,
+  fftSize: 0,
+  frequencyBinCount: 8,
+  getByteFrequencyData() {},
+})
+class FakeContext {
+  currentTime = 0
+  destination = {}
+  createGain = node
+  createAnalyser = node
+  createMediaElementSource = node
+  async resume() {}
+  async suspend() {}
+}
+globalThis.window = { AudioContext: FakeContext }
+const elements = []
+globalThis.Audio = class extends FakeAudio {
+  constructor() {
+    super()
+    elements.push(this)
+  }
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const rusty = { id: 'rusty', tempo: 128, bass: [0], chord: [52] }
+const vex = { id: 'vex', tempo: 140, bass: [0], chord: [40] }
+const setup = () => {
+  played.length = 0
+  elements.length = 0
+  const sound = createSound({
+    tracks: { rusty: '/songs/rusty.mp3', vex: '/songs/vex.mp3' },
+    intros: { rusty: '/intros/rusty.mp3', vex: '/intros/vex.mp3' },
+  })
+  const playing = (src) => elements.find((el) => el.src === src && !el.paused)
+  return { sound, playing }
+}
+const finishIntro = async (playing, src) => {
+  playing(src).emit('ended')
+  await tick()
+}
+
+test('the DJ announces their song, then it plays from the top', async () => {
+  const { sound, playing } = setup()
+  await sound.start(rusty)
+  assert.deepEqual(played, ['/intros/rusty.mp3@0'], 'only the intro so far')
+  await finishIntro(playing, '/intros/rusty.mp3')
+  assert.deepEqual(played, ['/intros/rusty.mp3@0', '/songs/rusty.mp3@0'])
+})
+
+test('switching DJ stops the song, plays their intro, then their song', async () => {
+  const { sound, playing } = setup()
+  await sound.start(rusty)
+  await finishIntro(playing, '/intros/rusty.mp3')
+  await sound.setDj(vex)
+  assert.ok(!playing('/songs/rusty.mp3'), 'Rusty’s song stopped')
+  assert.equal(played.at(-1), '/intros/vex.mp3@0')
+  await finishIntro(playing, '/intros/vex.mp3')
+  assert.equal(played.at(-1), '/songs/vex.mp3@0')
+})
+
+test('announcing again replays the intro and restarts the song', async () => {
+  const { sound, playing } = setup()
+  await sound.start(rusty)
+  await finishIntro(playing, '/intros/rusty.mp3')
+  elements.find((el) => el.src === '/songs/rusty.mp3').currentTime = 42
+  await sound.announce()
+  assert.equal(played.at(-1), '/intros/rusty.mp3@0')
+  await finishIntro(playing, '/intros/rusty.mp3')
+  assert.equal(played.at(-1), '/songs/rusty.mp3@0')
+})
+
+test('stopping during the intro means the song never starts', async () => {
+  const { sound, playing } = setup()
+  await sound.start(rusty)
+  const intro = playing('/intros/rusty.mp3')
+  sound.stop()
+  intro.emit('ended')
+  await tick()
+  assert.deepEqual(played, ['/intros/rusty.mp3@0'])
+})
+
+test('a DJ switched mid-intro hands straight over to the new DJ', async () => {
+  const { sound, playing } = setup()
+  await sound.start(rusty)
+  await sound.setDj(vex)
+  await tick()
+  assert.ok(!played.includes('/songs/rusty.mp3@0'), 'Rusty’s song never starts')
+  assert.equal(played.at(-1), '/intros/vex.mp3@0')
+  await finishIntro(playing, '/intros/vex.mp3')
+  assert.deepEqual(played.slice(-2), ['/intros/vex.mp3@0', '/songs/vex.mp3@0'])
+})
+
+test('without an intro the song starts straight away', async () => {
+  played.length = 0
+  const sound = createSound({ tracks: { rusty: '/songs/rusty.mp3' }, intros: {} })
+  await sound.start(rusty)
+  await tick()
+  assert.deepEqual(played, ['/songs/rusty.mp3@0'])
+})

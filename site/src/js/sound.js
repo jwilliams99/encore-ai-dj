@@ -1,18 +1,19 @@
-// The music behind "Turn it up". Each DJ plays their generated genre track
-// when site/src/audio has one, and otherwise a short loop synthesised in the
-// browser with their own tempo, bass line and chord. Sound starts only when
-// a visitor asks for it. level() feeds the glow and the page's pulse, and
-// say() plays a DJ voice line over the music, which dips while they talk.
+// The music behind "Turn it up". Each DJ announces their song with a spoken
+// intro, then the song plays from the top; without generated files, a short
+// loop synthesised in the browser stands in (their own tempo, bass line and
+// chord). Sound starts only when a visitor asks for it. Switching DJ while the
+// music plays stops the song and starts the new DJ's announcement. level()
+// feeds the glow and the page's pulse.
 
 const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
 const MASTER_VOLUME = 0.22
 const TRACK_VOLUME = 0.8
-const DUCKED = 0.35
+const VOICE_VOLUME = 1
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
-export function createSound({ tracks = {} } = {}) {
+export function createSound({ tracks = {}, intros = {} } = {}) {
   let context = null
   let master = null
   let analyser = null
@@ -25,6 +26,9 @@ export function createSound({ tracks = {} } = {}) {
   let track = null
   let trackGain = null
   let musicBus = null
+  let announcer = null
+  // Bumped by every announcement and stop, so a stale one never carries on.
+  let turn = 0
 
   const envelope = (gain, time, peak, decay) => {
     gain.gain.setValueAtTime(peak, time)
@@ -90,13 +94,18 @@ export function createSound({ tracks = {} } = {}) {
   }
 
   let playing = false
-  // The DJ's track if one was generated, otherwise the synthesised loop.
-  const play = async () => {
+  const silence = () => {
     clearInterval(timer)
     timer = null
+    track.pause()
+    announcer.pause()
+  }
+  // The DJ's song from the top if one was generated, otherwise the loop.
+  const playSong = async () => {
     const url = tracks[dj.id]
     if (url) {
       if (!track.src.endsWith(url)) track.src = url
+      track.currentTime = 0
       try {
         await track.play()
         return
@@ -108,6 +117,33 @@ export function createSound({ tracks = {} } = {}) {
     step = 0
     nextTime = context.currentTime + 0.05
     timer = setInterval(schedule, SCHEDULE_EVERY_MS)
+  }
+  // Resolves when the intro finishes, fails or is cut off.
+  const spoken = () =>
+    new Promise((resolve) => {
+      const done = () => {
+        for (const type of ['ended', 'error', 'pause']) announcer.removeEventListener(type, done)
+        resolve()
+      }
+      for (const type of ['ended', 'error', 'pause']) announcer.addEventListener(type, done)
+    })
+  // The DJ's intro, then their song.
+  const announce = async () => {
+    const mine = ++turn
+    silence()
+    const url = intros[dj.id]
+    if (url) {
+      announcer.src = url
+      announcer.currentTime = 0
+      const finished = spoken()
+      try {
+        await announcer.play()
+        await finished
+      } catch {
+        // The browser refused the intro: go straight to the song.
+      }
+    }
+    if (mine === turn && playing) await playSong()
   }
 
   const schedule = () => {
@@ -140,40 +176,32 @@ export function createSound({ tracks = {} } = {}) {
         trackGain = context.createGain()
         trackGain.gain.value = TRACK_VOLUME
         context.createMediaElementSource(track).connect(trackGain).connect(musicBus)
+        announcer = new Audio()
+        announcer.preload = 'none'
+        const voiceGain = context.createGain()
+        voiceGain.gain.value = VOICE_VOLUME
+        context.createMediaElementSource(announcer).connect(voiceGain).connect(master)
       }
       await context.resume()
       playing = true
-      await play()
+      // Not awaited: the intro takes a few seconds and the song follows it.
+      announce()
       return true
     },
     stop() {
       playing = false
-      clearInterval(timer)
-      timer = null
-      track?.pause()
+      turn += 1
+      if (context) silence()
       context?.suspend()
     },
     async setDj(nextDj) {
       const changed = dj?.id !== nextDj.id
       dj = nextDj
-      if (playing && changed) await play()
+      if (playing && changed) announce()
     },
-    // A DJ voice line over the music; resolves when they finish talking.
-    async say(url) {
-      if (!url) return
-      const voice = new Audio(url)
-      if (context && playing) {
-        musicBus.gain.setTargetAtTime(DUCKED, context.currentTime, 0.08)
-        voice.addEventListener('ended', () =>
-          musicBus.gain.setTargetAtTime(1, context.currentTime, 0.25),
-        )
-      }
-      try {
-        await voice.play()
-      } catch {
-        // The browser refused to play: leave the music as it was.
-        musicBus?.gain.setTargetAtTime(1, context.currentTime, 0.25)
-      }
+    // The current DJ announces their song again, and it restarts.
+    async announce() {
+      if (playing) announce()
     },
     // Loudness from 0 to 1, with a kick on each beat that decays.
     level() {

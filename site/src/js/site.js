@@ -21,7 +21,7 @@ root.classList.add('js')
 let dj = DJS[0]
 // Once a visitor picks a DJ, the headline's scenes stop recolouring the glow.
 let pickedDj = false
-const sound = createSound({ tracks: AUDIO.songs })
+const sound = createSound({ tracks: AUDIO.songs, intros: AUDIO.intros })
 
 const canvas = document.querySelector('[data-glow]')
 const glow = canvas ? createGlow(canvas, { level: () => sound.level(), still }) : null
@@ -30,7 +30,7 @@ glow?.setColours(dj.colours)
 const card = document.querySelector('[data-party]')
 const party = card ? mountParty(card, { dj, still }) : null
 
-// "Turn it up": the DJ's song with their intro over the top, only ever
+// "Turn it up": the DJ announces their song, then it plays. Only ever
 // started by a tap.
 const soundButtons = [...document.querySelectorAll('[data-sound]')]
 const syncSound = () => {
@@ -46,7 +46,7 @@ const syncSound = () => {
 for (const button of soundButtons) {
   button.addEventListener('click', async () => {
     if (sound.playing()) sound.stop()
-    else if (await sound.start(dj)) sound.say(AUDIO.intros[dj.id])
+    else await sound.start(dj)
     syncSound()
   })
 }
@@ -85,20 +85,26 @@ const choose = (next) => {
     record.classList.toggle('is-chosen', chosen)
     record.querySelector('[data-dj-pick]').setAttribute('aria-pressed', String(chosen))
     if (chosen) {
+      // With the music on, sound.setDj has them announce their song.
       typeOut(record.querySelector('[data-dj-line]'), `“${next.lines[0]}”`)
-      // With the music on, the DJ introduces their song.
-      if (sound.playing()) sound.say(AUDIO.intros[next.id])
     }
   }
 }
 for (const record of records) {
   const id = record.dataset.dj
   record.querySelector('[data-dj-pick]').addEventListener('click', () => choose(djById(id)))
-  // "Hear Rusty": their spoken intro, once it has been generated.
+  // "Hear Rusty": picks them, then they announce their song and it plays.
   const hear = record.querySelector('[data-dj-hear]')
   if (hear && AUDIO.intros[id]) {
     hear.hidden = false
-    hear.addEventListener('click', () => sound.say(AUDIO.intros[id]))
+    hear.addEventListener('click', async () => {
+      const next = djById(id)
+      const switching = next.id !== dj.id
+      if (switching) choose(next)
+      if (!sound.playing()) await sound.start(next)
+      else if (!switching) sound.announce()
+      syncSound()
+    })
   }
 }
 root.dataset.dj = dj.id
