@@ -2,6 +2,8 @@ import { afterEach, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { json } from '../test-utils.ts'
 import { SpotifyRateLimitError, resetSpotifyRateLimitForTesting } from './rate-limit.ts'
+import { MemoryLookupCache } from '../cache/lookup-cache.ts'
+import { createLogger, createMemorySink } from '../logging/index.ts'
 
 // A faked 429 pauses Spotify calls app-wide; never let it reach the next test.
 afterEach(resetSpotifyRateLimitForTesting)
@@ -434,7 +436,7 @@ test('opener accepts punctuation variants and Unicode without changing recording
   )
   assert.equal((await lookup('Cafe\u0301', 'ＡＢ', recording('Café', 'AB')))?.id, 'song')
 })
-test('opener rejects partial titles, covers, incorrect artist, wrong URI and ambiguous versions', async () => {
+test('opener rejects partial titles, covers, incorrect artist and wrong URI', async () => {
   const original = recording('Song', 'Band')
   for (const candidate of [
     recording('Other', 'Band'),
@@ -446,7 +448,11 @@ test('opener rejects partial titles, covers, incorrect artist, wrong URI and amb
   ]) {
     assert.equal(await lookup('Song', 'Band', candidate), null, candidate.name)
   }
-  assert.equal(await lookup('Song', 'Band', original, recording('Song', 'Band', 'alternate')), null)
+  // Two versions of the same song: one is chosen (Spotify's first, all else equal).
+  assert.equal(
+    (await lookup('Song', 'Band', original, recording('Song', 'Band', 'alternate')))?.id,
+    'song',
+  )
   assert.equal(
     (await lookup('Song', 'Band', recording('Song - 2011 Remaster', 'Band', 'remaster'), original))
       ?.id,
@@ -462,7 +468,7 @@ test('opener retries a nonempty search with only unrelated hits', async () => {
   assert.equal(track?.title, 'Song')
 })
 
-test('opener treats reissues sharing an ISRC as one recording but separates explicit edits', async () => {
+test('opener treats reissues sharing an ISRC as one recording and chooses the explicit edit', async () => {
   const first = {
     ...recording("It's Tricky", 'Run - D.M.C.'),
     external_ids: { isrc: 'USABC1234567' },
@@ -471,12 +477,13 @@ test('opener treats reissues sharing an ISRC as one recording but separates expl
   const second = { ...first, id: 'reissue', uri: 'spotify:track:reissue' }
   assert.equal((await lookup('its tricky', 'run dmc', first, second))?.id, 'song')
   assert.equal(
-    await lookup('its tricky', 'run dmc', first, { ...second, explicit: true } as typeof second),
-    null,
+    (await lookup('its tricky', 'run dmc', first, { ...second, explicit: true } as typeof second))
+      ?.id,
+    'reissue',
   )
 })
 
-test('resolveSpotifyTrack with lenient mode resolves multi-edition recordings instead of rejecting as ambiguous', async () => {
+test('resolveSpotifyTrack resolves multi-edition recordings to one version, never rejecting them', async () => {
   const clean = {
     ...recording('Doomswitch', 'Make Them Suffer', 'clean-id'),
     external_ids: { isrc: 'AUNCC2200059' },
@@ -487,12 +494,77 @@ test('resolveSpotifyTrack with lenient mode resolves multi-edition recordings in
     external_ids: { isrc: 'AUNCC2200059' },
     explicit: true,
   }
-  const res = await resolveSpotifyTrack(
-    'token',
-    'Doomswitch',
-    'Make Them Suffer',
-    async () => json({ tracks: { items: [clean, explicit] } }),
-    { lenient: true },
+  const res = await resolveSpotifyTrack('token', 'Doomswitch', 'Make Them Suffer', async () =>
+    json({ tracks: { items: [clean, explicit] } }),
   )
-  assert.equal(res?.id, 'clean-id')
+  assert.equal(res?.id, 'explicit-id')
+})
+
+// The songs as Spotify returned them for "Dumpweed" by blink-182 (27 Dec
+// 2026): explicit and clean album editions with different ISRCs, a live take
+// and compilations. Every order must give the same album edition.
+const edition = (id: string, name: string, albumType: string, explicit: boolean, isrc: string) => ({
+  ...recording(name, 'blink-182', id),
+  explicit,
+  external_ids: { isrc },
+  album: { album_type: albumType, images: [] },
+})
+const dumpweed = [
+  edition('album-explicit', 'Dumpweed', 'album', true, 'USMC19959117'),
+  edition('live', 'Dumpweed - Live/1999', 'album', true, 'USMC10001264'),
+  edition('album-clean', 'Dumpweed', 'album', false, 'USMC19959787'),
+  edition('compilation', 'Dumpweed', 'compilation', true, 'USMC19959117'),
+  edition('single', 'Dumpweed', 'single', true, 'USMC19959117'),
+]
+
+test('several versions of a song: one is always chosen, the explicit album edition first', async () => {
+  const orders = [
+    dumpweed,
+    [...dumpweed].reverse(),
+    [dumpweed[3], dumpweed[2], dumpweed[4], dumpweed[0]],
+  ]
+  for (const items of orders) {
+    assert.equal((await lookup('Dumpweed', 'blink-182', ...items))?.id, 'album-explicit')
+  }
+  // Without the album edition: the single, then the compilation.
+  assert.equal((await lookup('Dumpweed', 'blink-182', dumpweed[3], dumpweed[4]))?.id, 'single')
+  assert.equal((await lookup('Dumpweed', 'blink-182', dumpweed[2], dumpweed[3]))?.id, 'album-clean')
+})
+
+test('a song with versions is found, not remembered as missing, and the choice is traced', async () => {
+  const cache = new MemoryLookupCache()
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  let searches = 0
+  const fetcher = (async () => (searches++, json({ tracks: { items: dumpweed } }))) as typeof fetch
+  const first = await resolveSpotifyTrack('token', 'Dumpweed', 'blink-182', fetcher, {
+    cache,
+    logger,
+  })
+  const again = await resolveSpotifyTrack('token', 'Dumpweed', 'blink-182', fetcher, {
+    cache,
+    logger,
+  })
+  assert.equal(first?.id, 'album-explicit')
+  assert.equal(again?.id, 'album-explicit')
+  assert.equal(searches, 1, 'the second lookup is served from the cache')
+  const chosen = sink.lines
+    .map((line) => JSON.parse(line))
+    .find((r) => r.msg === 'spotify_track_resolved')
+  assert.equal(chosen?.versions, 4)
+  assert.equal(chosen?.track_id, 'album-explicit')
+  // A song Spotify doesn't have is traced too.
+  await resolveSpotifyTrack(
+    'token',
+    'Mental Misery',
+    'Cadaver',
+    async () => json({ tracks: { items: [] } }),
+    {
+      logger,
+    },
+  )
+  const missing = sink.lines
+    .map((line) => JSON.parse(line))
+    .find((r) => r.msg === 'spotify_track_not_found')
+  assert.equal(missing?.title, 'Mental Misery')
 })
