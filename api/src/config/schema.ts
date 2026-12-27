@@ -111,6 +111,8 @@ export const configSchema = z
         openRouterTimeoutMs: positiveInt,
         // How long a DJ pick waits for the AI before the genre-search fallback.
         pickTimeoutMs: positiveInt,
+        // How long a suggestion waits for the DJ's line on why, before a plain line.
+        pitchTimeoutMs: positiveInt,
         // Global kill-switch; a tier must also enable the feature.
         playlistEvidenceEnabled: z.boolean(),
         // Songs the DJ keeps queued behind people's requests.

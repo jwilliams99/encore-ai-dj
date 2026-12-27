@@ -24,6 +24,10 @@ export const OPENROUTER_TIMEOUT_MS = 15000
 // room inside the 10-second request limit. The AI keeps working: its late
 // batch of ideas serves the room's next picks.
 export const DJ_PICK_TIMEOUT_MS = 7000
+// How long Request suggestion waits for the DJ's line on why it chose a
+// genre-search song before using a plain line. The pick may already have
+// used DJ_PICK_TIMEOUT_MS, so this keeps the request inside its 10 seconds.
+export const SUGGESTION_PITCH_TIMEOUT_MS = 2500
 // The most songs one Spotify search may return: Spotify answers "Invalid
 // limit" (400) above this for apps in development mode.
 export const SPOTIFY_SEARCH_MAX_LIMIT = 10

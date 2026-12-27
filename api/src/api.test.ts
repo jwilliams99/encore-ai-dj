@@ -3642,6 +3642,22 @@ test('a genre suggestion carries the DJ’s own line on why it was chosen, given
     assert.equal(key in asked[0], false, `a suggestion pitch must not carry ${key}`)
 })
 
+test('a slow suggestion pitch gives way to the plain line within the request time limit', async (t) => {
+  setConfigForTesting({ dj: { pitchTimeoutMs: 50 } })
+  t.after(resetConfigForTesting)
+  const stack = setup({
+    // Never answers, like an AI model that runs past the request time limit.
+    pitch: () => new Promise(() => {}),
+    handler: async () => json({ tracks: { items: [genreHit('mc-5', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-slow-pitch-host')
+  const started = Date.now()
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.track.id, 'mc-5')
+  assert.equal(suggestion.reason, 'Keeping the vibe going with Masochist by Polaris.')
+  assert.ok(Date.now() - started < 2000, 'the suggestion does not wait on the pitch')
+})
+
 test('a model pick keeps its own reason and asks for no extra pitch', async () => {
   let pitched = 0
   const picker: DjPicker = {

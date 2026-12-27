@@ -567,14 +567,27 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   const suggestionReason = async (room: RoomRecord, track: RoomTrack): Promise<string> => {
     const plain = suggestionPitchTemplate(track)
     if (!options.pitch) return plain
+    // The pick may already have used most of the request's time: a slow
+    // line gives way to the plain one rather than failing the request.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeoutMs = config().dj.pitchTimeoutMs
+    const deadline = new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        log.warn('suggestion_pitch_timed_out', { timeout_ms: timeoutMs })
+        resolve('')
+      }, timeoutMs)
+    })
     try {
-      const line = (
-        await options.pitch({ roomId: room.id, roomOwnerId: room.ownerId, dj: room.dj, track })
-      ).trim()
-      return line || plain
+      const line = await Promise.race([
+        options.pitch({ roomId: room.id, roomOwnerId: room.ownerId, dj: room.dj, track }),
+        deadline,
+      ])
+      return line.trim() || plain
     } catch (err) {
       log.warn('suggestion_pitch_failed', { error: (err as Error).message })
       return plain
+    } finally {
+      clearTimeout(timer)
     }
   }
   // Recommendation responses are recorded as pending acceptances for the room
