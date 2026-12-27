@@ -50,3 +50,17 @@ test('the marketing site opts out of cross-origin sharing and embedding', () => 
   assert.equal(headerFor('X-Frame-Options'), 'DENY')
   assert.match(headersFile(), /^\s*! Access-Control-Allow-Origin$/m)
 })
+
+test('hashed scripts, styles, images and audio may be cached for a year; pages are not', () => {
+  const blocks = headersFile().split(/\n(?=\/)/)
+  for (const route of ['/js/*', '/assets/*', '/audio/*', '/styles.*']) {
+    const block = blocks.find((b) => b.startsWith(route + '\n'))
+    assert.ok(block, `${route} has its own rule`)
+    assert.match(block, /Cache-Control: public, max-age=31536000, immutable/)
+  }
+  assert.doesNotMatch(
+    blocks.find((b) => b.startsWith('/*\n')),
+    /Cache-Control/,
+    'pages stay fresh',
+  )
+})
