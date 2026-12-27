@@ -112,7 +112,7 @@ function request(path: string, options: { method?: string; body?: unknown; token
   })
 }
 
-async function createRoom(api: Api, body: unknown = { dj: 'Roxy', current: realTrack() }) {
+async function createRoom(api: Api, body: unknown = { dj: 'Rusty', current: realTrack() }) {
   const response = await api(request('/api/party', { method: 'POST', body }))
   assert.equal(response.status, 201)
   return (await response.json()) as { guest: string; host: string }
@@ -253,7 +253,7 @@ test('accepted DJ recommendations attribute as recommendation source with accept
   const accepted = await stack.api(
     request('/api/party/current', {
       method: 'POST',
-      body: { dj: 'Roxy', current: recommendation.track },
+      body: { dj: 'Rusty', current: recommendation.track },
     }),
   )
   assert.equal(accepted.status, 200)
@@ -267,7 +267,7 @@ test('accepted DJ recommendations attribute as recommendation source with accept
   // A queued request played by the host stays attributed as source 'request'.
   await stack.api(request('/api/party/requests', { method: 'POST', body: { track: nightTrack() } }))
   const playedRequest = await stack.api(
-    request('/api/party/current', { method: 'POST', body: { dj: 'Roxy', current: nightTrack() } }),
+    request('/api/party/current', { method: 'POST', body: { dj: 'Rusty', current: nightTrack() } }),
   )
   assert.equal(playedRequest.status, 200)
   const afterRequest = await stack.trackPlayRepo.findByAccount(host.id)
@@ -278,7 +278,7 @@ test('accepted DJ recommendations attribute as recommendation source with accept
 
   // A direct host pick with no pending recommendation stays attributed as 'host'.
   const hostPick = await stack.api(
-    request('/api/party/current', { method: 'POST', body: { dj: 'Roxy', current: metalTrack() } }),
+    request('/api/party/current', { method: 'POST', body: { dj: 'Rusty', current: metalTrack() } }),
   )
   assert.equal(hostPick.status, 200)
   const afterHost = await stack.trackPlayRepo.findByAccount(host.id)
@@ -299,7 +299,7 @@ test('accepted DJ recommendations attribute as recommendation source with accept
   )
   assert.equal(secondQueue.status, 200)
   const secondPlay = await stack.api(
-    request('/api/party/current', { method: 'POST', body: { dj: 'Roxy', current: secondTrack } }),
+    request('/api/party/current', { method: 'POST', body: { dj: 'Rusty', current: secondTrack } }),
   )
   assert.equal(secondPlay.status, 200)
   const afterAcceptance = await stack.trackPlayRepo.findByAccount(host.id)
@@ -393,7 +393,7 @@ test('closing a party keeps its playback telemetry', async () => {
   assert.equal(emitA.status, 201)
   const bodyA = (await emitA.json()) as PlaybackEventView
 
-  const roomB = await createRoom(stack.api, { dj: 'Luna', current: sunTrack() })
+  const roomB = await createRoom(stack.api, { dj: 'Gigi', current: sunTrack() })
   const emitB = await emitEvent(stack.api, { kind: 'play', trackId: 'sp-sun-1' }, roomB.guest)
   assert.equal(emitB.status, 201)
   const bodyB = (await emitB.json()) as PlaybackEventView

@@ -2,7 +2,7 @@ import { createLogger, createMemorySink, type Logger } from './logging/index.ts'
 import { resetSpotifyRateLimitForTesting } from './providers/rate-limit.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_CUSTOM_DJS_PER_ACCOUNT, SPOTIFY_SEARCH_MAX_LIMIT } from '@encore/contracts'
+import { MAX_CUSTOM_DJS_PER_ACCOUNT, SPOTIFY_SEARCH_MAX_LIMIT, presetDjs } from '@encore/contracts'
 import { resetConfigForTesting, setConfigForTesting } from './config/index.ts'
 import {
   createSongPackager,
@@ -242,7 +242,7 @@ test('origin validation enforces positive authorisation, rejects untrusted origi
         'content-type': 'application/json',
         origin: base,
       },
-      body: JSON.stringify({ dj: 'Roxy', current: realTrack() }),
+      body: JSON.stringify({ dj: 'Rusty', current: realTrack() }),
     }),
   )
   assert.equal(allowed.status, 201)
@@ -256,7 +256,7 @@ test('origin validation enforces positive authorisation, rejects untrusted origi
         'content-type': 'application/json',
         origin: 'https://evil.attacker.com',
       },
-      body: JSON.stringify({ dj: 'Roxy', current: realTrack() }),
+      body: JSON.stringify({ dj: 'Rusty', current: realTrack() }),
     }),
   )
   assert.equal(forbidden.status, 403)
@@ -271,7 +271,7 @@ test('origin validation enforces positive authorisation, rejects untrusted origi
         'content-type': 'application/json',
         referer: 'https://evil.attacker.com/malicious-page',
       },
-      body: JSON.stringify({ dj: 'Roxy', current: realTrack() }),
+      body: JSON.stringify({ dj: 'Rusty', current: realTrack() }),
     }),
   )
   assert.equal(badReferer.status, 403)
@@ -294,7 +294,7 @@ test('origin validation enforces positive authorisation, rejects untrusted origi
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   assert.equal(directCall.status, 201)
@@ -303,7 +303,7 @@ test('origin validation enforces positive authorisation, rejects untrusted origi
 async function createRoom(
   stack: Stack,
   cookie: string,
-  body: unknown = { dj: 'Roxy', current: realTrack() },
+  body: unknown = { dj: 'Rusty', current: realTrack() },
 ) {
   const response = await stack.api(makeRequest('/api/party', { method: 'POST', cookie, body }))
   assert.equal(response.status, 201)
@@ -394,14 +394,14 @@ test('listening history persists imported items and in-app play history with del
   assert.equal(historyData.items[0].title, 'Saved Song 1')
 
   // Host starts a track, which records to track_plays
-  const room = await createRoom(stack, sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const room = await createRoom(stack, sessionCookie, { dj: 'Rusty', current: realTrack() })
   const changeRes = await stack.api(
     makeRequest('/api/party/current', {
       method: 'POST',
       cookie: sessionCookie,
       hostKey: room.host,
       token: room.guest,
-      body: { dj: 'Roxy', current: nightTrack() },
+      body: { dj: 'Rusty', current: nightTrack() },
     }),
   )
   assert.equal(changeRes.status, 200)
@@ -766,7 +766,7 @@ test('party current track play writes durable listening_events', async () => {
   const listeningEventRepo = new InMemoryListeningEventRepository()
   const stack = setup({ listeningEventRepo })
   const { sessionCookie, account } = await signIn(stack, 'events-play')
-  const room = await createRoom(stack, sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const room = await createRoom(stack, sessionCookie, { dj: 'Rusty', current: realTrack() })
 
   const changeRes = await stack.api(
     makeRequest('/api/party/current', {
@@ -774,7 +774,7 @@ test('party current track play writes durable listening_events', async () => {
       cookie: sessionCookie,
       hostKey: room.host,
       token: room.guest,
-      body: { dj: 'Roxy', current: nightTrack() },
+      body: { dj: 'Rusty', current: nightTrack() },
     }),
   )
   assert.equal(changeRes.status, 200)
@@ -817,7 +817,7 @@ test('health is public and all app routes require a registered account', async (
     const response = await stack.api(
       makeRequest(path, {
         method,
-        body: method === 'POST' ? { dj: 'Roxy', current: realTrack() } : undefined,
+        body: method === 'POST' ? { dj: 'Rusty', current: realTrack() } : undefined,
       }),
     )
     assert.equal(response.status, 401, `${method} ${path}`)
@@ -858,8 +858,8 @@ test('host and guest party flow tracks revisions and suppresses duplicates', asy
       id: undefined,
       current: 'sp-red-1',
       currentTrack: realTrack(),
-      dj: 'Roxy',
-      djGenre: 'Electronic / Pop',
+      dj: 'Rusty',
+      djGenre: 'rock',
       requests: [],
       requestTracks: [],
       revision: 1,
@@ -908,8 +908,8 @@ test('host and guest party flow tracks revisions and suppresses duplicates', asy
       id: undefined,
       current: 'sp-red-1',
       currentTrack: realTrack(),
-      dj: 'Roxy',
-      djGenre: 'Electronic / Pop',
+      dj: 'Rusty',
+      djGenre: 'rock',
       requests: ['sp-sun-1'],
       requestTracks: [sunTrack()],
       revision: 2,
@@ -934,7 +934,7 @@ test('host and guest party flow tracks revisions and suppresses duplicates', asy
       cookie: owner.sessionCookie,
       token: keys.guest,
       hostKey: keys.host,
-      body: { current: sunTrack(), dj: 'Luna' },
+      body: { current: sunTrack(), dj: 'Gigi' },
     }),
   )
   assert.equal(updated.status, 200)
@@ -946,8 +946,8 @@ test('host and guest party flow tracks revisions and suppresses duplicates', asy
       id: undefined,
       current: 'sp-sun-1',
       currentTrack: sunTrack(),
-      dj: 'Luna',
-      djGenre: 'downtempo',
+      dj: 'Gigi',
+      djGenre: 'pop',
       requests: [],
       requestTracks: [],
       revision: 3,
@@ -988,7 +988,7 @@ test('party input validation rejects invalid bodies and content types', async ()
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: 'nope' },
+      body: { dj: 'Rusty', current: 'nope' },
     }),
   )
   assert.equal(invalid.status, 400)
@@ -1014,7 +1014,7 @@ test('party input validation rejects invalid bodies and content types', async ()
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: sunTrack({ provider: 'deezer', uri: 'deezer:track:1' }) },
+      body: { dj: 'Rusty', current: sunTrack({ provider: 'deezer', uri: 'deezer:track:1' }) },
     }),
   )
   assert.equal(foreignProvider.status, 400)
@@ -1023,7 +1023,7 @@ test('party input validation rejects invalid bodies and content types', async ()
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: { ...realTrack(), bpm: 120 } },
+      body: { dj: 'Rusty', current: { ...realTrack(), bpm: 120 } },
     }),
   )
   assert.equal(catalogueShaped.status, 400)
@@ -1060,7 +1060,7 @@ test('two accounts are isolated for host actions, sessions and listening connect
       cookie: other.sessionCookie,
       token: keys.guest,
       hostKey: keys.host,
-      body: { current: sunTrack(), dj: 'Roxy' },
+      body: { current: sunTrack(), dj: 'Rusty' },
     }),
   )
   assert.equal(forgedHost.status, 403)
@@ -1090,7 +1090,7 @@ test('two accounts are isolated for host actions, sessions and listening connect
       cookie: owner.sessionCookie,
       token: keys.guest,
       hostKey: 'x'.repeat(32),
-      body: { current: sunTrack(), dj: 'Roxy' },
+      body: { current: sunTrack(), dj: 'Rusty' },
     }),
   )
   assert.equal(wrongHostKey.status, 403)
@@ -1132,7 +1132,7 @@ test('scope leak: room track metadata never crosses between rooms', async () => 
   const hostB = await signIn(stack, 'tracks-b')
   const roomA = await createRoom(stack, hostA.sessionCookie)
   const roomB = await createRoom(stack, hostB.sessionCookie, {
-    dj: 'Luna',
+    dj: 'Gigi',
     current: sunTrack(),
   })
 
@@ -1197,8 +1197,8 @@ test('PUT /api/party opens one idle room, preserves the latest owned room and re
   assert.ok(room.id)
   assert.deepEqual(room, {
     id: room.id,
-    dj: 'Roxy',
-    djGenre: 'Electronic / Pop',
+    dj: 'Rusty',
+    djGenre: 'rock',
     current: null,
     currentTrack: null,
     revision: 1,
@@ -1225,7 +1225,7 @@ test('PUT /api/party opens one idle room, preserves the latest owned room and re
   assert.equal(queued.status, 200)
   const before = await queued.json()
   assert.deepEqual(await open(), before)
-  const { guest } = await createRoom(stack, cookie, { dj: 'Luna', current: metalTrack() })
+  const { guest } = await createRoom(stack, cookie, { dj: 'Gigi', current: metalTrack() })
   const latest = await (await stack.api(makeRequest('/api/party', { cookie, token: guest }))).json()
   assert.deepEqual(await open(), latest)
   assert.equal(
@@ -1255,39 +1255,39 @@ test('only the host can switch DJ without playing or losing the first request', 
     stack.api(makeRequest('/api/party/' + path, { cookie, method: 'POST', body, ...options }))
   const { token } = await (await post('invitations', {})).json()
   const invite = { cookie: guest.sessionCookie, token }
-  assert.equal((await post('current', { dj: 'Luna' }, invite)).status, 403)
-  assert.equal((await post('current', { dj: 'Roxy', current: sunTrack() }, invite)).status, 403)
-  assert.equal((await post('current', { dj: 'Luna', current: null })).status, 400)
+  assert.equal((await post('current', { dj: 'Gigi' }, invite)).status, 403)
+  assert.equal((await post('current', { dj: 'Rusty', current: sunTrack() }, invite)).status, 403)
+  assert.equal((await post('current', { dj: 'Gigi', current: null })).status, 400)
   const queued = await post('requests', { track: sunTrack(), revision: 1 }, invite)
   assert.equal(queued.status, 200)
-  assert.equal((await post('current', { dj: 'Luna', revision: 1 })).status, 409)
+  assert.equal((await post('current', { dj: 'Gigi', revision: 1 })).status, 409)
   const change = async (dj: string, revision: number) => {
     const result = await post('current', { dj, revision })
     assert.equal(result.status, 200)
     return result.json()
   }
-  assert.deepEqual(await change('Luna', 2), {
+  assert.deepEqual(await change('Gigi', 2), {
     ...room,
-    dj: 'Luna',
-    djGenre: 'downtempo',
+    dj: 'Gigi',
+    djGenre: 'pop',
     revision: 3,
   })
-  assert.equal((await stack.api(makeRequest('/api/party/messages?dj=Roxy', invite))).status, 404)
-  assert.deepEqual(await change('Roxy', 3), { ...(await queued.json()), revision: 4 })
+  assert.equal((await stack.api(makeRequest('/api/party/messages?dj=Rusty', invite))).status, 404)
+  assert.deepEqual(await change('Rusty', 3), { ...(await queued.json()), revision: 4 })
   const events = async () =>
     (await (await stack.api(makeRequest('/api/playback/events', { cookie }))).json()).events
   assert.deepEqual(await events(), [])
   const suggestion = await (await post('recommendation', {})).json()
   assert.equal(suggestion.track.id, 'sp-gen-1')
-  const first = await post('current', { dj: 'Roxy', current: suggestion.track, revision: 4 })
+  const first = await post('current', { dj: 'Rusty', current: suggestion.track, revision: 4 })
   assert.equal(first.status, 200)
   const playing = await first.json()
   assert.equal(playing.current, 'sp-gen-1')
   assert.deepEqual(playing.requests, ['sp-sun-1'], "the guest's request survives")
-  assert.deepEqual(await change('Luna', 5), {
+  assert.deepEqual(await change('Gigi', 5), {
     ...playing,
-    dj: 'Luna',
-    djGenre: 'downtempo',
+    dj: 'Gigi',
+    djGenre: 'pop',
     revision: 6,
     requests: [],
     requestTracks: [],
@@ -1340,7 +1340,7 @@ test('rooms outlive sessions and invitations without bypassing the hundred-room 
       makeRequest('/api/party', {
         method: 'POST',
         cookie: user.sessionCookie,
-        body: { dj: 'Roxy', current: realTrack() },
+        body: { dj: 'Rusty', current: realTrack() },
       }),
     )
     assert.equal(response.status, 201)
@@ -1350,7 +1350,7 @@ test('rooms outlive sessions and invitations without bypassing the hundred-room 
     makeRequest('/api/party', {
       method: 'POST',
       cookie: extraUser.sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   assert.equal(overLimit.status, 429)
@@ -1511,7 +1511,7 @@ test('per-owner room quota prevents single account from exhausting global room c
       makeRequest('/api/party', {
         method: 'POST',
         cookie: attacker.sessionCookie,
-        body: { dj: 'Roxy', current: realTrack() },
+        body: { dj: 'Rusty', current: realTrack() },
       }),
     )
     assert.equal(res.status, 201)
@@ -1524,7 +1524,7 @@ test('per-owner room quota prevents single account from exhausting global room c
     makeRequest('/api/party', {
       method: 'POST',
       cookie: legitimate.sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   assert.equal(legitRes.status, 201)
@@ -2041,7 +2041,7 @@ test('active room persists across server restart and host authority is recovered
   const hostParty = await hostReloadView.json()
   assert.equal(hostParty.current, 'sp-red-1')
   assert.deepEqual(hostParty.currentTrack, realTrack())
-  assert.equal(hostParty.dj, 'Roxy')
+  assert.equal(hostParty.dj, 'Rusty')
 
   // Host authority recovery: update current track using only session cookie without x-host-key
   const hostUpdate = await stack.api(
@@ -2049,13 +2049,13 @@ test('active room persists across server restart and host authority is recovered
       method: 'POST',
       cookie: host.sessionCookie,
       token: keys.guest,
-      body: { current: sunTrack(), dj: 'Luna' },
+      body: { current: sunTrack(), dj: 'Gigi' },
     }),
   )
   assert.equal(hostUpdate.status, 200)
   const updatedParty = await hostUpdate.json()
   assert.equal(updatedParty.current, 'sp-sun-1')
-  assert.equal(updatedParty.dj, 'Luna')
+  assert.equal(updatedParty.dj, 'Gigi')
 
   // Guest reload without token cannot recover host room
   const guestNoToken = await stack.api(makeRequest('/api/party', { cookie: guest.sessionCookie }))
@@ -2067,7 +2067,7 @@ test('active room persists across server restart and host authority is recovered
       method: 'POST',
       cookie: guest.sessionCookie,
       token: keys.guest,
-      body: { current: nightTrack(), dj: 'Roxy' },
+      body: { current: nightTrack(), dj: 'Rusty' },
     }),
   )
   assert.equal(guestForbiddenUpdate.status, 403)
@@ -2171,7 +2171,7 @@ test('explicit invitations and room IDs never fall back to an unrelated owned ro
   const owner = await signIn(stack, 'owner')
   const { sessionCookie: cookie } = await signIn(stack, 'visitor')
   const keys = await createRoom(stack, owner.sessionCookie)
-  await createRoom(stack, cookie, { dj: 'Luna', current: sunTrack() })
+  await createRoom(stack, cookie, { dj: 'Gigi', current: sunTrack() })
   const joined = await stack.api(makeRequest('/api/party', { cookie, token: keys.guest }))
   const { id } = await joined.json()
   const path = `/api/party?room=${id}`
@@ -2185,7 +2185,7 @@ test('explicit invitations and room IDs never fall back to an unrelated owned ro
   )
   assert.equal((await (await stack.api(makeRequest(path, { cookie }))).json()).id, id)
   assert.equal((await stack.api(makeRequest(path, { method: 'DELETE', cookie }))).status, 403)
-  assert.equal((await (await stack.api(makeRequest('/api/party', { cookie }))).json()).dj, 'Luna')
+  assert.equal((await (await stack.api(makeRequest('/api/party', { cookie }))).json()).dj, 'Gigi')
 })
 
 test('invitation negative authorisation: guests cannot issue or revoke invitations', async () => {
@@ -2299,7 +2299,7 @@ test('queue mutations reject stale revisions with 409 Conflict and suppress conc
       method: 'POST',
       cookie: host.sessionCookie,
       token: room.guest,
-      body: { current: sunTrack(), dj: 'Luna', revision: 1 },
+      body: { current: sunTrack(), dj: 'Gigi', revision: 1 },
     }),
   )
   assert.equal(staleChange.status, 409, 'Stale revision update must return 409 Conflict')
@@ -2310,7 +2310,7 @@ test('queue mutations reject stale revisions with 409 Conflict and suppress conc
       method: 'POST',
       cookie: host.sessionCookie,
       token: room.guest,
-      body: { current: sunTrack(), dj: 'Luna', revision: 2 },
+      body: { current: sunTrack(), dj: 'Gigi', revision: 2 },
     }),
   )
   assert.equal(validChange.status, 200)
@@ -2445,9 +2445,9 @@ test('DELETE /api/party/requests/:trackId removes track from queue and emits ski
 test('queue and chat are scoped to active DJ persona', async () => {
   const stack = setup()
   const host = await signIn(stack, 'dj-scope-host')
-  const room = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const room = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
 
-  // Add track for Roxy
+  // Add track for Rusty
   await stack.api(
     makeRequest('/api/party/requests', {
       method: 'POST',
@@ -2456,10 +2456,10 @@ test('queue and chat are scoped to active DJ persona', async () => {
       body: { track: sunTrack() },
     }),
   )
-  const roxyState = await (
+  const rustyState = await (
     await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie, token: room.guest }))
   ).json()
-  assert.deepEqual(roxyState.requests, ['sp-sun-1'])
+  assert.deepEqual(rustyState.requests, ['sp-sun-1'])
 
   // Switch DJ to The Iron Tyrant
   await stack.api(
@@ -2467,7 +2467,7 @@ test('queue and chat are scoped to active DJ persona', async () => {
       method: 'POST',
       cookie: host.sessionCookie,
       token: room.guest,
-      body: { current: realTrack(), dj: 'The Iron Tyrant', revision: roxyState.revision },
+      body: { current: realTrack(), dj: 'The Iron Tyrant', revision: rustyState.revision },
     }),
   )
 
@@ -2491,22 +2491,22 @@ test('queue and chat are scoped to active DJ persona', async () => {
   ).json()
   assert.deepEqual(ironUpdated.requests, ['sp-metal-1'])
 
-  // Switch back to Roxy
+  // Switch back to Rusty
   await stack.api(
     makeRequest('/api/party/current', {
       method: 'POST',
       cookie: host.sessionCookie,
       token: room.guest,
-      body: { current: realTrack(), dj: 'Roxy', revision: ironUpdated.revision },
+      body: { current: realTrack(), dj: 'Rusty', revision: ironUpdated.revision },
     }),
   )
-  const roxyRestored = await (
+  const rustyRestored = await (
     await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie, token: room.guest }))
   ).json()
-  assert.deepEqual(roxyRestored.requests, ['sp-sun-1'])
+  assert.deepEqual(rustyRestored.requests, ['sp-sun-1'])
 })
 
-test('first-time login seeds one editable custom DJ and PUT updates name and prompt', async () => {
+test('first-time login seeds the default DJs as editable custom DJs and PUT updates name and prompt', async () => {
   const stack = setup()
   const user = await signIn(stack, 'first-time-dj-user')
 
@@ -2517,12 +2517,12 @@ test('first-time login seeds one editable custom DJ and PUT updates name and pro
     total: number
     maxAllowed: number
   }
-  assert.equal(initial.total, 1)
+  assert.equal(initial.total, presetDjs.length)
   assert.equal(initial.maxAllowed, MAX_CUSTOM_DJS_PER_ACCOUNT)
-  assert.equal(initial.djs.length, 1)
-  assert.equal(initial.djs[0].name, 'Roxy')
-  assert.equal(initial.djs[0].style, 'Electronic / Pop')
-  assert.equal(initial.djs[0].prompt, 'Announce each song with style and personality.')
+  assert.deepEqual(
+    initial.djs.map((dj) => [dj.name, dj.style, dj.prompt]),
+    presetDjs.map((preset) => [preset.dj, preset.style, preset.prompt]),
+  )
 
   const seededId = initial.djs[0].id
   const renameRes = await stack.api(
@@ -2546,9 +2546,9 @@ test('first-time login seeds one editable custom DJ and PUT updates name and pro
     djs: Array<{ name: string; prompt: string | null }>
     total: number
   }
-  assert.equal(afterEdit.total, 1)
-  assert.equal(afterEdit.djs[0].name, 'Steel DJ')
-  assert.equal(afterEdit.djs[0].prompt, 'Announce each song with aggressive metal facts.')
+  assert.equal(afterEdit.total, presetDjs.length)
+  const edited = afterEdit.djs.find((dj) => dj.name === 'Steel DJ')
+  assert.equal(edited?.prompt, 'Announce each song with aggressive metal facts.')
 })
 
 test('a tier allowance below the ceiling limits custom DJs and is reported as maxAllowed', async (t) => {
@@ -2558,7 +2558,8 @@ test('a tier allowance below the ceiling limits custom DJs and is reported as ma
   const user = await signIn(stack, 'tier-dj-user')
   const list = await stack.api(makeRequest('/api/djs', { cookie: user.sessionCookie }))
   const listed = (await list.json()) as { total: number; maxAllowed: number }
-  assert.equal(listed.total, 1)
+  // Seeding stops at the allowance: Rusty and Gigi, not Vex.
+  assert.equal(listed.total, 2)
   assert.equal(listed.maxAllowed, 2)
 
   const create = (name: string) =>
@@ -2569,7 +2570,6 @@ test('a tier allowance below the ceiling limits custom DJs and is reported as ma
         body: { name, style: 'Pop' },
       }),
     )
-  assert.equal((await create('Second DJ')).status, 201)
   const refused = await create('Third DJ')
   assert.equal(refused.status, 400)
   assert.equal((await refused.json()).error, 'Maximum of 2 custom DJs per account reached')
@@ -2579,7 +2579,7 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
   const stack = setup()
   const user = await signIn(stack, 'custom-dj-user')
 
-  // First-time accounts are seeded with one editable custom DJ
+  // First-time accounts are seeded with the default DJs as editable custom DJs
   const list0 = await stack.api(makeRequest('/api/djs', { cookie: user.sessionCookie }))
   assert.equal(list0.status, 200)
   const initial = (await list0.json()) as {
@@ -2587,9 +2587,9 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     total: number
     maxAllowed: number
   }
-  assert.equal(initial.total, 1)
+  assert.equal(initial.total, presetDjs.length)
   assert.equal(initial.maxAllowed, MAX_CUSTOM_DJS_PER_ACCOUNT)
-  assert.equal(initial.djs[0].name, 'Roxy')
+  assert.equal(initial.djs[0].name, 'Rusty')
   const seededId = initial.djs[0].id
 
   // Create DJ 2
@@ -2597,12 +2597,12 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     makeRequest('/api/djs', {
       method: 'POST',
       cookie: user.sessionCookie,
-      body: { name: 'Heavy Metal Luna', prompt: 'Announce heavy metal trivia', style: 'Metal' },
+      body: { name: 'Heavy Metal Gigi', prompt: 'Announce heavy metal trivia', style: 'Metal' },
     }),
   )
   assert.equal(create1.status, 201)
   const dj1 = (await create1.json()) as { id: string; name: string }
-  assert.equal(dj1.name, 'Heavy Metal Luna')
+  assert.equal(dj1.name, 'Heavy Metal Gigi')
 
   // Create DJ 3 with a 4000-character prompt (MAX_CUSTOM_DJ_PROMPT_LENGTH)
   const prompt4000 = 'x'.repeat(4000)
@@ -2610,7 +2610,7 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     makeRequest('/api/djs', {
       method: 'POST',
       cookie: user.sessionCookie,
-      body: { name: 'Chill Frankie', prompt: prompt4000, style: 'Ambient' },
+      body: { name: 'Chill Vex', prompt: prompt4000, style: 'Ambient' },
     }),
   )
   assert.equal(create2.status, 201)
@@ -2627,15 +2627,16 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
   )
   assert.equal(tooLongCreate.status, 400)
 
-  // List should now have 3 DJs (seeded + 2 created)
+  // The seeded DJs plus the 2 created
+  const seeded = presetDjs.length
   const list3 = await stack.api(makeRequest('/api/djs', { cookie: user.sessionCookie }))
   assert.equal(list3.status, 200)
   const list3Data = (await list3.json()) as { djs: Array<{ name: string }>; total: number }
-  assert.equal(list3Data.total, 3)
-  assert.equal(list3Data.djs.length, 3)
+  assert.equal(list3Data.total, seeded + 2)
+  assert.equal(list3Data.djs.length, seeded + 2)
 
   // Fill the remaining slots up to the ceiling
-  for (let n = 4; n <= MAX_CUSTOM_DJS_PER_ACCOUNT; n++) {
+  for (let n = seeded + 3; n <= MAX_CUSTOM_DJS_PER_ACCOUNT; n++) {
     const filler = await stack.api(
       makeRequest('/api/djs', {
         method: 'POST',
@@ -2663,23 +2664,23 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     makeRequest(`/api/djs/${seededId}`, {
       method: 'PUT',
       cookie: user.sessionCookie,
-      body: { name: 'Disco Roxy', style: 'Disco' },
+      body: { name: 'Disco Rusty', style: 'Disco' },
     }),
   )
   assert.equal(renameSeeded.status, 200)
   const dj3 = (await renameSeeded.json()) as { id: string; name: string }
-  assert.equal(dj3.name, 'Disco Roxy')
+  assert.equal(dj3.name, 'Disco Rusty')
 
   const renameRes = await stack.api(
     makeRequest(`/api/djs/${dj1.id}`, {
       method: 'PUT',
       cookie: user.sessionCookie,
-      body: { name: 'Thrash Metal Luna', style: 'Thrash Metal' },
+      body: { name: 'Thrash Metal Gigi', style: 'Thrash Metal' },
     }),
   )
   assert.equal(renameRes.status, 200)
   const renamedDj = (await renameRes.json()) as { name: string; style: string }
-  assert.equal(renamedDj.name, 'Thrash Metal Luna')
+  assert.equal(renamedDj.name, 'Thrash Metal Gigi')
   assert.equal(renamedDj.style, 'Thrash Metal')
 
   // Delete DJ 2
@@ -2708,15 +2709,15 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
   )
   assert.equal(unauthorizedPut.status, 404)
 
-  // Scope-leak check (#107): other account only sees its own seeded DJ, never the user's
+  // Scope-leak check (#107): other account only sees its own seeded DJs, never the user's
   const otherList = await stack.api(makeRequest('/api/djs', { cookie: other.sessionCookie }))
   assert.equal(otherList.status, 200)
   const otherData = (await otherList.json()) as {
     djs: Array<{ id: string; name: string }>
     total: number
   }
-  assert.equal(otherData.total, 1)
-  assert.equal(otherData.djs[0].name, 'Roxy')
+  assert.equal(otherData.total, presetDjs.length)
+  assert.equal(otherData.djs[0].name, 'Rusty')
   assert.notEqual(otherData.djs[0].id, seededId)
   assert.notEqual(otherData.djs[0].id, dj1.id)
 
@@ -2725,7 +2726,7 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     makeRequest('/api/djs', {
       method: 'POST',
       cookie: user.sessionCookie,
-      body: { name: 'Thrash Metal Luna', style: 'Heavy Metal' },
+      body: { name: 'Thrash Metal Gigi', style: 'Heavy Metal' },
     }),
   )
   assert.equal(duplicateCreate.status, 409, 'Duplicate DJ name on create must return 409')
@@ -2735,7 +2736,7 @@ test('custom DJ endpoints allow CRUD, arbitrary renaming, and enforce the custom
     makeRequest(`/api/djs/${dj3.id}`, {
       method: 'PUT',
       cookie: user.sessionCookie,
-      body: { name: 'Thrash Metal Luna' },
+      body: { name: 'Thrash Metal Gigi' },
     }),
   )
   assert.equal(duplicateRename.status, 409, 'Duplicate DJ name on rename must return 409')
@@ -2752,7 +2753,7 @@ test('GET /api/profile returns synthesised musical taste profile derived from pl
       method: 'POST',
       cookie: user.sessionCookie,
       token: room.guest,
-      body: { current: nightTrack(), dj: 'Roxy' },
+      body: { current: nightTrack(), dj: 'Rusty' },
     }),
   )
   await stack.api(
@@ -2760,7 +2761,7 @@ test('GET /api/profile returns synthesised musical taste profile derived from pl
       method: 'POST',
       cookie: user.sessionCookie,
       token: room.guest,
-      body: { current: metalTrack(), dj: 'Roxy' },
+      body: { current: metalTrack(), dj: 'Rusty' },
     }),
   )
 
@@ -2902,8 +2903,8 @@ test('the retired room sharing and consensus endpoints are gone', async () => {
 test('host-only rotation resolves by genre, excluding current, without sending user or room metadata', async () => {
   const stack = setup({
     handler: async (url) => {
-      // The room DJ's own genre (Roxy: Electronic / Pop), never the browser's.
-      assert.equal(new URL(url).searchParams.get('q'), 'genre:"electronic"')
+      // The room DJ's own genre (Rusty: rock), never the browser's.
+      assert.equal(new URL(url).searchParams.get('q'), 'genre:"rock"')
       return json({
         tracks: {
           items: ['sp-red-1', 'different'].map((id) => ({
@@ -2925,7 +2926,7 @@ test('host-only rotation resolves by genre, excluding current, without sending u
       makeRequest('/api/party', {
         method: 'POST',
         cookie: host.sessionCookie,
-        body: { dj: 'Roxy', current: realTrack() },
+        body: { dj: 'Rusty', current: realTrack() },
       }),
     )
   ).json()
@@ -2999,7 +3000,7 @@ test('the AI DJ picks the queue song first; the genre search is only the fallbac
     },
   })
   const host = await signIn(stack, 'picks-host')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const rotate = () =>
     stack.api(
       makeRequest('/api/party/rotation', {
@@ -3016,14 +3017,14 @@ test('the AI DJ picks the queue song first; the genre search is only the fallbac
   )
   assert.deepEqual(genreSearches, [], 'no genre search when the DJ picks')
   const [first] = requests
-  assert.equal(first.dj, 'Roxy')
+  assert.equal(first.dj, 'Rusty')
   assert.ok(first.excluded.has(realTrack().id), 'the current song is never picked')
 
   pickNothing = true
   const fallback = await (await rotate()).json()
   assert.equal(fallback.track.id, 'genre-1')
-  // The room DJ's genre (Roxy: Electronic / Pop), not the genre the browser sent.
-  assert.deepEqual(genreSearches, ['genre:"electronic"'])
+  // The room DJ's genre (Rusty: rock), not the genre the browser sent.
+  assert.deepEqual(genreSearches, ['genre:"rock"'])
 })
 
 test('Ask DJ for next answers with the AI DJ pick and its in-character reason', async () => {
@@ -3042,7 +3043,7 @@ test('Ask DJ for next answers with the AI DJ pick and its in-character reason', 
   }
   const stack = setup({ picker })
   const host = await signIn(stack, 'ask-host')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const response = await stack.api(
     makeRequest('/api/party/recommendation', {
       method: 'POST',
@@ -3084,7 +3085,7 @@ test('a DJ rotation pick quietly starts cover discovery for its artist and room 
       }),
   })
   const host = await signIn(stack, 'host')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const response = await stack.api(
     makeRequest('/api/party/rotation', {
       method: 'POST',
@@ -3097,7 +3098,7 @@ test('a DJ rotation pick quietly starts cover discovery for its artist and room 
   const party = await (
     await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie, token: keys.guest }))
   ).json()
-  assert.deepEqual(discovered, [{ roomId: party.id, dj: 'Roxy', artist: 'A Day to Remember' }])
+  assert.deepEqual(discovered, [{ roomId: party.id, dj: 'Rusty', artist: 'A Day to Remember' }])
 })
 
 test('each custom DJ keeps its own cover suggestion interval from the offered choices', async () => {
@@ -3141,7 +3142,7 @@ test('the DJ queue depth reaches the host page and DJ picks queue behind request
   const stack = setup()
   const host = await signIn(stack, 'host')
   const guest = await signIn(stack, 'guest')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const add = (cookie: string, track: object, djPick?: boolean) =>
     stack.api(
       makeRequest('/api/party/requests', {
@@ -3177,7 +3178,7 @@ test('rotation never picks a song already queued for the DJ', async () => {
       }),
   })
   const host = await signIn(stack, 'host')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const queued = {
     ...sunTrack(),
     id: 'queued-pick',
@@ -3220,7 +3221,7 @@ test('the host prepares song packages; a due announcement is posted and voiced a
   const stack = setup({ packager })
   const host = await signIn(stack, 'host')
   const guest = await signIn(stack, 'guest')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const call = (cookie: string, path: string, body?: object) =>
     stack.api(makeRequest(path, { method: body ? 'POST' : 'GET', cookie, token: keys.guest, body }))
   for (const track of [sunTrack(), metalTrack()]) {
@@ -3242,7 +3243,7 @@ test('the host prepares song packages; a due announcement is posted and voiced a
   const party = await (await call(host.sessionCookie, '/api/party')).json()
   assert.equal(party.djVoice, true, 'the server voices announcements, so no browser speech')
   const started = await call(host.sessionCookie, '/api/party/current', {
-    dj: 'Roxy',
+    dj: 'Rusty',
     current: sunTrack(),
     revision: party.revision,
   })
@@ -3290,7 +3291,7 @@ test('a slow AI DJ pick gives way to the genre search within the request time li
       }),
   })
   const host = await signIn(stack, 'slow-pick-host')
-  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   const started = performance.now()
   const response = await stack.api(
     makeRequest('/api/party/rotation', {
@@ -3458,7 +3459,7 @@ test("the DJ's picks and suggestions skip the host's muted songs and artists", a
   ]
   const stack = setup({ picker, handler: async () => json({ tracks: { items: genreItems } }) })
   const host = await signIn(stack, 'mute-pick-host')
-  const room = await createRoom(stack, host.sessionCookie, { dj: 'Roxy', current: realTrack() })
+  const room = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
   await stack.api(
     makeRequest('/api/library/muted-artists', {
       method: 'POST',
@@ -3606,10 +3607,10 @@ test("guests see the room DJ's genre, never its prompt, and it follows a DJ swit
   assert.equal(seen.djGenre, 'Metalcore')
   assert.doesNotMatch(JSON.stringify(seen), /Heavy riffs/)
   // The host switches to a preset: the genre follows.
-  const switched = await post('/api/party/current', { dj: 'Luna', revision: seen.revision })
+  const switched = await post('/api/party/current', { dj: 'Gigi', revision: seen.revision })
   assert.equal(switched.status, 200)
-  assert.equal((await switched.json()).djGenre, 'downtempo')
-  assert.equal((await asGuest()).djGenre, 'downtempo')
+  assert.equal((await switched.json()).djGenre, 'pop')
+  assert.equal((await asGuest()).djGenre, 'pop')
 })
 
 test('when Spotify rate-limits the app, the DJ waits as told instead of retrying', async (t) => {

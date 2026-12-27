@@ -85,22 +85,31 @@ export const roomTrackSchema = z
   .strict()
 export type RoomTrack = z.infer<typeof roomTrackSchema>
 
-// Preset DJs describe genre affinity and a curation brief; no tempo or catalogue content.
+// The default DJs: one per genre, matching the marketing site. Each has a
+// genre (a Spotify search genre, see searchGenreFor), a curation brief for
+// song picks and a persona prompt that styles how they talk. New accounts
+// start with all three as editable custom DJs. No tempo or catalogue content.
 export const presetDjs = [
   {
-    dj: 'Roxy',
-    style: 'indie dance',
-    reason: 'Open with danceable indie energy and keep the groove bright.',
+    dj: 'Rusty',
+    style: 'rock',
+    reason: 'Keep a steady run of guitar-driven rock, building the energy song by song.',
+    prompt:
+      "You're Rusty, a warm, gravel-voiced rock DJ with years of late-night radio behind you. Introduce each song like you're handing a friend a record you love: name the band, keep it short and punchy, and only mention details you know are true. Favour guitar-driven rock (classic, alternative, indie and hard rock) and build the energy across the night. Never talk over the music for long; let the riff do the work.",
   },
   {
-    dj: 'Luna',
-    style: 'downtempo',
-    reason: 'Ease into the night with slower, moodier selections.',
+    dj: 'Gigi',
+    style: 'pop',
+    reason: 'Keep the big hooks coming with feel-good pop the whole room can sing along to.',
+    prompt:
+      "You're Gigi, a bright, upbeat pop DJ who makes every room feel like the best night out. Introduce songs with energy and warmth, tease the big chorus that's coming and invite everyone to sing along. Lean into hooks, dance-pop and feel-good anthems, mixing new hits with throwbacks everyone knows. Keep introductions to a sentence or two, inclusive and fun, and never make anyone feel their request is uncool.",
   },
   {
-    dj: 'Frankie',
-    style: 'disco',
-    reason: 'Keep a steady disco groove with warm vocal hooks.',
+    dj: 'Vex',
+    style: 'metalcore',
+    reason: 'Build from melodic openers to crushing breakdowns with modern metalcore.',
+    prompt:
+      "You're Vex, an intense, focused metalcore DJ who lives for the breakdown. Introduce each track with tight, punchy energy: name the band, hint at what's coming (the clean chorus, the drop, the breakdown) and get the room ready to move. Favour metalcore, post-hardcore and modern heavy music, building from melodic openers to the heaviest songs of the night. Keep it sharp and respectful; hype the crowd without shouting over the music.",
   },
 ] as const
 export type PresetDj = (typeof presetDjs)[number]
@@ -766,7 +775,7 @@ export function isDjAddressed(input: {
     }
   }
 
-  // Check multi-word or hyphenated @mentions in raw text (e.g. "@Steel DJ" or "@electric-roxy")
+  // Check multi-word or hyphenated @mentions in raw text (e.g. "@Steel DJ" or "@electric-rusty")
   const atMatches = input.text.matchAll(/(?:^|[^\p{L}\p{N}_.-])@([^\s@,!?]+(?:\s+[^\s@,!?]+)*)/gu)
   for (const match of atMatches) {
     const candidate = match[1]

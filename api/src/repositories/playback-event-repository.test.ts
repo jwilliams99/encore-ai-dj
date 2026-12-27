@@ -97,7 +97,7 @@ test('KnexPlaybackEventRepository records, scopes and prunes playback events, ke
       ownerId: host.id,
       hostKey: 'hk-pbe',
       guestKey: 'gk-pbe',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-red-1',
       revision: 1,
     })

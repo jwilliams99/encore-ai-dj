@@ -357,7 +357,7 @@ test('5. Kill-switch off reverts to pre-ingestion evidence set (zero playlist da
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   const keys = (await created.json()) as { guest: string; host: string }
@@ -505,7 +505,7 @@ test('6. Red-first forbidden-surface marker tests: recently-played, liked-songs,
     makeRequest('/api/party', {
       method: 'POST',
       cookie: sessionCookie,
-      body: { dj: 'Roxy', current: realTrack() },
+      body: { dj: 'Rusty', current: realTrack() },
     }),
   )
   const keys = (await created.json()) as { guest: string; host: string }
@@ -637,11 +637,11 @@ test('9. Conversational DJ engine receives playlist evidence when enabled', asyn
       sender: 'human',
       senderId: 'user-1',
       senderName: 'Host',
-      text: '@Roxy play something from my playlists',
-      mentions: ['Roxy'],
+      text: '@Rusty play something from my playlists',
+      mentions: ['Rusty'],
       createdAt: new Date().toISOString(),
     },
-    djName: 'Roxy',
+    djName: 'Rusty',
     humansPresent: 1,
     playlistEvidence,
   })

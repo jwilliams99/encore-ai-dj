@@ -25,16 +25,16 @@ const makeMessage = (overrides: Partial<DjChatMessage> = {}): DjChatMessage => (
 
 async function checkReplayWindow(repo: ChatMessageRepository, roomId: string, senderId: string) {
   const start = Date.now() - 1000
-  const message = (id: string, offset: number, dj = 'Roxy') =>
+  const message = (id: string, offset: number, dj = 'Rusty') =>
     makeMessage({ id, roomId, senderId, dj, createdAt: new Date(start + offset).toISOString() })
   await repo.create(message('c', 2))
   await repo.create(message('b', 1))
   await repo.create(message('a', 1))
   await repo.create(message('deleted', 3))
   await repo.deleteMessage('deleted', senderId)
-  await repo.create(message('other', 4, 'Luna'))
+  await repo.create(message('other', 4, 'Gigi'))
 
-  const options = { dj: 'Roxy', sinceMs: start + 1, limit: 2 }
+  const options = { dj: 'Rusty', sinceMs: start + 1, limit: 2 }
   const replay = await repo.findForMember(roomId, senderId, options)
   assert.deepEqual(
     replay.map((m) => m.id),
@@ -59,7 +59,7 @@ test('InMemoryChatMessageRepository: scope-leak, retention, deletion and secret 
     ownerId: 'acc-host-a',
     hostKey: 'hk-a',
     guestKey: 'gk-a',
-    dj: 'Roxy',
+    dj: 'Rusty',
     currentTrack: 'sp-1',
     revision: 1,
   })
@@ -72,7 +72,7 @@ test('InMemoryChatMessageRepository: scope-leak, retention, deletion and secret 
     ownerId: 'acc-host-b',
     hostKey: 'hk-b',
     guestKey: 'gk-b',
-    dj: 'Luna',
+    dj: 'Gigi',
     currentTrack: 'sp-2',
     revision: 1,
   })
@@ -94,8 +94,8 @@ test('InMemoryChatMessageRepository: scope-leak, retention, deletion and secret 
       roomId: 'room-a',
       senderId: 'acc-guest-a',
       senderName: 'Guest A',
-      text: 'Glad to be in room A @Roxy',
-      mentions: ['Roxy'],
+      text: 'Glad to be in room A @Rusty',
+      mentions: ['Rusty'],
     }),
   )
 
@@ -282,7 +282,7 @@ test('KnexChatMessageRepository: scope-leak, retention, deletion and cascade in 
       ownerId: hostA.id,
       hostKey: 'hk-pga',
       guestKey: 'gk-pga',
-      dj: 'Roxy',
+      dj: 'Rusty',
       currentTrack: 'sp-1',
       revision: 1,
     })
@@ -295,7 +295,7 @@ test('KnexChatMessageRepository: scope-leak, retention, deletion and cascade in 
       ownerId: hostB.id,
       hostKey: 'hk-pgb',
       guestKey: 'gk-pgb',
-      dj: 'Luna',
+      dj: 'Gigi',
       currentTrack: 'sp-2',
       revision: 1,
     })
@@ -317,8 +317,8 @@ test('KnexChatMessageRepository: scope-leak, retention, deletion and cascade in 
         roomId: roomA.id,
         senderId: guestA.id,
         senderName: guestA.name,
-        text: 'Guest message @Roxy',
-        mentions: ['Roxy'],
+        text: 'Guest message @Rusty',
+        mentions: ['Rusty'],
       }),
     )
     await repo.create(
@@ -338,7 +338,7 @@ test('KnexChatMessageRepository: scope-leak, retention, deletion and cascade in 
       hostARead.map((m) => m.id),
       ['msg-pga-1', 'msg-pga-2'],
     )
-    assert.deepEqual(hostARead[1].mentions, ['Roxy'])
+    assert.deepEqual(hostARead[1].mentions, ['Rusty'])
 
     const guestARead = await repo.findForMember(roomA.id, guestA.id)
     assert.equal(guestARead.length, 2)

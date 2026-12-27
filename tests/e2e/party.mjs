@@ -916,7 +916,7 @@ try {
   assert.equal(lastPlayUrl, '', 'opening an idle room never starts playback')
   assert.deepEqual(await readPlaybackEvents(hostPage), [])
   // First-time accounts are hosted by their seeded custom DJ; the room has no DJ pane.
-  await roomDjIs(hostPage, 'Roxy')
+  await roomDjIs(hostPage, 'Rusty')
   assert.equal(await hostPage.locator('section.dj').count(), 0, 'no DJ pane in the room')
   await hostPage.getByLabel('Chat message').fill('Before the opener')
   await hostPage.getByRole('button', { name: 'Send', exact: true }).click()
@@ -1035,12 +1035,22 @@ try {
   await hostPage.getByRole('heading', { name: 'My DJs' }).waitFor()
   await hostPage.getByRole('heading', { name: 'Taste fingerprint' }).waitFor()
   await hostPage.getByRole('heading', { name: 'Custom DJs' }).waitFor()
-  // First-time login seeds exactly one editable custom DJ (1 / 3 slots).
-  await hostPage.getByText(/1 \/ 20 DJ slots used/).waitFor()
-  await hostPage.getByRole('heading', { name: 'Roxy' }).waitFor()
-  await hostPage.getByText('Electronic / Pop').waitFor()
+  // First-time login seeds the default DJs, Rusty, Gigi and Vex, as
+  // editable custom DJs (3 / 20 slots), each with its genre.
+  await hostPage.getByText(/3 \/ 20 DJ slots used/).waitFor()
+  const djCard = (name) =>
+    hostPage
+      .locator('.dj-item')
+      .filter({ has: hostPage.getByRole('heading', { name, exact: true }) })
+  for (const [name, genre] of [
+    ['Rusty', 'rock'],
+    ['Gigi', 'pop'],
+    ['Vex', 'metalcore'],
+  ]) {
+    await djCard(name).getByText(genre, { exact: true }).waitFor()
+  }
 
-  await hostPage.getByRole('button', { name: 'Rename / Edit' }).click()
+  await djCard('Rusty').getByRole('button', { name: 'Rename / Edit' }).click()
   await hostPage.getByLabel('Edit DJ Name').fill('Steel DJ')
   await hostPage
     .getByLabel('Edit DJ Prompt')
@@ -1056,27 +1066,28 @@ try {
   await coverSetting.selectOption('0')
   await hostPage.getByText('Steel DJ won’t suggest covers.').waitFor()
   assert.equal(await coverSetting.inputValue(), '0')
-  await hostPage.getByText(/1 \/ 20 DJ slots used/).waitFor()
+  await hostPage.getByText(/3 \/ 20 DJ slots used/).waitFor()
 
-  await hostPage.getByRole('button', { name: 'Host room' }).click()
+  await djCard('Steel DJ').getByRole('button', { name: 'Host room' }).click()
   await hostPage.getByText('Room DJ set to Steel DJ.').waitFor()
   await roomDjIs(hostPage, 'Steel DJ')
   // The chip shows each DJ's genre, never its prompt, and switches the room DJ.
   const djMenu = hostPage.getByLabel('Room DJ')
+  // Custom DJs first; the default Rusty is back as a preset once renamed.
   assert.deepEqual(await djMenu.locator('option').allInnerTexts(), [
-    'Steel DJ · Electronic / Pop',
-    'Roxy · indie dance',
-    'Luna · downtempo',
-    'Frankie · disco',
+    'Steel DJ · rock',
+    'Gigi · pop',
+    'Vex · metalcore',
+    'Rusty · rock',
   ])
-  await djMenu.selectOption('Luna')
-  await hostPage.getByText('Room DJ set to Luna.').waitFor()
-  await roomDjIs(hostPage, 'Luna')
+  await djMenu.selectOption('Gigi')
+  await hostPage.getByText('Room DJ set to Gigi.').waitFor()
+  await roomDjIs(hostPage, 'Gigi')
   await djMenu.selectOption('Steel DJ')
   await hostPage.getByText('Room DJ set to Steel DJ.').waitFor()
   await roomDjIs(hostPage, 'Steel DJ')
-  assert.equal(await hostPage.getByRole('button', { name: 'Luna', exact: true }).count(), 0)
-  assert.equal(await hostPage.getByRole('button', { name: 'Frankie', exact: true }).count(), 0)
+  assert.equal(await hostPage.getByRole('button', { name: 'Gigi', exact: true }).count(), 0)
+  assert.equal(await hostPage.getByRole('button', { name: 'Vex', exact: true }).count(), 0)
 
   // MU0c: the room stays hosted by the custom DJ (issue #139); the deletion
   // coverage moves later in the journey, after the guest context has asserted
@@ -1125,8 +1136,7 @@ try {
   assert.equal(playRequests, 1, 'recovering the room with its opener does not start audio')
   await roomDjIs(hostPage, 'Steel DJ')
 
-  // Request suggestion picks only in the room DJ's genre (Steel DJ: Electronic
-  // / Pop): no chat history, listening evidence or room history.
+  // Request suggestion picks only in the room DJ's genre (Steel DJ: rock): no chat history, listening evidence or room history.
   modelBody = ''
   genreSearches.length = 0
   suggestionSearch = true
@@ -1138,7 +1148,7 @@ try {
     .first()
     .waitFor()
   suggestionSearch = false
-  assert.deepEqual(genreSearches, ['genre:"electronic"'], "the search uses the DJ's genre")
+  assert.deepEqual(genreSearches, ['genre:"rock"'], "the search uses the DJ's genre")
   assert.equal(
     await hostPage.locator('.recommendation').getByText('Based on your shared listening').count(),
     0,
@@ -1283,7 +1293,7 @@ try {
   assert.deepEqual(guestOpens, [], 'an admitted guest must never open an owner room or SDK')
   // Issue #139: the guest sees the room hosted by the custom DJ.
   // Guests see the DJ and its genre on the chip, but cannot switch DJ.
-  await guestPage.locator('.dj-chip').getByText('Steel DJ · Electronic / Pop').waitFor()
+  await guestPage.locator('.dj-chip').getByText('Steel DJ · rock').waitFor()
   assert.equal(await guestPage.getByLabel('Room DJ').count(), 0)
   await guestPage.locator('.hero h1').getByText('Two Past Midnight').waitFor()
   assert.equal(await guestPage.getByRole('button', { name: 'Request suggestion' }).count(), 0)
@@ -1520,7 +1530,7 @@ try {
     'track dj-searching',
     'the searching row is the last row in the queue',
   )
-  await searchingRow.getByText('Electronic / Pop').waitFor()
+  await searchingRow.getByText('rock', { exact: true }).waitFor()
   assert.equal(await searchingRow.getByRole('button').count(), 0, 'the row has no song controls')
   assert.equal(await guestPage.locator('.dj-searching').count(), 0, 'guests never see it')
   await hostPage.unroute(rotationUrl)
@@ -1682,9 +1692,9 @@ try {
   // Custom DJ deletion coverage, now with a live room hosted by Steel DJ.
   // (It comes after the top-up steps: a deleted DJ has no genre to pick in.)
   await hostPage.locator('nav').getByRole('button', { name: 'My DJs', exact: true }).click()
-  await hostPage.getByRole('button', { name: 'Delete' }).click()
+  await djCard('Steel DJ').getByRole('button', { name: 'Delete' }).click()
   await hostPage.getByText('DJ deleted.').waitFor()
-  await hostPage.getByText(/0 \/ 20 DJ slots used/).waitFor()
+  await hostPage.getByText(/2 \/ 20 DJ slots used/).waitFor()
   await hostPage.locator('nav').getByRole('button', { name: 'Listening room', exact: true }).click()
   // Open Highway plays since Mute skipped Red Lights.
   await hostPage.locator('.hero h1').getByText('Open Highway').waitFor()

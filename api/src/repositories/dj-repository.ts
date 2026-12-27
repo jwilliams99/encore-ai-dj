@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
 import {
   MAX_CUSTOM_DJS_PER_ACCOUNT,
+  presetDjs,
   type CustomDj,
   type CreateDjInput,
   type UpdateDjInput,
@@ -10,29 +11,35 @@ import {
 
 export type DjRecord = CustomDj
 
-/** Default editable custom DJ seeded on first-time account login. */
-export const INITIAL_CUSTOM_DJ: CreateDjInput = {
-  name: 'Roxy',
-  style: 'Electronic / Pop',
-  prompt: 'Announce each song with style and personality.',
-}
+/** The default DJs (Rusty, Gigi, Vex), seeded as editable custom DJs on first login. */
+export const INITIAL_CUSTOM_DJS: CreateDjInput[] = presetDjs.map((preset) => ({
+  name: preset.dj,
+  style: preset.style,
+  prompt: preset.prompt,
+}))
+/** The DJ a room opens with. */
+export const INITIAL_CUSTOM_DJ: CreateDjInput = INITIAL_CUSTOM_DJS[0]
 
 /**
- * Seed exactly one initial custom DJ when the account has none.
+ * Seed the default DJs when the account has none, up to its allowance.
  * Safe under concurrent calls: duplicate-name races resolve to a no-op.
  */
 export async function ensureInitialCustomDj(
   djRepo: DjRepository,
   accountId: string,
+  // The account's DJ allowance (entitlementsFor): never seed past it.
+  maxDjs: number = MAX_CUSTOM_DJS_PER_ACCOUNT,
 ): Promise<void> {
   if ((await djRepo.countByAccount(accountId)) > 0) return
-  try {
-    await djRepo.create(accountId, INITIAL_CUSTOM_DJ)
-  } catch (err: unknown) {
-    const status = (err as Error & { statusCode?: number }).statusCode
-    // Another request won the race, or the account already filled its slots.
-    if (status === 409 || status === 400) return
-    throw err
+  for (const dj of INITIAL_CUSTOM_DJS.slice(0, maxDjs)) {
+    try {
+      await djRepo.create(accountId, dj, { maxDjs })
+    } catch (err: unknown) {
+      const status = (err as Error & { statusCode?: number }).statusCode
+      // Another request won the race, or the account already filled its slots.
+      if (status === 409 || status === 400) continue
+      throw err
+    }
   }
 }
 

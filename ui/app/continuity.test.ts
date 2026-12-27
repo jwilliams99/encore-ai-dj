@@ -65,7 +65,7 @@ test('the searching row says how many more songs the DJ is looking for', () => {
   })
   assert.equal(djSearchLabel('Steel DJ', room(2)), 'Steel DJ is looking for 3 more songs')
   assert.equal(djSearchLabel('Steel DJ', room(4)), 'Steel DJ is looking for 1 more song')
-  assert.equal(djSearchLabel('Luna', room(1, 3)), 'Luna is looking for 2 more songs')
+  assert.equal(djSearchLabel('Gigi', room(1, 3)), 'Gigi is looking for 2 more songs')
   // Never zero or negative while a search is running.
-  assert.equal(djSearchLabel('Luna', room(7, 5)), 'Luna is looking for 1 more song')
+  assert.equal(djSearchLabel('Gigi', room(7, 5)), 'Gigi is looking for 1 more song')
 })

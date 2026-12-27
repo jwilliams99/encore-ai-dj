@@ -146,8 +146,8 @@ test('profile and DJ slot helpers enforce boundaries and labels', () => {
 test('the room DJ persists across track changes until explicitly changed', () => {
   // Room DJ persistence across track changes vs explicit preset change
   assert.equal(resolveNextRoomDj('Steel DJ', undefined), 'Steel DJ')
-  assert.equal(resolveNextRoomDj('Steel DJ', 'Frankie'), 'Frankie')
-  assert.equal(resolveNextRoomDj(undefined, undefined), 'Roxy')
+  assert.equal(resolveNextRoomDj('Steel DJ', 'Vex'), 'Vex')
+  assert.equal(resolveNextRoomDj(undefined, undefined), 'Rusty')
 })
 
 // MU0d: playlist browsing seeds rooms and queues only through the MU0a
@@ -230,14 +230,14 @@ test('muting an artist from a queue row mutes its first credited artist', async 
 test('the room DJ menu lists custom DJs then presets, each with its genre', () => {
   const custom = [
     { name: 'DJ Blast Beats', style: 'Metalcore' },
-    { name: 'Luna', style: 'Dark synthwave' },
+    { name: 'Gigi', style: 'Dark synthwave' },
   ]
   assert.deepEqual(roomDjOptions(custom), [
     { name: 'DJ Blast Beats', genre: 'Metalcore' },
     // A custom DJ with a preset's name replaces that preset.
-    { name: 'Luna', genre: 'Dark synthwave' },
-    { name: 'Roxy', genre: 'indie dance' },
-    { name: 'Frankie', genre: 'disco' },
+    { name: 'Gigi', genre: 'Dark synthwave' },
+    { name: 'Rusty', genre: 'rock' },
+    { name: 'Vex', genre: 'metalcore' },
   ])
   // A DJ that has no style (for example, deleted) shows no genre.
   assert.deepEqual(roomDjOptions([{ name: 'Blank', style: '  ' }])[0], { name: 'Blank', genre: '' })
