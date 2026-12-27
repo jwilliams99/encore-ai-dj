@@ -1100,21 +1100,21 @@ button.vote:hover {
 /* Meet the DJs */
 
 html {
-  --dj-1: #ff7a59;
-  --dj-2: #ffb547;
-  --dj-3: #6a4bd6;
+  --dj-1: #ff6b35;
+  --dj-2: #f7c548;
+  --dj-3: #3d5a80;
 }
 
-html[data-dj='luna'] {
-  --dj-1: #6a4bd6;
-  --dj-2: #9fe3c1;
-  --dj-3: #264a47;
+html[data-dj='gigi'] {
+  --dj-1: #ff5fa2;
+  --dj-2: #ffd166;
+  --dj-3: #7b5cff;
 }
 
-html[data-dj='frankie'] {
-  --dj-1: #e8a598;
-  --dj-2: #ffd4b7;
-  --dj-3: #d9673f;
+html[data-dj='vex'] {
+  --dj-1: #e63946;
+  --dj-2: #a8b2c1;
+  --dj-3: #2b2d42;
 }
 
 .dj-picker {
@@ -1223,16 +1223,16 @@ html[data-dj='frankie'] {
   background: radial-gradient(circle, #1c1029 0 9%, transparent 10%), var(--label);
 }
 
-.dj-record[data-dj='roxy'] {
-  --label: conic-gradient(#ff7a59, #ffb547, #6a4bd6, #ff7a59);
+.dj-record[data-dj='rusty'] {
+  --label: conic-gradient(#ff6b35, #f7c548, #3d5a80, #ff6b35);
 }
 
-.dj-record[data-dj='luna'] {
-  --label: conic-gradient(#6a4bd6, #9fe3c1, #264a47, #6a4bd6);
+.dj-record[data-dj='gigi'] {
+  --label: conic-gradient(#ff5fa2, #ffd166, #7b5cff, #ff5fa2);
 }
 
-.dj-record[data-dj='frankie'] {
-  --label: conic-gradient(#e8a598, #ffd4b7, #d9673f, #e8a598);
+.dj-record[data-dj='vex'] {
+  --label: conic-gradient(#e63946, #a8b2c1, #2b2d42, #e63946);
 }
 
 .is-chosen .vinyl {
@@ -2113,25 +2113,25 @@ body::after {
   transform: rotate(0deg) scale(1.03);
 }
 
-.invite-card[data-dj='roxy'] {
-  --card-1: #ff7a59;
-  --card-2: #ffb547;
-  --card-3: #6a4bd6;
-  --label: conic-gradient(#ff7a59, #ffb547, #6a4bd6, #ff7a59);
+.invite-card[data-dj='rusty'] {
+  --card-1: #ff6b35;
+  --card-2: #f7c548;
+  --card-3: #3d5a80;
+  --label: conic-gradient(#ff6b35, #f7c548, #3d5a80, #ff6b35);
 }
 
-.invite-card[data-dj='luna'] {
-  --card-1: #6a4bd6;
-  --card-2: #9fe3c1;
-  --card-3: #264a47;
-  --label: conic-gradient(#6a4bd6, #9fe3c1, #264a47, #6a4bd6);
+.invite-card[data-dj='gigi'] {
+  --card-1: #ff5fa2;
+  --card-2: #ffd166;
+  --card-3: #7b5cff;
+  --label: conic-gradient(#ff5fa2, #ffd166, #7b5cff, #ff5fa2);
 }
 
-.invite-card[data-dj='frankie'] {
-  --card-1: #e8a598;
-  --card-2: #ffd4b7;
-  --card-3: #d9673f;
-  --label: conic-gradient(#e8a598, #ffd4b7, #d9673f, #e8a598);
+.invite-card[data-dj='vex'] {
+  --card-1: #e63946;
+  --card-2: #a8b2c1;
+  --card-3: #2b2d42;
+  --label: conic-gradient(#e63946, #a8b2c1, #2b2d42, #e63946);
 }
 
 .invite-record {

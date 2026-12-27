@@ -21,7 +21,7 @@ root.classList.add('js')
 let dj = DJS[0]
 // Once a visitor picks a DJ, the headline's scenes stop recolouring the glow.
 let pickedDj = false
-const sound = createSound({ tracks: AUDIO.tracks })
+const sound = createSound({ tracks: AUDIO.songs })
 
 const canvas = document.querySelector('[data-glow]')
 const glow = canvas ? createGlow(canvas, { level: () => sound.level(), still }) : null
@@ -30,7 +30,8 @@ glow?.setColours(dj.colours)
 const card = document.querySelector('[data-party]')
 const party = card ? mountParty(card, { dj, still }) : null
 
-// "Turn it up": the synthesised beat, only ever started by a tap.
+// "Turn it up": the DJ's song with their intro over the top, only ever
+// started by a tap.
 const soundButtons = [...document.querySelectorAll('[data-sound]')]
 const syncSound = () => {
   const playing = sound.playing()
@@ -45,7 +46,7 @@ const syncSound = () => {
 for (const button of soundButtons) {
   button.addEventListener('click', async () => {
     if (sound.playing()) sound.stop()
-    else await sound.start(dj)
+    else if (await sound.start(dj)) sound.say(AUDIO.intros[dj.id])
     syncSound()
   })
 }
@@ -69,8 +70,6 @@ const typeOut = (node, text) => {
 }
 
 let invite = null
-// The line each DJ's card is showing, so "Hear" plays the same words.
-const shownLine = {}
 const records = [...document.querySelectorAll('.dj-record')]
 const choose = (next) => {
   dj = next
@@ -86,25 +85,20 @@ const choose = (next) => {
     record.classList.toggle('is-chosen', chosen)
     record.querySelector('[data-dj-pick]').setAttribute('aria-pressed', String(chosen))
     if (chosen) {
-      const index = Math.floor(Math.random() * next.lines.length)
-      shownLine[next.id] = index
-      typeOut(record.querySelector('[data-dj-line]'), `“${next.lines[index]}”`)
-      // With the music on, the DJ says it out loud too.
-      if (sound.playing()) sound.say(AUDIO.voices[next.id]?.[index])
+      typeOut(record.querySelector('[data-dj-line]'), `“${next.lines[0]}”`)
+      // With the music on, the DJ introduces their song.
+      if (sound.playing()) sound.say(AUDIO.intros[next.id])
     }
   }
 }
 for (const record of records) {
   const id = record.dataset.dj
   record.querySelector('[data-dj-pick]').addEventListener('click', () => choose(djById(id)))
-  // "Hear Roxy": only once their voice lines have been generated.
+  // "Hear Rusty": their spoken intro, once it has been generated.
   const hear = record.querySelector('[data-dj-hear]')
-  if (hear && AUDIO.voices[id]?.some(Boolean)) {
+  if (hear && AUDIO.intros[id]) {
     hear.hidden = false
-    hear.addEventListener('click', () => {
-      const lines = AUDIO.voices[id]
-      sound.say(lines[shownLine[id] ?? 0] ?? lines.find(Boolean))
-    })
+    hear.addEventListener('click', () => sound.say(AUDIO.intros[id]))
   }
 }
 root.dataset.dj = dj.id

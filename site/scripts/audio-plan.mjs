@@ -1,26 +1,67 @@
-// What generate-audio.mjs asks ElevenLabs for. The voice lines are the DJs'
-// own lines from the site, so what the visitor hears matches what is typed.
+// What the marketing site's audio was generated from, so it can be made again.
+// The owner wrote the song prompts (27 December 2026); each DJ's intro is
+// their typed intro, spoken in a voice from the ElevenLabs library. The files
+// shipped under site/src/audio were made with Eleven v4 (intros) and Eleven
+// Music v2.5 (songs, lyrics written by the model from the prompt).
 import { DJS } from '../src/js/djs.js'
 
-// The voice the app's DJs use (owner's choice, 26 December 2026). Give a DJ
-// their own voice with ENCORE_VOICE_ROXY, ENCORE_VOICE_LUNA or ENCORE_VOICE_FRANKIE.
-export const DEFAULT_VOICE_ID = 'dSX8MUEljgxrFygPwhF5'
+// Override a DJ's voice with ENCORE_VOICE_RUSTY, ENCORE_VOICE_GIGI or ENCORE_VOICE_VEX.
+export const VOICE_IDS = {
+  rusty: 'f5gk6ENs9vgDBvfkTj7e', // J Thomas: warm, raspy and real
+  gigi: '3TqYuWIf6SxDVdowChge', // Gia: upbeat host
+  vex: '5OIl3MClvHTQsNIdLybn', // Dean: low, raspy, dark
+}
 
-// Short loops behind "Turn it up": instrumental, so no lyrics need checking.
-export const TRACK_LENGTH_MS = 30_000
+// Delivery directions for the intros (Eleven v4 audio tags).
+export const INTRO_TAGS = {
+  rusty: { before: '[warm, gravelly] ' },
+  gigi: { before: '[excited] ' },
+  vex: { before: '[low, intense] ', shout: 'Let’s go!' },
+}
 
-export const TRACK_PROMPTS = {
-  roxy: 'Upbeat indie dance instrumental at 122 BPM. Bright jangly guitars, punchy four-on-the-floor drums, bouncy bass, handclaps. Joyful house-party energy. Loops cleanly.',
-  luna: 'Warm downtempo instrumental at 88 BPM. Hazy Rhodes chords, soft vinyl crackle, deep round bass, laid-back brushed drums. Late-night and intimate. Loops cleanly.',
-  frankie:
-    'Classic disco instrumental at 116 BPM. Lush strings, funky rhythm guitar, octave bass line, open hi-hats, four-on-the-floor kick. Mirror-ball glamour. Loops cleanly.',
+// Three minutes fifteen.
+export const SONG_LENGTH_MS = 195_000
+
+export const SONG_PROMPTS = {
+  rusty: `Create an original, anthemic modern rock track at 128 BPM. The subject is two former bandmates who haven’t spoken in years, sharing an overnight drive to the city where they played their first gig. The windows are down, the road is empty, and the city lights grow closer as their awkward silence gives way to old jokes and an unspoken decision to try again. “Gasoline hearts” is their metaphor for the restless spark that keeps pulling them towards music and each other.
+
+Open with a lone, gritty guitar riff, close and exposed. Bring in punchy bass and driving live drums for a tight first verse, leaving space for a raspy male lead vocal to tell the story. Build through a rising pre-chorus into a huge, melodic sing-along chorus with crunchy twin guitars and layered backing vocals. The second verse should feel more open and hopeful. After the second chorus, give a soaring guitar solo room to climb, then pull back briefly before a final double chorus. End on a ringing chord that fades like the last stretch of road before dawn.
+
+Keep the lyrics vivid and conversational: cold air through the windows, dashboard light, familiar turns and distant city lights. Let the emotional shift come through the details rather than explaining it outright. Aim for grit in the verses and release in the chorus. Production should be crisp, loud and radio-ready, while preserving the force of a real band playing together.`,
+  gigi: `Create an original, euphoric dance-pop track at 118 BPM. The subject is a group of longtime friends reunited for one night before one of them moves away. They arrive with plenty to catch up on, but once the lights go down, they put their phones away and dance together until sunrise. The song should feel joyful in the moment, with just enough bittersweet feeling to make that final chorus mean more.
+
+Start with a filtered, plucky synth hook that gradually comes into focus over finger snaps. Bring in a four-on-the-floor kick, buoyant bass and a confident female lead vocal for a breathy, conversational verse. Let the pre-chorus climb with widening synths and stacked harmonies, then open into a massive, instantly memorable chorus. Keep the groove playful and light on its feet.
+
+In the second verse, add small details that make the night feel lived-in: a friend pulling another onto the dance floor, missed conversations, the first hint of morning outside. Strip the bridge back to handclaps and close harmonies, as if the whole group is singing together. Build into a key change for the final chorus, with fuller drums, brighter synths and celebratory vocal layers. End with the hook lingering as the night gives way to dawn.
+
+Keep the lyrics warm, specific and easy to sing along with. “Lights out, hearts on” should capture the choice to be fully present with these friends for one last night. Aim for polished, modern, chart-ready production with a human sense of connection at its centre.`,
+  vex: `Create an original, heavy modern metalcore track at 140 BPM. The subject is a musician returning to the rehearsal room after an injury brought their band’s tour to an abrupt end. For months, they’ve avoided the place where they once felt most alive. Their bandmates have kept a space for them, but walking back through the door is a choice they have to make themselves. “Shatterline” is the point where their old life broke—and the line they step across to begin again.
+
+Open with a cold atmospheric synth swell and distant guitar feedback. Let it snap into a crushing, down-tuned seven-string riff with tight double-kick drums and a punchy bass that follows every hit. The screamed verses should feel tense and close, grounded in concrete details: an untouched case, a silent rehearsal room, the first count-in. Lift into a huge clean-sung chorus that feels determined rather than suddenly healed, with wide guitars and harmonies behind the lead.
+
+Make the second verse more forceful as the narrator starts playing with the band again. After the second chorus, drop into a half-time breakdown with a stark, chugging rhythm and brief gaps of silence between hits. Let the final chorus rise out of that weight: soaring clean vocals, harsh backing shouts and the full band driving together. End on one decisive, tightly synchronised hit that cuts to silence.
+
+Keep the lyrics honest about the difficult return. The victory is showing up and playing the next note, scars and all. Give the track massive, polished, punchy production while keeping the riffs precise and the emotional shift believable.`,
+}
+
+// The intro as spoken: typographic quotes become plain ones, with the tags added.
+const spoken = (dj) => {
+  const tags = INTRO_TAGS[dj.id] ?? {}
+  let text = dj.intro.replace(/[“”]/g, '"').replace(/’/g, "'")
+  if (tags.shout)
+    text = text.replace(
+      tags.shout.replace(/’/g, "'"),
+      `[shouting] ${tags.shout.replace(/’/g, "'")}`,
+    )
+  return `${tags.before ?? ''}${text}`
 }
 
 export const audioPlan = (env = {}) => ({
-  voices: DJS.map((dj) => ({
+  intros: DJS.map((dj) => ({
     dj: dj.id,
-    voiceId: env[`ENCORE_VOICE_${dj.id.toUpperCase()}`] || DEFAULT_VOICE_ID,
-    lines: dj.lines,
+    voiceId: env[`ENCORE_VOICE_${dj.id.toUpperCase()}`] || VOICE_IDS[dj.id],
+    text: dj.intro,
+    spoken: spoken(dj),
   })),
-  tracks: DJS.map((dj) => ({ dj: dj.id, prompt: TRACK_PROMPTS[dj.id] })),
+  songs: DJS.map((dj) => ({ dj: dj.id, title: dj.song.title, prompt: SONG_PROMPTS[dj.id] })),
 })

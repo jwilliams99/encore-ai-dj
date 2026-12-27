@@ -1,50 +1,61 @@
-// Encore's preset DJs, as the marketing site presents them. Names and styles
-// match the app's presets; the colours, tempo and lines are the site's own.
+// The marketing site's DJs: one per genre, each with an ElevenLabs voice, a
+// spoken intro and an original song generated for them (see
+// site/scripts/audio-plan.mjs). The colours, tempo, bass line and chord drive
+// the page's theme and the synthesised beat used before a song loads.
 export const DJS = [
   {
-    id: 'roxy',
-    name: 'Roxy',
-    style: 'indie dance',
-    tagline: 'Bright, bouncy and up for it.',
-    colours: ['#ff7a59', '#ffb547', '#6a4bd6'],
-    tempo: 122,
+    id: 'rusty',
+    name: 'Rusty Cole',
+    style: 'rock',
+    tagline: 'Guitars loud, windows down.',
+    colours: ['#ff6b35', '#f7c548', '#3d5a80'],
+    tempo: 128,
     // Bass line as semitones above A1, one per eighth note.
-    bass: [0, 0, 12, 0, 7, 0, 10, 12],
-    chord: [57, 61, 64, 68],
+    bass: [0, 0, 0, 0, 5, 5, 7, 7],
+    chord: [52, 59, 64, 71],
+    song: { title: 'Gasoline Hearts' },
+    intro:
+      'Evening, night owls. Rusty Cole here, and it’s time to turn this thing up. Brand new one for you: guitars loud, windows down. This is “Gasoline Hearts”.',
     lines: [
-      "Right, shoes on. I'm starting us somewhere bright and bouncy.",
-      'Hands up if you came here to dance. Good. Me too.',
-      "This next one's a sing-along whether you like it or not.",
+      'Evening, night owls. Rusty Cole here, and it’s time to turn this thing up.',
+      'If it hasn’t got a guitar solo, it can wait.',
+      'Windows down for this one. Trust me.',
     ],
   },
   {
-    id: 'luna',
-    name: 'Luna',
-    style: 'downtempo',
-    tagline: 'Lights low, something warm and hazy.',
-    colours: ['#6a4bd6', '#9fe3c1', '#264a47'],
-    tempo: 88,
-    bass: [0, 0, 0, 3, 5, 5, 3, 0],
-    chord: [57, 60, 64, 67],
-    lines: [
-      "Let's take it slow. Something warm to ease us in.",
-      'Top up your drinks. We have all night.',
-      'Close your eyes for this one. Trust me.',
-    ],
-  },
-  {
-    id: 'frankie',
-    name: 'Frankie',
-    style: 'disco',
-    tagline: 'Glitter out, four on the floor.',
-    colours: ['#e8a598', '#ffd4b7', '#d9673f'],
-    tempo: 116,
+    id: 'gigi',
+    name: 'Gigi Bloom',
+    style: 'pop',
+    tagline: 'Pure sunshine, all night long.',
+    colours: ['#ff5fa2', '#ffd166', '#7b5cff'],
+    tempo: 118,
     bass: [0, 12, 0, 12, 5, 17, 7, 19],
     chord: [60, 64, 67, 71],
+    song: { title: 'Lights Out, Hearts On' },
+    intro:
+      'Hi hi! Gigi Bloom with you, and this one is pure sunshine. Grab your besties and get on the dance floor. This is “Lights Out, Hearts On”!',
     lines: [
-      "Glitter's out, groove's on. Four on the floor all night.",
-      "Somebody find the mirror ball. We're going in.",
-      'This one has strings. You know what to do.',
+      'Hi hi! Gigi Bloom with you, and this one is pure sunshine.',
+      'Phones away, besties on the dance floor. Now.',
+      'Key change incoming. You know what to do.',
+    ],
+  },
+  {
+    id: 'vex',
+    name: 'Vex Mercer',
+    style: 'metalcore',
+    tagline: 'Heavy riffs, huge choruses.',
+    colours: ['#e63946', '#a8b2c1', '#2b2d42'],
+    tempo: 140,
+    bass: [0, 0, 0, 1, 0, 0, 3, 0],
+    chord: [40, 47, 52, 55],
+    song: { title: 'Shatterline' },
+    intro:
+      'This is Vex Mercer. Clear some space. Find your people. When this one drops, you’ll know. “Shatterline”. Let’s go!',
+    lines: [
+      'This is Vex Mercer. Clear some space. Find your people.',
+      'When this one drops, you’ll know.',
+      'Breakdown in three, two…',
     ],
   },
 ]
