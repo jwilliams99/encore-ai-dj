@@ -3692,6 +3692,31 @@ test("the DJ's batch warms when a room opens and when its DJ changes", async () 
   assert.deepEqual(warmed.slice(1), [{ roomId, dj: 'Gigi' }])
 })
 
+test('Request suggestion traces each step: the AI pick, the genre search and the pitch', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const picker: DjPicker = { next: async () => null, warm: () => {}, reset: () => true }
+  const stack = setup({
+    picker,
+    logger,
+    pitch: async () => 'Fits the room.',
+    handler: async () => json({ tracks: { items: [genreHit('mc-6', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-trace-host')
+  await room.post('/api/party/recommendation', {})
+  const records = sink.lines.map((line) => JSON.parse(line))
+  const pick = records.find((record) => record.msg === 'dj_proactive_pick')
+  assert.equal(pick?.level, 'trace')
+  assert.equal(pick.source, 'fallback')
+  assert.equal(pick.dj, 'DJ Blast Beats')
+  assert.equal(pick.track_id, 'mc-6')
+  assert.equal(typeof pick.model_ms, 'number')
+  assert.equal(typeof pick.genre_ms, 'number')
+  const pitched = records.find((record) => record.msg === 'suggestion_pitch')
+  assert.equal(pitched?.outcome, 'ai')
+  assert.equal(typeof pitched.ms, 'number')
+})
+
 test('a model pick keeps its own reason and asks for no extra pitch', async () => {
   let pitched = 0
   const picker: DjPicker = {

@@ -115,6 +115,7 @@ export function createEncoreServer(
       component: 'http',
       sink: options.logSink,
       format: config().server.logFormat,
+      level: config().server.logLevel,
     })
 
   const server = createServer((req, res) => {

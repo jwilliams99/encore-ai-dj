@@ -1,3 +1,4 @@
+import { LOG_LEVELS } from '../logging/types.ts'
 import { z } from 'zod'
 import {
   SPOTIFY_SEARCH_MAX_LIMIT,
@@ -62,6 +63,8 @@ export const configSchema = z
         host: z.string().min(1),
         port: z.number().int().min(0).max(65535),
         logFormat: z.enum(['json', 'pretty']),
+        // The least severe log level written; trace adds the DJ picker's detail.
+        logLevel: z.enum(LOG_LEVELS),
       })
       .strict(),
     database: z

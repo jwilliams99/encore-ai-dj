@@ -102,6 +102,7 @@ test('established variable names keep working', () => {
     PORT: '8080',
     NODE_ENV: 'test',
     LOG_FORMAT: 'pretty',
+    LOG_LEVEL: 'trace',
     POSTGRES_HOST: 'postgres',
     POSTGRES_PORT: '5432',
     POSTGRES_USER: 'u',
@@ -125,6 +126,7 @@ test('established variable names keep working', () => {
     host: '0.0.0.0',
     port: 8080,
     logFormat: 'pretty',
+    logLevel: 'trace',
   })
   assert.deepEqual(settings.database, {
     url: 'postgres://example/db',

@@ -6,6 +6,7 @@ import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
 import { resetConfigForTesting } from '../config/index.ts'
 import { MemoryLookupCache } from '../cache/lookup-cache.ts'
+import { createLogger, createMemorySink } from '../logging/index.ts'
 
 const track = (id: string, title: string, artist: string): RoomTrack => ({
   id,
@@ -279,3 +280,74 @@ test('reset forgets the cached batch too', async () => {
   assert.equal((await picker.next(request()))?.track.id, 'b182')
   assert.equal(asked, 2)
 })
+
+test('trace logs show how long a batch took, what the fit check kept and why ideas were passed over', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const picker = createDjPicker({
+    ideas: async () => popPunk,
+    // The fit check rejects TOTO's "Africa".
+    fits: async ({ ideas }) =>
+      ideas.flatMap((idea, index) => (idea.genre === 'pop punk' ? [index] : [])),
+    find,
+    logger,
+  })
+  // blink-182 was already played; the made-up song is not on Spotify.
+  const pick = await picker.next(request({ excluded: new Set(['b182']) }))
+  assert.equal(pick?.track.id, 'nfg')
+  const records = sink.lines.map((line) => JSON.parse(line))
+  assert.ok(records.every((record) => record.level === 'trace'))
+  const byMsg = (msg: string) => records.filter((record) => record.msg === msg)
+  const built = byMsg('dj_batch_built')[0]
+  assert.equal(built.room_id, 'r1')
+  assert.equal(built.dj, 'DJ Pop punk')
+  assert.equal(built.ideas, 5)
+  assert.equal(built.fitting, 4)
+  assert.equal(typeof built.ideas_ms, 'number')
+  assert.equal(typeof built.fit_ms, 'number')
+  assert.deepEqual(
+    byMsg('dj_batch_idea_skipped').map((record) => [record.title, record.artist, record.reason]),
+    [['All the Small Things', 'blink-182', 'excluded']],
+  )
+  const picked = byMsg('dj_batch_pick')[0]
+  assert.equal(picked.track_id, 'nfg')
+  assert.equal(picked.ideas_left, 2)
+  assert.equal(picked.source, 'ai')
+  // The next pick skips the song Spotify does not have.
+  await picker.next(request({ excluded: new Set(['b182', 'nfg']) }))
+  assert.ok(
+    byMsgAfter(sink, 'dj_batch_idea_skipped').some(
+      (record) => record.title === 'Not A Real Song' && record.reason === 'not_on_spotify',
+    ),
+  )
+})
+
+test('trace logs say where a batch came from and when a warm or the AI gives nothing', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const cache = new MemoryLookupCache()
+  const deps = {
+    ideas: async () => popPunk,
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    logger,
+  }
+  await createDjPicker(deps).next(request())
+  sink.clear()
+  await createDjPicker(deps).next(request())
+  const msgs = sink.lines.map((line) => JSON.parse(line).msg)
+  assert.ok(msgs.includes('dj_batch_from_cache'), 'a restarted picker says it used the cache')
+  sink.clear()
+  const empty = createDjPicker({ ideas: async () => [], fits: async () => [], find, logger })
+  empty.warm({ roomId: 'r2', dj: 'DJ Pop punk' })
+  await empty.next(request({ roomId: 'r2' }))
+  const records = sink.lines.map((line) => JSON.parse(line))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_warm_started'))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_empty' && record.ideas === 0))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_backoff'))
+})
+
+function byMsgAfter(sink: { lines: string[] }, msg: string) {
+  return sink.lines.map((line) => JSON.parse(line)).filter((record) => record.msg === msg)
+}

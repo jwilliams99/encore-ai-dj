@@ -13,8 +13,8 @@
 # Secrets and database settings are environment-only (.env) and this file
 # rejects them. That covers ENCORE_TOKEN_KEY, OPENROUTER_API_KEY, SPOTIFY_CLIENT_ID,
 # SPOTIFY_CLIENT_SECRET, METABRAINZ_CLIENT_ID, METABRAINZ_CLIENT_SECRET,
-# DATABASE_URL and POSTGRES_*. Server host, port, NODE_ENV and LOG_FORMAT also
-# come from the environment.
+# DATABASE_URL and POSTGRES_*. Server host, port, NODE_ENV, LOG_FORMAT and LOG_LEVEL
+# (trace, debug, info, warn or error; default debug) also come from the environment.
 
 # auth:
 #   sessionTtlMs: 14400000            # 4 hours

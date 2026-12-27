@@ -1,6 +1,7 @@
 import { MAX_TOTAL_ACTIVE_ROOMS, type RoomTrack } from '@encore/contracts'
 import { creditIncludes, normaliseTitle } from './covers.ts'
 import type { LookupCache } from '../cache/lookup-cache.ts'
+import type { Logger } from '../logging/index.ts'
 
 /**
  * AI DJ picks: the DJ chooses the music. When the queue needs a song, the AI
@@ -40,6 +41,8 @@ export type DjPickerDeps = {
   find: (title: string, artist: string) => Promise<RoomTrack | null>
   // Where batches outlive a restart (Redis or memory). Optional.
   cache?: LookupCache
+  // Trace-level detail on every batch and pick (written when LOG_LEVEL=trace).
+  logger?: Logger
 }
 
 const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
@@ -52,6 +55,8 @@ type RoomState = { batch?: Batch; emptyAt?: number; busy?: Promise<null> }
 
 export function createDjPicker(deps: DjPickerDeps) {
   const clock = deps.clock ?? Date.now
+  const trace = (msg: string, request: { roomId: string; dj: string }, fields = {}) =>
+    deps.logger?.trace(msg, { room_id: request.roomId, dj: request.dj, ...fields })
   const rooms = new Map<string, RoomState>()
 
   const roomState = (roomId: string) => {
@@ -68,14 +73,40 @@ export function createDjPicker(deps: DjPickerDeps) {
   // check. A proactive pick knows only the DJ: no chat, taste or history.
   // Songs the room already had are dropped after they resolve (excluded).
   const refill = async (state: RoomState, request: PickRequest) => {
+    const started = clock()
     const ideas = ((await deps.ideas(request)) ?? []).filter(
       (idea) => idea.title.trim() && idea.artist.trim(),
     )
-    if (ideas.length === 0) return []
+    const ideasMs = clock() - started
+    if (ideas.length === 0) {
+      trace('dj_batch_empty', request, { reason: 'no_ideas', ideas: 0, ideas_ms: ideasMs })
+      return []
+    }
+    const fitStarted = clock()
     const fitting = await deps.fits({ roomId: request.roomId, dj: request.dj, ideas })
+    const fitMs = clock() - fitStarted
     // Without a fit check nothing is trusted: the room falls back to its genre.
-    if (!fitting) return []
-    return ideas.filter((_, index) => fitting.includes(index))
+    if (!fitting) {
+      trace('dj_batch_empty', request, {
+        reason: 'no_fit_check',
+        ideas: ideas.length,
+        ideas_ms: ideasMs,
+        fit_ms: fitMs,
+      })
+      return []
+    }
+    const kept = ideas.filter((_, index) => fitting.includes(index))
+    trace(kept.length ? 'dj_batch_built' : 'dj_batch_empty', request, {
+      ...(kept.length ? {} : { reason: 'none_fit' }),
+      ideas: ideas.length,
+      fitting: kept.length,
+      ideas_ms: ideasMs,
+      fit_ms: fitMs,
+      rejected: ideas
+        .filter((_, index) => !fitting.includes(index))
+        .map((idea) => `${idea.title} – ${idea.artist}`),
+    })
+    return kept
   }
 
   const cacheKey = (roomId: string) => `encore:v1:dj-batch:${roomId}`
@@ -99,11 +130,27 @@ export function createDjPicker(deps: DjPickerDeps) {
     const now = clock()
     if (!isFresh(state.batch, request.dj, now)) {
       const stored = await load(request.roomId)
-      if (stored) state.batch = stored
+      if (stored) {
+        state.batch = stored
+        if (isFresh(stored, request.dj, now))
+          trace('dj_batch_from_cache', request, {
+            ideas_left: stored.ideas.length,
+            age_ms: now - stored.at,
+          })
+      }
     }
     if (isFresh(state.batch, request.dj, now)) return state.batch
-    if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) return null
-    const ideas = await refill(state, request).catch(() => [])
+    if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) {
+      trace('dj_batch_backoff', request, { retry_in_ms: EMPTY_BACKOFF_MS - (now - state.emptyAt) })
+      return null
+    }
+    const ideas = await refill(state, request).catch((err: unknown) => {
+      trace('dj_batch_empty', request, {
+        reason: 'error',
+        error: (err as Error)?.message ?? String(err),
+      })
+      return []
+    })
     state.batch = { dj: request.dj, ideas, at: clock() }
     if (ideas.length === 0) {
       state.emptyAt = clock()
@@ -119,19 +166,50 @@ export function createDjPicker(deps: DjPickerDeps) {
     if (!batch) return null
     while (batch.ideas.length > 0) {
       const idea = batch.ideas.shift() as PickIdea
-      const track = await deps.find(idea.title, idea.artist).catch(() => null)
-      if (
-        !track ||
-        request.excluded.has(track.id) ||
-        (request.allowed && !request.allowed(track)) ||
-        normaliseTitle(track.title) !== normaliseTitle(idea.title) ||
-        !creditIncludes(track.artist, idea.artist)
-      )
+      let lookupFailed = false
+      const track = await deps.find(idea.title, idea.artist).catch(() => {
+        lookupFailed = true
+        return null
+      })
+      if (!track) {
+        trace('dj_batch_idea_skipped', request, {
+          title: idea.title,
+          artist: idea.artist,
+          reason: lookupFailed ? 'lookup_failed' : 'not_on_spotify',
+        })
         continue
+      }
+      const skipped = request.excluded.has(track.id)
+        ? 'excluded'
+        : request.allowed && !request.allowed(track)
+          ? 'muted'
+          : normaliseTitle(track.title) !== normaliseTitle(idea.title)
+            ? 'title_mismatch'
+            : !creditIncludes(track.artist, idea.artist)
+              ? 'artist_mismatch'
+              : null
+      if (skipped) {
+        trace('dj_batch_idea_skipped', request, {
+          title: idea.title,
+          artist: idea.artist,
+          reason: skipped,
+          found_title: track.title,
+          found_artist: track.artist,
+        })
+        continue
+      }
       await save(request.roomId, batch)
+      trace('dj_batch_pick', request, {
+        source: 'ai',
+        track_id: track.id,
+        title: track.title,
+        artist: track.artist,
+        ideas_left: batch.ideas.length,
+      })
       return { track, ...(idea.reason ? { reason: idea.reason } : {}) }
     }
     await save(request.roomId, batch)
+    trace('dj_batch_exhausted', request)
     return null
   }
 
@@ -158,6 +236,7 @@ export function createDjPicker(deps: DjPickerDeps) {
    */
   const warm = (input: { roomId: string; dj: string }): void => {
     const state = roomState(input.roomId)
+    trace('dj_batch_warm_started', input)
     void queue(state, () =>
       ensureBatch(state, { roomId: input.roomId, dj: input.dj, excluded: new Set() }),
     ).catch(() => undefined)

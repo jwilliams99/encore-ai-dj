@@ -67,6 +67,7 @@ services:
       ENCORE_OPERATOR_PROMPT: ${ENCORE_OPERATOR_PROMPT:-}
       ENCORE_PLAYLIST_EVIDENCE_ENABLED: ${ENCORE_PLAYLIST_EVIDENCE_ENABLED:-}
       LOG_FORMAT: ${LOG_FORMAT:-}
+      LOG_LEVEL: ${LOG_LEVEL:-}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
     # Server configuration overrides: copy config/encore.example.yaml to
     # config/encore.yaml. Mounted read-only, so it never enters the image.

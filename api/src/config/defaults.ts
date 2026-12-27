@@ -33,7 +33,13 @@ export const DEFAULT_TIER = 'free'
 
 export function defaultConfig(): EncoreConfig {
   return {
-    server: { env: 'development', host: '127.0.0.1', port: 3000, logFormat: 'json' },
+    server: {
+      env: 'development',
+      host: '127.0.0.1',
+      port: 3000,
+      logFormat: 'json',
+      logLevel: 'debug',
+    },
     database: {
       url: '',
       host: '127.0.0.1',

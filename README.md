@@ -99,6 +99,13 @@ The server reads every setting through one validated, read-only interface (`conf
 
 Secrets and database settings come from the environment only; the server refuses to start if the file contains them. Unknown keys and invalid values also stop startup, with an error that names the setting and where it came from, but never its value. The startup log lists which file and variables applied. Changes take effect on restart.
 
+Logs are JSON lines (`LOG_FORMAT=pretty` for readable ones). `LOG_LEVEL` sets the least severe level written: `trace`, `debug` (the default), `info`, `warn` or `error`. With `LOG_LEVEL=trace` the AI DJ logs every step:
+
+- each AI call (`dj_ai_call`): what it was for, the model, how long it took and how it ended (`ok`, `http_error`, `over_budget` and so on);
+- each batch of song ideas: built, empty, reused from the cache, or backing off;
+- why an idea was passed over (not on Spotify, already played, muted, a different song);
+- for every proactive pick and suggestion, where the song came from and how long each step took.
+
 `dj.queueDepth` (default 5, at most 20; `ENCORE_DJ_QUEUE_DEPTH`) sets how many songs the DJ keeps queued behind people's requests.
 
 The DJ's voice uses OpenRouter text-to-speech with the existing `OPENROUTER_API_KEY`. The `voice` section sets the model (default `elevenlabs/eleven-v3`), the voice, speed, delivery instructions, whether bracketed cues such as `[laughs]` are performed, and pronunciation respellings; `voice.djs` gives individual DJs their own settings. The server only voices text it wrote itself and limits clips per room per minute. `npm run voice:audition` renders sample lines through several models and voices into the gitignored `voice-auditions` folder for comparison.
@@ -112,7 +119,7 @@ Per project invariants in `AGENTS.md`, building and running the Encore applicati
 ### Architecture and Services
 
 - **`postgres`**: Runs PostgreSQL 17 Alpine on host port `127.0.0.1:5433` (mapped to internal `5432`) with durable storage mounted on the `postgres-data` volume.
-- **`redis`**: Redis 7 Alpine as the Spotify lookup cache, reachable only by `encore` (no host port). Nothing is saved to disk; it is capped at 64 MB and evicts the least recently used entries.
+- **`redis`**: Redis 7 Alpine as the lookup cache for Spotify results and the AI DJ's song batches, reachable only by `encore` (no host port). Nothing is saved to disk; it is capped at 64 MB and evicts the least recently used entries.
 - **`encore`**: Multi-stage production container running Node 24 Alpine, serving the combined Next.js static export and authoritative Node HTTP API on `127.0.0.1:3000`.
 
 ### Quickstart (Makefile)
