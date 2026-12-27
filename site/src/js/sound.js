@@ -2,8 +2,9 @@
 // intro, then the song plays from the top; without generated files, a short
 // loop synthesised in the browser stands in (their own tempo, bass line and
 // chord). Sound starts only when a visitor asks for it. Switching DJ while the
-// music plays stops the song and starts the new DJ's announcement. level()
-// feeds the glow and the page's pulse.
+// music plays stops the song and starts the new DJ's announcement. A song plays
+// once; onSongEnd hears when it finishes, so the page can hand over to the next
+// DJ. level() feeds the glow and the page's pulse.
 
 const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
@@ -13,7 +14,7 @@ const VOICE_VOLUME = 1
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
-export function createSound({ tracks = {}, intros = {} } = {}) {
+export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } = {}) {
   let context = null
   let master = null
   let analyser = null
@@ -171,8 +172,10 @@ export function createSound({ tracks = {}, intros = {} } = {}) {
         musicBus.connect(master)
         master.connect(analyser).connect(context.destination)
         track = new Audio()
-        track.loop = true
         track.preload = 'none'
+        track.addEventListener('ended', () => {
+          if (playing) onSongEnd(dj)
+        })
         trackGain = context.createGain()
         trackGain.gain.value = TRACK_VOLUME
         context.createMediaElementSource(track).connect(trackGain).connect(musicBus)
@@ -198,10 +201,6 @@ export function createSound({ tracks = {}, intros = {} } = {}) {
       const changed = dj?.id !== nextDj.id
       dj = nextDj
       if (playing && changed) announce()
-    },
-    // The current DJ announces their song again, and it restarts.
-    async announce() {
-      if (playing) announce()
     },
     // Loudness from 0 to 1, with a kick on each beat that decays.
     level() {

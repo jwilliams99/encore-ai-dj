@@ -61,3 +61,9 @@ export const DJS = [
 ]
 
 export const djById = (id) => DJS.find((dj) => dj.id === id) ?? DJS[0]
+
+// The DJs who follow the chosen one in a run, each once, wrapping round.
+export const rotationAfter = (id) => {
+  const at = DJS.findIndex((dj) => dj.id === id)
+  return [...DJS.slice(at + 1), ...DJS.slice(0, at)]
+}

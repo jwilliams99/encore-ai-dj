@@ -45,6 +45,20 @@ test('the DJ picker shows one DJ per genre: rock, pop and metalcore', () => {
   assert.doesNotMatch(home, /Roxy|Luna|Frankie/, 'the old DJs are gone')
 })
 
+test('each DJ’s Hear button can also stop them, with a label for each', () => {
+  const home = source('pages/home.html')
+  for (const dj of DJS) {
+    const first = dj.name.split(' ')[0]
+    const button = home.match(new RegExp(`<button[^>]*data-dj-hear[^>]*>\\s*🔊 Hear ${first}\\s*<`))
+    assert.ok(button, `${dj.name} has a Hear button`)
+    assert.match(
+      button[0],
+      new RegExp(`data-hear-stop="⏹ Stop ${first}"`),
+      `${dj.name} can be stopped`,
+    )
+  }
+})
+
 test('the demo room plays a full run of events and keeps its lists short', () => {
   const party = createParty({ random: seeded(7) })
   for (let i = 0; i < 500; i++) party.tick()
