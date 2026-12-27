@@ -21,9 +21,14 @@ export type PickIdea = { title: string; artist: string; genre?: string; reason?:
 
 export type DjPick = { track: RoomTrack; reason?: string }
 
+// What the AI is asked for: a room's batch, or (no room yet) a DJ's seed.
+export type IdeasRequest = { roomId?: string; ownerId?: string; dj: string }
+
 export type PickRequest = {
   roomId: string
   dj: string
+  // The room owner, whose seeded batch for this DJ the room can start from.
+  ownerId?: string
   // Song ids that must not be picked: current, queued, played.
   excluded: ReadonlySet<string>
   // False for songs the DJ must never pick (the host's mute list).
@@ -36,10 +41,10 @@ export type PickRequest = {
 export type DjPickerDeps = {
   clock?: () => number
   // A batch of songs in the DJ's style and persona (AI; null when unavailable).
-  ideas: (input: PickRequest) => Promise<PickIdea[] | null>
+  ideas: (input: IdeasRequest) => Promise<PickIdea[] | null>
   // The ideas that truly fit the DJ's style and persona (AI judge). Returns
   // the indexes of fitting ideas, or null when the check is unavailable.
-  fits: (input: { roomId: string; dj: string; ideas: PickIdea[] }) => Promise<number[] | null>
+  fits: (input: IdeasRequest & { ideas: PickIdea[] }) => Promise<number[] | null>
   // The Spotify recording of `title` by `artist`, or null.
   find: (title: string, artist: string) => Promise<RoomTrack | null>
   // Where batches outlive a restart (Redis or memory). Optional.
@@ -52,6 +57,9 @@ const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
 const BATCH_TTL_MS = 30 * 60 * 1000
 // After a batch yields nothing, wait before asking the AI again.
 const EMPTY_BACKOFF_MS = 60 * 1000
+// A DJ's seeded batch waits this long for its first room: song ideas for a
+// genre and persona don't go stale quickly.
+const SEED_TTL_MS = 24 * 60 * 60 * 1000
 // With this few ideas left, the next batch is fetched in the background, so
 // a pick never has to wait on the AI.
 const TOP_UP_AT = 2
@@ -69,8 +77,16 @@ type RoomState = {
 
 export function createDjPicker(deps: DjPickerDeps) {
   const clock = deps.clock ?? Date.now
-  const trace = (msg: string, request: { roomId: string; dj: string }, fields = {}) =>
-    deps.logger?.trace(msg, { room_id: request.roomId, dj: request.dj, ...fields })
+  const trace = (
+    msg: string,
+    request: { roomId?: string; ownerId?: string; dj: string },
+    fields = {},
+  ) =>
+    deps.logger?.trace(msg, {
+      ...(request.roomId ? { room_id: request.roomId } : { owner_id: request.ownerId }),
+      dj: request.dj,
+      ...fields,
+    })
   const rooms = new Map<string, RoomState>()
 
   const roomState = (roomId: string) => {
@@ -86,9 +102,14 @@ export function createDjPicker(deps: DjPickerDeps) {
   // Ask for a batch in the DJ's genre and keep only ideas that pass the fit
   // check. A proactive pick knows only the DJ: no chat, taste or history.
   // Songs the room already had are dropped after they resolve (excluded).
-  const refill = async (state: RoomState, request: PickRequest) => {
+  const refill = async (request: IdeasRequest) => {
     const started = clock()
-    const ideas = ((await deps.ideas(request)) ?? []).filter(
+    const asking: IdeasRequest = {
+      ...(request.roomId ? { roomId: request.roomId } : {}),
+      ...(request.ownerId ? { ownerId: request.ownerId } : {}),
+      dj: request.dj,
+    }
+    const ideas = ((await deps.ideas(asking)) ?? []).filter(
       (idea) => idea.title.trim() && idea.artist.trim(),
     )
     const ideasMs = clock() - started
@@ -97,7 +118,7 @@ export function createDjPicker(deps: DjPickerDeps) {
       return []
     }
     const fitStarted = clock()
-    const fitting = await deps.fits({ roomId: request.roomId, dj: request.dj, ideas })
+    const fitting = await deps.fits({ ...asking, ideas })
     const fitMs = clock() - fitStarted
     // Without a fit check nothing is trusted: the room falls back to its genre.
     if (!fitting) {
@@ -143,7 +164,51 @@ export function createDjPicker(deps: DjPickerDeps) {
     return value && typeof value.dj === 'string' && Array.isArray(value.ideas) ? value : undefined
   }
 
-  // The room's fresh batch for the DJ: from memory, the cache, or the AI.
+  // Seeds: a DJ's first batch, built before any room uses it (on creating or
+  // editing the DJ) and kept per account and DJ until a room takes it.
+  const seedKey = (ownerId: string, dj: string) =>
+    `encore:v1:dj-seed:${encodeURIComponent(ownerId)}:${encodeURIComponent(dj)}`
+  const loadSeed = async (ownerId: string, dj: string): Promise<PickIdea[] | undefined> => {
+    if (!deps.cache) return undefined
+    const stored = await deps.cache.get<PickIdea[] | null>(seedKey(ownerId, dj)).catch(() => null)
+    const value = stored?.hit ? stored.value : null
+    return Array.isArray(value) && value.length > 0 ? value : undefined
+  }
+  const takeSeed = async (ownerId: string, dj: string) => {
+    const ideas = await loadSeed(ownerId, dj)
+    if (ideas) await deps.cache?.set(seedKey(ownerId, dj), null, 1).catch(() => undefined)
+    return ideas
+  }
+  const seeding = new Map<string, Promise<void>>()
+  /**
+   * Build the DJ's seed in the background when none is stored. Without a
+   * cache there is nowhere to keep one, so it does nothing.
+   */
+  const seed = (input: { ownerId: string; dj: string }): Promise<void> => {
+    const cache = deps.cache
+    if (!cache) return Promise.resolve()
+    const key = seedKey(input.ownerId, input.dj)
+    const running = seeding.get(key)
+    if (running) return running
+    const job = (async () => {
+      if (await loadSeed(input.ownerId, input.dj)) return
+      const ideas = await refill(input).catch(() => [] as PickIdea[])
+      if (ideas.length === 0) {
+        trace('dj_seed_empty', input)
+        return
+      }
+      await cache.set(key, ideas, SEED_TTL_MS).catch(() => undefined)
+      trace('dj_seed_built', input, { ideas: ideas.length })
+    })().finally(() => seeding.delete(key))
+    seeding.set(key, job)
+    return job
+  }
+  /** Drop a DJ's seed (its style or prompt changed, or it was renamed). */
+  const forget = async (input: { ownerId: string; dj: string }): Promise<void> => {
+    await deps.cache?.set(seedKey(input.ownerId, input.dj), null, 1).catch(() => undefined)
+  }
+
+  // The room's fresh batch for the DJ: from memory, the cache, its seed, or the AI.
   const ensureBatch = async (state: RoomState, request: PickRequest): Promise<Batch | null> => {
     const now = clock()
     if (!isFresh(state.batch, request.dj, now)) {
@@ -167,7 +232,19 @@ export function createDjPicker(deps: DjPickerDeps) {
       trace('dj_batch_backoff', request, { retry_in_ms: EMPTY_BACKOFF_MS - (now - state.emptyAt) })
       return null
     }
-    const ideas = await refill(state, request).catch((err: unknown) => {
+    // A room's first batch for this DJ starts from its seed, if one waits.
+    if (request.ownerId) {
+      const seeded = await takeSeed(request.ownerId, request.dj)
+      if (seeded) {
+        state.batch = { dj: request.dj, ideas: seeded, at: clock() }
+        state.emptyAt = undefined
+        await save(request.roomId, state.batch)
+        trace('dj_batch_from_seed', request, { ideas_left: seeded.length })
+        void seed({ ownerId: request.ownerId, dj: request.dj })
+        return state.batch
+      }
+    }
+    const ideas = await refill(request).catch((err: unknown) => {
       trace('dj_batch_empty', request, {
         reason: 'error',
         error: (err as Error)?.message ?? String(err),
@@ -191,7 +268,7 @@ export function createDjPicker(deps: DjPickerDeps) {
     if (state.topUp) return
     const { roomId, dj } = request
     trace('dj_batch_top_up_started', request, { ideas_left: ideasLeft })
-    state.topUp = refill(state, { roomId, dj, excluded: new Set() })
+    state.topUp = refill({ roomId, ownerId: request.ownerId, dj })
       .catch((err: unknown) => {
         trace('dj_batch_empty', request, {
           reason: 'error',
@@ -303,12 +380,12 @@ export function createDjPicker(deps: DjPickerDeps) {
    * finds it ready. Nothing happens while a fresh batch exists; a failure is
    * quiet and the next pick simply asks again.
    */
-  const warm = (input: { roomId: string; dj: string }): void => {
+  const warm = (input: { roomId: string; dj: string; ownerId?: string }): void => {
     const state = roomState(input.roomId)
     trace('dj_batch_warm_started', input)
-    void queue(state, () =>
-      ensureBatch(state, { roomId: input.roomId, dj: input.dj, excluded: new Set() }),
-    ).catch(() => undefined)
+    void queue(state, () => ensureBatch(state, { ...input, excluded: new Set() })).catch(
+      () => undefined,
+    )
   }
 
   /** Forget a room's batch (its DJ or style changed). */
@@ -318,7 +395,7 @@ export function createDjPicker(deps: DjPickerDeps) {
     return rooms.delete(roomId)
   }
 
-  return { next, warm, reset }
+  return { next, warm, reset, seed, forget }
 }
 
 export type DjPicker = ReturnType<typeof createDjPicker>

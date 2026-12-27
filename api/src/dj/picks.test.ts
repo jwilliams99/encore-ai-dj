@@ -270,7 +270,7 @@ test("switching DJ and back finds each DJ's batch in the cache, without asking t
   const cache = new MemoryLookupCache()
   const asked: string[] = []
   const deps = {
-    ideas: async (input: PickRequest) => (asked.push(input.dj), popPunk),
+    ideas: async (input: { dj: string }) => (asked.push(input.dj), popPunk),
     fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
     find,
     cache,
@@ -469,4 +469,57 @@ test('a batch that runs dry during a top-up waits for it instead of asking the A
   release()
   assert.equal((await waiting)?.track.id, 'toto')
   assert.equal(asked, 2, 'one top-up, not a second AI call')
+})
+
+test("a new DJ's first batch is seeded ahead of any room, and its first room starts from it", async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const cache = new MemoryLookupCache()
+  const asked: { roomId?: string; ownerId?: string; dj: string }[] = []
+  let release: () => void = () => {}
+  const reseedGate = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async (input) => {
+      asked.push({ roomId: input.roomId, ownerId: input.ownerId, dj: input.dj })
+      if (asked.length > 1) await reseedGate
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    logger,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.deepEqual(asked, [{ roomId: undefined, ownerId: 'owner-1', dj: 'DJ Pop punk' }])
+  // Seeding again while the seed is fresh asks nothing.
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked.length, 1)
+  // The room's first pick starts from the seed at once (the reseed is still
+  // waiting on the AI), and the next room for this DJ gets a fresh seed.
+  const pick = await picker.next(request({ ownerId: 'owner-1' }))
+  assert.equal(pick?.track.id, 'b182')
+  assert.equal(asked.length, 2, 'taking the seed starts a fresh one in the background')
+  assert.equal(asked[1].ownerId, 'owner-1')
+  release()
+  const msgs = sink.lines.map((line) => JSON.parse(line).msg)
+  assert.ok(msgs.includes('dj_seed_built'))
+  assert.ok(msgs.includes('dj_batch_from_seed'))
+  // Another account's room has no seed for its DJ of the same name.
+  await picker.next(request({ roomId: 'r9', ownerId: 'owner-2' }))
+  assert.equal(asked.at(-1)?.ownerId, 'owner-2')
+})
+
+test("forgetting a DJ's seed (its style or prompt changed) means the next seed is built afresh", async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await picker.forget({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 2)
 })

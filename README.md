@@ -106,6 +106,8 @@ Logs are JSON lines (`LOG_FORMAT=pretty` for readable ones). `LOG_LEVEL` sets th
 - why an idea was passed over (not on Spotify, already played, muted, a different song);
 - for every proactive pick and suggestion, where the song came from and how long each step took.
 
+The AI DJ's song ideas come in batches, kept in the lookup cache (Redis in compose) per room and DJ for 30 minutes, so restarts and DJ switches reuse them. Creating or editing a DJ (and a new account's first DJ) builds that DJ's first batch straight away and keeps it for 24 hours, so a room starting with the DJ doesn't wait on the AI. A batch tops itself up in the background when two ideas are left.
+
 `dj.queueDepth` (default 5, at most 20; `ENCORE_DJ_QUEUE_DEPTH`) sets how many songs the DJ keeps queued behind people's requests.
 
 The DJ's voice uses OpenRouter text-to-speech with the existing `OPENROUTER_API_KEY`. The `voice` section sets the model (default `elevenlabs/eleven-v3`), the voice, speed, delivery instructions, whether bracketed cues such as `[laughs]` are performed, and pronunciation respellings; `voice.djs` gives individual DJs their own settings. The server only voices text it wrote itself and limits clips per room per minute. `npm run voice:audition` renders sample lines through several models and voices into the gitignored `voice-auditions` folder for comparison.
