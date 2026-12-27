@@ -116,6 +116,7 @@ export const configSchema = z
         pickTimeoutMs: positiveInt,
         // How long a suggestion waits for the DJ's line on why, before a plain line.
         pitchTimeoutMs: positiveInt,
+        seedTtlMs: positiveInt,
         // Global kill-switch; a tier must also enable the feature.
         playlistEvidenceEnabled: z.boolean(),
         // Songs the DJ keeps queued behind people's requests.

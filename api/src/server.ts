@@ -103,11 +103,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     accountRepo,
     sessionRepo,
     onAccountReady: async (account) => {
-      await ensureInitialCustomDj(
+      const created = await ensureInitialCustomDj(
         djRepo,
         account.id,
         (await entitlementsFor(account.id)).maxCustomDjs,
       )
+      // A new account's first DJ (its first room's host) gets its songs ready.
+      if (created[0]) void djPicker.seed({ ownerId: account.id, dj: created[0] })
     },
   })
   // The AI DJ chooses the music: batches in the room's style and the DJ's
@@ -122,21 +124,23 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   })
   const djPicker = createDjPicker({
     // A proactive pick knows only the DJ's genre and persona.
-    ideas: async ({ roomId, dj }) => {
-      const room = await roomRepo.findById(roomId)
-      if (!room) return null
-      const persona = await djPersona(room.ownerId, dj)
+    // A seed (no room yet) is the account's: it counts against the owner's
+    // budget, under its own seed key for the per-room limit.
+    ideas: async ({ roomId, ownerId, dj }) => {
+      const owner = ownerId ?? (roomId ? (await roomRepo.findById(roomId))?.ownerId : undefined)
+      if (!owner) return null
+      const persona = await djPersona(owner, dj)
       return conversationalDj.pickIdeas({
-        roomId,
-        roomOwnerId: room.ownerId,
+        roomId: roomId ?? `seed:${owner}`,
+        roomOwnerId: owner,
         djName: dj,
         ...persona,
       })
     },
-    fits: async ({ roomId, dj, ideas }) => {
-      const room = await roomRepo.findById(roomId)
-      if (!room) return null
-      return conversationalDj.pickFits({ ...(await djPersona(room.ownerId, dj)), ideas })
+    fits: async ({ roomId, ownerId, dj, ideas }) => {
+      const owner = ownerId ?? (roomId ? (await roomRepo.findById(roomId))?.ownerId : undefined)
+      if (!owner) return null
+      return conversationalDj.pickFits({ ...(await djPersona(owner, dj)), ideas })
     },
     find: (title, artist) => resolveTrack(title, artist),
     // Batches outlive a restart, so a deploy doesn't send rooms back to the AI.

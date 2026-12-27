@@ -4,7 +4,7 @@ import type { RoomTrack } from '@encore/contracts'
 import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
-import { resetConfigForTesting } from '../config/index.ts'
+import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
 import { MemoryLookupCache } from '../cache/lookup-cache.ts'
 import { createLogger, createMemorySink } from '../logging/index.ts'
 
@@ -266,6 +266,25 @@ test('batches are kept in the shared cache, so a restarted server picks up where
   assert.equal(asked, 2)
 })
 
+test("switching DJ and back finds each DJ's batch in the cache, without asking the AI again", async () => {
+  const cache = new MemoryLookupCache()
+  const asked: string[] = []
+  const deps = {
+    ideas: async (input: { dj: string }) => (asked.push(input.dj), popPunk),
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  }
+  const picker = createDjPicker(deps)
+  assert.equal((await picker.next(request({ dj: 'DJ A' })))?.track.id, 'b182')
+  assert.equal((await picker.next(request({ dj: 'DJ B' })))?.track.id, 'b182')
+  // Back to A: its batch continues from the cache.
+  assert.equal((await picker.next(request({ dj: 'DJ A' })))?.track.id, 'toto')
+  // A restarted server finds B's batch too.
+  assert.equal((await createDjPicker(deps).next(request({ dj: 'DJ B' })))?.track.id, 'toto')
+  assert.deepEqual(asked, ['DJ A', 'DJ B'])
+})
+
 test('reset forgets the cached batch too', async () => {
   const cache = new MemoryLookupCache()
   let asked = 0
@@ -399,6 +418,32 @@ test('when the batch runs low it tops up in the background, and picks never wait
   assert.equal(done?.added, 1, 'the repeat of Lost Cause was dropped')
 })
 
+test('a pick whose requester has given up takes nothing from the batch', async () => {
+  let release: () => void = () => {}
+  const slow = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      await slow
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  // Two requests time out while the AI is still thinking.
+  const first = new AbortController()
+  const second = new AbortController()
+  const abandoned = [
+    picker.next(request({ signal: first.signal })),
+    picker.next(request({ signal: second.signal })),
+  ]
+  first.abort()
+  second.abort()
+  release()
+  assert.deepEqual(await Promise.all(abandoned), [null, null])
+  // The batch's first songs are still there for the next real pick.
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+})
+
 test('a batch that runs dry during a top-up waits for it instead of asking the AI again', async () => {
   let asked = 0
   let release: () => void = () => {}
@@ -424,4 +469,79 @@ test('a batch that runs dry during a top-up waits for it instead of asking the A
   release()
   assert.equal((await waiting)?.track.id, 'toto')
   assert.equal(asked, 2, 'one top-up, not a second AI call')
+})
+
+test("a new DJ's first batch is seeded ahead of any room, and its first room starts from it", async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const cache = new MemoryLookupCache()
+  const asked: { roomId?: string; ownerId?: string; dj: string }[] = []
+  let release: () => void = () => {}
+  const reseedGate = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async (input) => {
+      asked.push({ roomId: input.roomId, ownerId: input.ownerId, dj: input.dj })
+      if (asked.length > 1) await reseedGate
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    logger,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.deepEqual(asked, [{ roomId: undefined, ownerId: 'owner-1', dj: 'DJ Pop punk' }])
+  // Seeding again while the seed is fresh asks nothing.
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked.length, 1)
+  // The room's first pick starts from the seed at once (the reseed is still
+  // waiting on the AI), and the next room for this DJ gets a fresh seed.
+  const pick = await picker.next(request({ ownerId: 'owner-1' }))
+  assert.equal(pick?.track.id, 'b182')
+  assert.equal(asked.length, 2, 'taking the seed starts a fresh one in the background')
+  assert.equal(asked[1].ownerId, 'owner-1')
+  release()
+  const msgs = sink.lines.map((line) => JSON.parse(line).msg)
+  assert.ok(msgs.includes('dj_seed_built'))
+  assert.ok(msgs.includes('dj_batch_from_seed'))
+  // Another account's room has no seed for its DJ of the same name.
+  await picker.next(request({ roomId: 'r9', ownerId: 'owner-2' }))
+  assert.equal(asked.at(-1)?.ownerId, 'owner-2')
+})
+
+test("forgetting a DJ's seed (its style or prompt changed) means the next seed is built afresh", async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await picker.forget({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 2)
+})
+
+test("a DJ's seed lasts dj.seedTtlMs, then the next seed is built afresh", async (t) => {
+  setConfigForTesting({ dj: { seedTtlMs: 1000 } })
+  t.after(resetConfigForTesting)
+  let now = 0
+  const cache = new MemoryLookupCache({ clock: () => now })
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    clock: () => now,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  now = 999
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 1, 'still fresh just inside the setting')
+  now = 1000
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 2, 'expired at the setting: built again')
 })

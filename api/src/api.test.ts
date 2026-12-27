@@ -2970,6 +2970,8 @@ test('the AI DJ picks the queue song first; the genre search is only the fallbac
     },
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const genreSearches: string[] = []
   const stack = setup({
@@ -3044,6 +3046,8 @@ test('Ask DJ for next answers with the AI DJ pick and its in-character reason', 
     }),
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const stack = setup({ picker })
   const host = await signIn(stack, 'ask-host')
@@ -3271,12 +3275,18 @@ test('the host prepares song packages; a due announcement is posted and voiced a
 test('a slow AI DJ pick gives way to the genre search within the request time limit', async (t) => {
   setConfigForTesting({ dj: { pickTimeoutMs: 50 } })
   t.after(resetConfigForTesting)
+  const signals: (AbortSignal | undefined)[] = []
   const picker: DjPicker = {
     // Never answers, like an AI model that runs past the request time limit.
-    // It is not cancelled: a late batch still serves the room's next picks.
-    next: () => new Promise(() => {}),
+    // The AI keeps working for the room, but this request gives up its turn.
+    next: (request) => {
+      signals.push(request.signal)
+      return new Promise(() => {})
+    },
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const stack = setup({
     picker,
@@ -3309,6 +3319,8 @@ test('a slow AI DJ pick gives way to the genre search within the request time li
   assert.equal(response.status, 200)
   assert.equal((await response.json()).track.id, 'genre-1')
   assert.ok(performance.now() - started < 2000, 'the fallback must not wait for the slow pick')
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0]?.aborted, true, 'the timed-out pick is told to take nothing')
 })
 
 // The host's mute list: songs and artists the DJ must never pick.
@@ -3446,6 +3458,8 @@ test("the DJ's picks and suggestions skip the host's muted songs and artists", a
     next: async () => ({ track: aiTrack, reason: 'Heavy.' }),
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const genreItems = [
     {
@@ -3561,6 +3575,8 @@ test('the AI picker is given only the DJ, never chat, taste, history or the curr
     },
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const stack = setup({ picker })
   const room = await blastBeatsRoom(stack, 'genre-picker-host')
@@ -3664,11 +3680,13 @@ test('a slow suggestion pitch gives way to the plain line within the request tim
 })
 
 test("the DJ's batch warms when a room opens and when its DJ changes", async () => {
-  const warmed: { roomId: string; dj: string }[] = []
+  const warmed: { roomId: string; dj: string; ownerId?: string }[] = []
   const picker: DjPicker = {
     next: async () => null,
     warm: (input) => void warmed.push(input),
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const stack = setup({ picker })
   const host = await signIn(stack, 'warm-host')
@@ -3689,13 +3707,20 @@ test("the DJ's batch warms when a room opens and when its DJ changes", async () 
       body: { dj: 'Gigi', revision: party.revision },
     }),
   )
-  assert.deepEqual(warmed.slice(1), [{ roomId, dj: 'Gigi' }])
+  assert.deepEqual(warmed.slice(1), [{ roomId, dj: 'Gigi', ownerId: warmed[0].ownerId }])
+  assert.ok(warmed[0].ownerId, 'a warm names the room owner, whose seed it can start from')
 })
 
 test('Request suggestion traces each step: the AI pick, the genre search and the pitch', async () => {
   const sink = createMemorySink()
   const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
-  const picker: DjPicker = { next: async () => null, warm: () => {}, reset: () => true }
+  const picker: DjPicker = {
+    next: async () => null,
+    warm: () => {},
+    reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
+  }
   const stack = setup({
     picker,
     logger,
@@ -3717,6 +3742,63 @@ test('Request suggestion traces each step: the AI pick, the genre search and the
   assert.equal(typeof pitched.ms, 'number')
 })
 
+test("a DJ's first batch is seeded when it is created or its style or prompt changes", async () => {
+  const seeded: { ownerId: string; dj: string }[] = []
+  const forgotten: { ownerId: string; dj: string }[] = []
+  const owners: (string | undefined)[] = []
+  const picker: DjPicker = {
+    next: async (request) => (owners.push(request.ownerId), null),
+    warm: (input) => void owners.push(input.ownerId),
+    reset: () => true,
+    seed: async (input) => void seeded.push(input),
+    forget: async (input) => void forgotten.push(input),
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'seed-host')
+  const djs = (await (
+    await stack.api(makeRequest('/api/djs', { cookie: host.sessionCookie }))
+  ).json()) as { djs: { id: string; name: string }[] }
+  const accountId = seeded[0]?.ownerId
+  assert.ok(accountId, 'the first starter DJ is seeded when the account is set up')
+  assert.deepEqual(seeded, [{ ownerId: accountId, dj: djs.djs[0].name }])
+  seeded.length = 0
+  const created = await stack.api(
+    makeRequest('/api/djs', {
+      method: 'POST',
+      cookie: host.sessionCookie,
+      body: { name: 'DJ Vintergrav', prompt: 'Cold and grim.', style: 'Norwegian black metal' },
+    }),
+  )
+  assert.equal(created.status, 201)
+  const dj = await created.json()
+  assert.deepEqual(seeded, [{ ownerId: accountId, dj: 'DJ Vintergrav' }])
+  // A new style drops the old seed and builds a new one.
+  await stack.api(
+    makeRequest(`/api/djs/${dj.id}`, {
+      method: 'PUT',
+      cookie: host.sessionCookie,
+      body: { style: 'Atmospheric black metal' },
+    }),
+  )
+  assert.deepEqual(forgotten, [{ ownerId: accountId, dj: 'DJ Vintergrav' }])
+  assert.deepEqual(seeded.at(-1), { ownerId: accountId, dj: 'DJ Vintergrav' })
+  // Rooms tell the picker whose seed to start from.
+  const keys = await createRoom(stack, host.sessionCookie, {
+    dj: 'DJ Vintergrav',
+    current: realTrack(),
+  })
+  await stack.api(
+    makeRequest('/api/party/rotation', {
+      method: 'POST',
+      cookie: host.sessionCookie,
+      token: keys.guest,
+      body: { genre: 'black metal', offset: 0 },
+    }),
+  )
+  assert.ok(owners.length >= 2)
+  assert.ok(owners.every((owner) => owner === accountId))
+})
+
 test('a model pick keeps its own reason and asks for no extra pitch', async () => {
   let pitched = 0
   const picker: DjPicker = {
@@ -3726,6 +3808,8 @@ test('a model pick keeps its own reason and asks for no extra pitch', async () =
     }),
     warm: () => {},
     reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
   }
   const stack = setup({ picker, pitch: async () => (pitched++, 'unused') })
   const room = await blastBeatsRoom(stack, 'genre-model-reason-host')

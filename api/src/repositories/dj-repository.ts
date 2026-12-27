@@ -29,11 +29,14 @@ export async function ensureInitialCustomDj(
   accountId: string,
   // The account's DJ allowance (entitlementsFor): never seed past it.
   maxDjs: number = MAX_CUSTOM_DJS_PER_ACCOUNT,
-): Promise<void> {
-  if ((await djRepo.countByAccount(accountId)) > 0) return
+): Promise<string[]> {
+  // The names of the DJs created here, in order (none for an existing account).
+  const created: string[] = []
+  if ((await djRepo.countByAccount(accountId)) > 0) return created
   for (const dj of INITIAL_CUSTOM_DJS.slice(0, maxDjs)) {
     try {
       await djRepo.create(accountId, dj, { maxDjs })
+      created.push(dj.name)
     } catch (err: unknown) {
       const status = (err as Error & { statusCode?: number }).statusCode
       // Another request won the race, or the account already filled its slots.
@@ -41,6 +44,7 @@ export async function ensureInitialCustomDj(
       throw err
     }
   }
+  return created
 }
 
 export type CreateDjOptions = {

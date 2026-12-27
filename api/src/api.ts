@@ -204,8 +204,8 @@ export type SuggestionPitch = (input: {
 }) => Promise<string>
 
 // A slow AI pick gives way to the fallback in time (null after
-// dj.pickTimeoutMs). It is not cancelled, so its late batch of ideas serves
-// the room's next picks.
+// dj.pickTimeoutMs). The AI keeps building the room's batch for its next
+// picks, but the timed-out request is aborted so it takes no song from it.
 type ProactiveResult = {
   // The DJ's search genre, or null when its style matches none.
   genre: string | null
@@ -214,15 +214,18 @@ type ProactiveResult = {
 
 // A pick on the host's mute list counts as no pick.
 async function withinPickTime<T extends { track: { id: string; artist: string } }>(
-  pick: Promise<T | null>,
+  start: (signal: AbortSignal) => Promise<T | null>,
   blocklist: Blocklist,
   log: Logger,
 ): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeoutMs = config().dj.pickTimeoutMs
+  const giveUp = new AbortController()
+  const pick = start(giveUp.signal)
   const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       log.warn('dj_model_pick_timed_out', { timeout_ms: timeoutMs })
+      giveUp.abort()
       resolve(null)
     }, timeoutMs)
   })
@@ -376,7 +379,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     // Trace: where the pick came from and how long each step took.
     const traced = { room_id: room.id, dj: room.dj, genre }
     let modelMs: number | undefined
-    if (options.picker) {
+    const picker = options.picker
+    if (picker) {
       const modelStarted = clock()
       const records = await roomTrackRepo.findByRoom(room.id)
       const excluded = new Set([
@@ -385,7 +389,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         ...(room.currentTrack ? [room.currentTrack] : []),
       ])
       const pick = await withinPickTime(
-        options.picker.next({ roomId: room.id, dj: room.dj, excluded, allowed }),
+        (signal) =>
+          picker.next({
+            roomId: room.id,
+            dj: room.dj,
+            ownerId: room.ownerId,
+            excluded,
+            allowed,
+            signal,
+          }),
         blocklist,
         log,
       )
@@ -463,8 +475,14 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   const initialDjSeededAccounts = new Set<string>()
   const seedInitialDjIfNeeded = async (accountId: string) => {
     if (initialDjSeededAccounts.has(accountId)) return
-    await ensureInitialCustomDj(djRepo, accountId, (await entitlementsFor(accountId)).maxCustomDjs)
+    const created = await ensureInitialCustomDj(
+      djRepo,
+      accountId,
+      (await entitlementsFor(accountId)).maxCustomDjs,
+    )
     initialDjSeededAccounts.add(accountId)
+    // A new account's first DJ (its first room's host) gets its songs ready.
+    if (created[0]) void options.picker?.seed({ ownerId: accountId, dj: created[0] })
   }
   const playerTokenBuckets = options.playerTokenBuckets ?? new Map<string, PlayerTokenBucket>()
   const pendingRecommendations =
@@ -833,6 +851,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const { maxCustomDjs } = await entitlementsFor(account.id)
         try {
           const dj = await djRepo.create(account.id, parsed.data, { maxDjs: maxCustomDjs })
+          // Have the new DJ's first songs ready before any room asks.
+          void options.picker?.seed({ ownerId: account.id, dj: dj.name })
           return Response.json(dj, { status: 201 })
         } catch (err: unknown) {
           if (
@@ -862,6 +882,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         try {
           const updated = await djRepo.update(id, account.id, parsed.data)
           if (!updated) return missing()
+          // New style, prompt or name: its seeded songs no longer fit.
+          const { name, style, prompt } = parsed.data
+          if (name !== undefined || style !== undefined || prompt !== undefined) {
+            const picker = options.picker
+            if (picker)
+              void picker
+                .forget({ ownerId: account.id, dj: updated.name })
+                .then(() => picker.seed({ ownerId: account.id, dj: updated.name }))
+          }
           return Response.json(updated)
         } catch (err: unknown) {
           if (
@@ -1274,7 +1303,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           },
         )
         // Have the DJ's song ideas ready before the first pick asks for them.
-        options.picker?.warm({ roomId: created.id, dj: created.dj })
+        options.picker?.warm({ roomId: created.id, dj: created.dj, ownerId: account.id })
         if (reuseLatest) return Response.json(await partyState(created))
         if (parsed.data.current) {
           await roomTrackRepo.upsert(created.id, parsed.data.current, 'seed', account.id)
@@ -1491,7 +1520,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       }
       if (dj !== room.dj) {
         pendingRecommendations.delete(room.id)
-        options.picker?.warm({ roomId: room.id, dj })
+        options.picker?.warm({ roomId: room.id, dj, ownerId: room.ownerId })
       }
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';

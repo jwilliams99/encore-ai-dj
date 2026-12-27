@@ -37,6 +37,7 @@
 #   playlistEvidenceEnabled: false    # global kill-switch; or ENCORE_PLAYLIST_EVIDENCE_ENABLED
 #   pickTimeoutMs: 7000               # a DJ pick waits this long for the AI before the genre search
 #   pitchTimeoutMs: 2500              # a suggestion waits this long for the DJ's line on why, then uses a plain line
+#   seedTtlMs: 1209600000             # a DJ's first batch, built when it is created or edited, waits this long (14 days) for a room
 #   queueDepth: 5                     # songs the DJ keeps queued behind requests, 1 to 20
 #   commentaryIntervalMs: 600000      # at most one spoken chat comment per 10 minutes; 0 turns it off
 #   coverIntervalMinutes: 30          # default cover-suggestion interval per DJ: 0 (off), 15, 30 or 60
