@@ -1758,6 +1758,60 @@ try {
   await mutedCard.getByText(/^Nothing muted\./).waitFor()
   await hostPage.locator('nav').getByRole('button', { name: 'Listening room', exact: true }).click()
   await queued.filter({ hasText: 'Sun Room' }).waitFor()
+
+  // Like: a thumbs up between Remove and Play now in Coming up, and beside Mute
+  // on the player. An outline until liked, then filled; every click is
+  // recorded with the song, the DJ and the time.
+  const likeSun = sunRow.getByRole('button', { name: 'Like Sun Room' })
+  assert.deepEqual(
+    (
+      await sunRow
+        .locator('.track-actions .icon-btn')
+        .evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label')))
+    ).slice(-3),
+    ['Remove', 'Like Sun Room', 'Play now'],
+  )
+  const thumbFill = (button) => button.locator('svg').evaluate((el) => getComputedStyle(el).fill)
+  assert.equal(await likeSun.getAttribute('aria-pressed'), 'false')
+  assert.equal(await thumbFill(likeSun), 'none', 'an outline before it is liked')
+  await likeSun.click()
+  await hostPage.waitForFunction(
+    () =>
+      document
+        .querySelector('.queue [aria-label="Like Sun Room"]')
+        ?.getAttribute('aria-pressed') === 'true',
+  )
+  assert.notEqual(await thumbFill(likeSun), 'none', 'filled once liked')
+  const likeEvents = () =>
+    hostPage.evaluate(() => fetch('/api/library/like-events').then((response) => response.json()))
+  const [queueLike] = (await likeEvents()).events
+  assert.deepEqual(
+    [queueLike.action, queueLike.source, queueLike.trackId, queueLike.title, queueLike.artist],
+    ['like', 'queue', 'sp-sun-1', 'Sun Room', 'Mira Lane'],
+  )
+  assert.ok(queueLike.dj && queueLike.createdAt, 'the DJ and the time are recorded')
+  // On the player, the thumb comes straight after Mute and shows the same like.
+  const controls = await hostPage
+    .locator('.hero .controls > *')
+    .evaluateAll((items) =>
+      items.map((el) => el.getAttribute('aria-label') ?? el.textContent.trim()),
+    )
+  const muteAt = controls.indexOf('Mute')
+  assert.match(controls[muteAt + 1], /^Like /, 'the thumbs up sits beside Mute')
+  const playerLike = hostPage.locator('.hero .controls .icon-btn.like')
+  const playerTitle = await hostPage.locator('.hero h1').innerText()
+  if (playerTitle === 'Sun Room') {
+    assert.equal(await playerLike.getAttribute('aria-pressed'), 'true')
+  }
+  await playerLike.click()
+  await hostPage.waitForFunction(async () => {
+    const { events } = await fetch('/api/library/like-events').then((r) => r.json())
+    return events[0]?.source === 'player'
+  })
+  const [playerEvent] = (await likeEvents()).events
+  assert.equal(playerEvent.title, playerTitle)
+  // Clear the like history again; nothing later depends on it.
+  await hostPage.evaluate(() => fetch('/api/library/like-events', { method: 'DELETE' }))
   await expectCover(hostPage, redCover)
   assert.equal(await hostPage.locator('.hero h1').innerText(), 'Red Lights')
   assert.equal(

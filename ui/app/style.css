@@ -1622,6 +1622,17 @@ p.chat-text {
   opacity: 1;
   transform: translate(0, -50%);
 }
+/* Like: an outlined thumbs up, filled once liked. */
+.icon-btn.like[aria-pressed='true'] {
+  color: var(--amber);
+}
+.icon-btn.like[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+/* On the player the thumb sits in the row of buttons, beside Mute. */
+.controls .icon-btn.like {
+  align-self: center;
+}
 /* Play now: a filled amber triangle. */
 .icon-btn.play-icon {
   color: var(--amber);
