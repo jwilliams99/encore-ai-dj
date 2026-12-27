@@ -25,7 +25,7 @@ Run `make deploy home` from a development checkout to build and start a pinned E
 
 ## Phase 10 · Make target
 
-- **Status:** 🟡 In Progress
+- **Status:** 🟢 Complete
 - **Acceptance criteria:** `make deploy home` transfers only the committed revision; deploys through remote Compose with the external runtime configuration; leaves existing data and secrets intact; and reports app health.
 - **Required validation:** shell syntax, target dry run, clean and dirty checkout cases, remote command/argument checks, and `npm run check` before push.
 - **Merge boundary:** one pull request with an independent review and owner approval at the current head.
