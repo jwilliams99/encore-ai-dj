@@ -1,5 +1,6 @@
 import { MAX_TOTAL_ACTIVE_ROOMS, type RoomTrack } from '@encore/contracts'
 import { creditIncludes, normaliseTitle } from './covers.ts'
+import { config } from '../config/index.ts'
 import type { LookupCache } from '../cache/lookup-cache.ts'
 import type { Logger } from '../logging/index.ts'
 
@@ -57,9 +58,6 @@ const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
 const BATCH_TTL_MS = 30 * 60 * 1000
 // After a batch yields nothing, wait before asking the AI again.
 const EMPTY_BACKOFF_MS = 60 * 1000
-// A DJ's seeded batch waits this long for its first room: song ideas for a
-// genre and persona don't go stale quickly.
-const SEED_TTL_MS = 24 * 60 * 60 * 1000
 // With this few ideas left, the next batch is fetched in the background, so
 // a pick never has to wait on the AI.
 const TOP_UP_AT = 2
@@ -197,7 +195,8 @@ export function createDjPicker(deps: DjPickerDeps) {
         trace('dj_seed_empty', input)
         return
       }
-      await cache.set(key, ideas, SEED_TTL_MS).catch(() => undefined)
+      // How long a seed waits for its first room: config dj.seedTtlMs.
+      await cache.set(key, ideas, config().dj.seedTtlMs).catch(() => undefined)
       trace('dj_seed_built', input, { ideas: ideas.length })
     })().finally(() => seeding.delete(key))
     seeding.set(key, job)

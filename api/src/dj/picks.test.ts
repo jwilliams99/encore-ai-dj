@@ -4,7 +4,7 @@ import type { RoomTrack } from '@encore/contracts'
 import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
-import { resetConfigForTesting } from '../config/index.ts'
+import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
 import { MemoryLookupCache } from '../cache/lookup-cache.ts'
 import { createLogger, createMemorySink } from '../logging/index.ts'
 
@@ -522,4 +522,26 @@ test("forgetting a DJ's seed (its style or prompt changed) means the next seed i
   await picker.forget({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
   await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
   assert.equal(asked, 2)
+})
+
+test("a DJ's seed lasts dj.seedTtlMs, then the next seed is built afresh", async (t) => {
+  setConfigForTesting({ dj: { seedTtlMs: 1000 } })
+  t.after(resetConfigForTesting)
+  let now = 0
+  const cache = new MemoryLookupCache({ clock: () => now })
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    clock: () => now,
+  })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  now = 999
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 1, 'still fresh just inside the setting')
+  now = 1000
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.equal(asked, 2, 'expired at the setting: built again')
 })

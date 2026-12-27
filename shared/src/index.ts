@@ -28,6 +28,9 @@ export const DJ_PICK_TIMEOUT_MS = 7000
 // genre-search song before using a plain line. The pick may already have
 // used DJ_PICK_TIMEOUT_MS, so this keeps the request inside its 10 seconds.
 export const SUGGESTION_PITCH_TIMEOUT_MS = 2500
+// How long a DJ's seeded first batch (built when the DJ is created or
+// edited) waits for its first room before it expires: 14 days.
+export const DJ_SEED_TTL_MS = 14 * 24 * 60 * 60 * 1000
 // The most songs one Spotify search may return: Spotify answers "Invalid
 // limit" (400) above this for apps in development mode.
 export const SPOTIFY_SEARCH_MAX_LIMIT = 10

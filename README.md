@@ -106,7 +106,7 @@ Logs are JSON lines (`LOG_FORMAT=pretty` for readable ones). `LOG_LEVEL` sets th
 - why an idea was passed over (not on Spotify, already played, muted, a different song);
 - for every proactive pick and suggestion, where the song came from and how long each step took.
 
-The AI DJ's song ideas come in batches, kept in the lookup cache (Redis in compose) per room and DJ for 30 minutes, so restarts and DJ switches reuse them. Creating or editing a DJ (and a new account's first DJ) builds that DJ's first batch straight away and keeps it for 24 hours, so a room starting with the DJ doesn't wait on the AI. A batch tops itself up in the background when two ideas are left.
+The AI DJ's song ideas come in batches, kept in the lookup cache (Redis in compose) per room and DJ for 30 minutes, so restarts and DJ switches reuse them. Creating or editing a DJ (and a new account's first DJ) builds that DJ's first batch straight away and keeps it for 14 days (`dj.seedTtlMs`), so a room starting with the DJ doesn't wait on the AI. A batch tops itself up in the background when two ideas are left.
 
 `dj.queueDepth` (default 5, at most 20; `ENCORE_DJ_QUEUE_DEPTH`) sets how many songs the DJ keeps queued behind people's requests.
 
