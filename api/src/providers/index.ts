@@ -449,6 +449,17 @@ export async function listenbrainzRecent(
   return items
 }
 
+// Spotify reads the market from the signed-in listener's account.
+const GENRE_SEARCH_MARKET = 'from_token'
+const ANY_LETTER = /\p{L}/gu
+const LATIN_LETTER = /\p{Script=Latin}/u
+
+// True when every letter is Latin script (accents included), so the genre
+// fallback never offers a song whose title or artist the room can't read.
+export function writtenInLatinScript(text: string): boolean {
+  return (text.match(ANY_LETTER) ?? []).every((letter) => LATIN_LETTER.test(letter))
+}
+
 // Resolve an independently selected genre for playback only. Exclude muted
 // and current IDs locally so the catalogue receives no room or account data.
 export async function searchRotation(
@@ -464,7 +475,7 @@ export async function searchRotation(
   // One search returns a page of 20 songs in the genre, cached for a few
   // hours, so later top-ups pick from it without asking Spotify again. What
   // the room has played, queued or muted is filtered afterwards, never cached.
-  const key = `encore:v1:genre:${genre.toLowerCase()}:${offset}`
+  const key = `encore:v2:genre:${genre.toLowerCase()}:${offset}`
   const cached = cache ? await cache.get<SearchTrack[]>(key) : { hit: false as const }
   let items: SearchTrack[]
   if (cached.hit) items = cached.value
@@ -472,6 +483,8 @@ export async function searchRotation(
     const params = new URLSearchParams({
       q: 'genre:"' + genre + '"',
       type: 'track',
+      // The listener's own catalogue, not every market in the world.
+      market: GENRE_SEARCH_MARKET,
       limit: String(config().providers.genrePageSize),
       offset: String(offset),
     })
@@ -492,6 +505,8 @@ export async function searchRotation(
     (item) =>
       item.uri === 'spotify:track:' + item.id &&
       !excluded.has(item.id) &&
+      writtenInLatinScript(item.name) &&
+      item.artists.every((artist) => writtenInLatinScript(artist.name)) &&
       allowed({ id: item.id, artist: item.artists.map((artist) => artist.name).join(', ') }),
   )
   if (!hit) return null

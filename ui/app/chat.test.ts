@@ -1,12 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { DjChatMessage, DjChatActionCard, RoomTrack } from '@encore/contracts'
+import type { DjChatActionCard, DjChatMessage, RoomTrack } from '@encore/contracts'
 import {
   mergeChatMessages,
+  suggestionSlot,
+  cardSongs,
+  suggestionSongLine,
   getSenderAttribution,
   appendDjMention,
-  queueSuggestionAction,
-  acceptRunningOrderAction,
   ChatClient,
 } from './chat.ts'
 
@@ -18,16 +19,6 @@ const sampleTrack: RoomTrack = {
   artist: 'Mira Lane',
   previewUrl: 'https://p.scdn.co/mp3-preview/sun',
   genre: 'disco',
-}
-
-const sampleTrack2: RoomTrack = {
-  id: 'sp-night-1',
-  provider: 'spotify',
-  uri: 'spotify:track:spnight1',
-  title: 'Two Past Midnight',
-  artist: 'The Afterhours',
-  previewUrl: null,
-  genre: 'house',
 }
 
 const sampleHumanMsg: DjChatMessage = {
@@ -99,130 +90,6 @@ test('appendDjMention inserts @<djName> affordance cleanly into input text', () 
   assert.equal(appendDjMention('Hello', 'Rusty'), 'Hello @Rusty ')
   assert.equal(appendDjMention('Hello ', 'Rusty'), 'Hello @Rusty ')
   assert.equal(appendDjMention('Hey @Steel DJ', 'Steel DJ'), 'Hey @Steel DJ ')
-})
-
-const room = { id: 'room-1', dj: 'Rusty', revision: 1 }
-
-test('a stale chat suggestion never follows a different room or DJ', async () => {
-  for (const latest of [
-    { ...room, dj: 'Gigi' },
-    { ...room, id: 'room-2' },
-  ]) {
-    const requests: string[] = []
-    const mockCall = async (path: string, roomId: string) => {
-      assert.equal(roomId, room.id)
-      requests.push(path)
-      if (path === 'party') return { ...latest, revision: 2 }
-      throw Object.assign(new Error('Queue revision conflict'), { status: 409 })
-    }
-    await assert.rejects(queueSuggestionAction(mockCall as never, room, sampleDjMsg.actionCard!))
-    assert.deepEqual(requests, ['party/requests', 'party'])
-  }
-})
-
-test('queueSuggestionAction retries a stale revision once for the same room and DJ', async () => {
-  const revisions: number[] = []
-  const mockCall = async (path: string, roomId: string, body?: { revision: number }) => {
-    assert.equal(roomId, room.id)
-    if (path === 'party') return { ...room, revision: 2 }
-    assert.equal(path, 'party/requests')
-    revisions.push(body!.revision)
-    if (body!.revision !== 2)
-      throw Object.assign(new Error('Queue revision conflict'), { status: 409 })
-    return { ...room, revision: 3, requests: ['sp-sun-1'] }
-  }
-  const result = await queueSuggestionAction(mockCall as never, room, sampleDjMsg.actionCard!)
-  assert.deepEqual(revisions, [1, 2])
-  assert.deepEqual(result.requests, ['sp-sun-1'])
-})
-
-test('queueSuggestionAction queues track through user-confirmed flow via party/requests', async () => {
-  let calledPath = ''
-  let calledBody: unknown = null
-  const mockCall = async (path: string, roomId: string, body: unknown) => {
-    assert.equal(roomId, room.id)
-    calledPath = path
-    calledBody = body
-    return { id: 'room-1', current: 'sp-red-1', requests: ['sp-sun-1'], revision: 2 }
-  }
-
-  const card: DjChatActionCard = {
-    type: 'queue_suggestion',
-    track: sampleTrack,
-    reason: 'Perfect vibe',
-  }
-
-  const result = await queueSuggestionAction(mockCall as never, room, card)
-  assert.equal(calledPath, 'party/requests')
-  assert.deepEqual(calledBody, { track: sampleTrack, revision: 1 })
-  assert.equal(result.requests[0], 'sp-sun-1')
-})
-
-test('acceptRunningOrderAction queues all tracks through user-confirmed flow', async () => {
-  const queuedTracks: string[] = []
-  const mockCall = async (
-    path: string,
-    roomId: string,
-    body: { track: RoomTrack; revision: number },
-  ) => {
-    assert.equal(path, 'party/requests')
-    assert.equal(roomId, room.id)
-    assert.equal(body.revision, queuedTracks.length + 1)
-    queuedTracks.push(body.track.id)
-    return {
-      ...room,
-      current: 'sp-red-1',
-      requests: [...queuedTracks],
-      revision: queuedTracks.length + 1,
-    }
-  }
-
-  const card: DjChatActionCard = {
-    type: 'running_order',
-    tracks: [sampleTrack, sampleTrack2],
-    reason: 'Curated flow',
-  }
-
-  const result = await acceptRunningOrderAction(mockCall as never, room, card)
-  assert.deepEqual(queuedTracks, ['sp-sun-1', 'sp-night-1'])
-  assert.equal(result.requests.length, 2)
-})
-
-test('a host queues DJ chat suggestions and covers as DJ picks, so they join the end', async () => {
-  const bodies: unknown[] = []
-  const mockCall = async (_path: string, _roomId: string, body: unknown) => {
-    bodies.push(body)
-    return { ...room, requests: ['sp-sun-1'], revision: 2 }
-  }
-  const suggestion: DjChatActionCard = { type: 'queue_suggestion', track: sampleTrack }
-  const cover: DjChatActionCard = { type: 'cover_suggestion', track: sampleTrack2 }
-  await queueSuggestionAction(mockCall as never, room, suggestion, { djPick: true })
-  await queueSuggestionAction(mockCall as never, room, cover, { djPick: true })
-  assert.deepEqual(bodies, [
-    { track: sampleTrack, revision: 1, djPick: true },
-    { track: sampleTrack2, revision: 1, djPick: true },
-  ])
-})
-
-test('a host accepts a DJ running order as DJ picks, in order, at the end', async () => {
-  const bodies: { track: RoomTrack; djPick?: boolean }[] = []
-  const mockCall = async (
-    _path: string,
-    _roomId: string,
-    body: { track: RoomTrack; djPick?: boolean },
-  ) => {
-    bodies.push(body)
-    return { ...room, revision: bodies.length + 1 }
-  }
-  const card: DjChatActionCard = { type: 'running_order', tracks: [sampleTrack, sampleTrack2] }
-  await acceptRunningOrderAction(mockCall as never, room, card, { djPick: true })
-  assert.deepEqual(
-    bodies.map((b) => [b.track.id, b.djPick]),
-    [
-      ['sp-sun-1', true],
-      ['sp-night-1', true],
-    ],
-  )
 })
 
 test('ChatClient lifecycle: connection, messages, typing indicator and presence', async () => {
@@ -309,4 +176,78 @@ test('ChatClient lifecycle: connection, messages, typing indicator and presence'
 
   client.disconnect()
   assert.equal(connectionStatus, 'disconnected')
+})
+
+test('a DJ suggestion takes its place in the conversation by time', () => {
+  const at = (iso: string) => ({ createdAt: iso })
+  const messages = [
+    at('2026-12-27T09:00:00.000Z'),
+    at('2026-12-27T09:05:00.000Z'),
+    at('2026-12-27T09:10:00.000Z'),
+  ]
+  assert.equal(
+    suggestionSlot(messages, '2026-12-27T09:07:00.000Z'),
+    2,
+    'after the messages before it',
+  )
+  assert.equal(
+    suggestionSlot(messages, '2026-12-27T09:05:00.000Z'),
+    2,
+    'after a message at the same moment',
+  )
+  assert.equal(suggestionSlot(messages, '2026-12-27T08:00:00.000Z'), 0)
+  assert.equal(suggestionSlot(messages, '2026-12-27T09:30:00.000Z'), 3)
+  assert.equal(suggestionSlot([], '2026-12-27T09:30:00.000Z'), 0)
+})
+
+test('a DJ suggestion names its song the way DJ lists do', () => {
+  assert.equal(
+    suggestionSongLine({ title: 'Masochist', artist: 'Polaris' }),
+    '"Masochist" – Polaris',
+  )
+})
+
+test('every song the DJ suggests shows in its message: card songs become + lines, never repeated', () => {
+  const song = (id: string, title: string, artist: string): RoomTrack => ({
+    id,
+    provider: 'spotify',
+    uri: `spotify:track:${id}`,
+    title,
+    artist,
+  })
+  const order: DjChatActionCard = {
+    type: 'running_order',
+    tracks: [
+      song('a', 'Heaven in Hiding', 'Imminence'),
+      song('b', 'Temptation', 'Imminence'),
+      song('c', 'The Black', 'Imminence'),
+    ],
+  }
+  // The DJ's text already lists two of them (case aside).
+  const listed = [
+    { title: 'heaven in hiding', artist: 'Imminence' },
+    { title: 'Temptation', artist: 'IMMINENCE' },
+  ]
+  assert.deepEqual(
+    cardSongs(order, listed).map((entry) => [entry.track.id, entry.line, entry.hostOnly]),
+    [['c', '"The Black" – Imminence', false]],
+  )
+  assert.deepEqual(cardSongs(undefined, listed), [])
+  const suggestion: DjChatActionCard = {
+    type: 'queue_suggestion',
+    track: song('d', 'Masochist', 'Polaris'),
+  }
+  assert.deepEqual(
+    cardSongs(suggestion, []).map((entry) => entry.line),
+    ['"Masochist" – Polaris'],
+  )
+  const cover: DjChatActionCard = {
+    type: 'cover_suggestion',
+    track: song('e', 'Since U Been Gone', 'A Day to Remember'),
+    original: { title: 'Since U Been Gone', artist: 'Kelly Clarkson', year: 2004 },
+  }
+  assert.deepEqual(
+    cardSongs(cover, []).map((entry) => [entry.line, entry.hostOnly]),
+    [['"Since U Been Gone" – A Day to Remember (a Kelly Clarkson cover, 2004)', true]],
+  )
 })

@@ -14,6 +14,7 @@ import {
   MAX_TOTAL_ACTIVE_ROOMS,
   OPENROUTER_TIMEOUT_MS,
   DJ_PICK_TIMEOUT_MS,
+  SUGGESTION_PITCH_TIMEOUT_MS,
   SPOTIFY_SEARCH_MAX_LIMIT,
   PENDING_RECOMMENDATION_TTL_MS,
   PLAYBACK_EVENT_RETENTION_MS,
@@ -32,7 +33,13 @@ export const DEFAULT_TIER = 'free'
 
 export function defaultConfig(): EncoreConfig {
   return {
-    server: { env: 'development', host: '127.0.0.1', port: 3000, logFormat: 'json' },
+    server: {
+      env: 'development',
+      host: '127.0.0.1',
+      port: 3000,
+      logFormat: 'json',
+      logLevel: 'debug',
+    },
     database: {
       url: '',
       host: '127.0.0.1',
@@ -65,6 +72,7 @@ export function defaultConfig(): EncoreConfig {
       operatorPrompt: '',
       openRouterTimeoutMs: OPENROUTER_TIMEOUT_MS,
       pickTimeoutMs: DJ_PICK_TIMEOUT_MS,
+      pitchTimeoutMs: SUGGESTION_PITCH_TIMEOUT_MS,
       playlistEvidenceEnabled: false,
       queueDepth: DEFAULT_DJ_QUEUE_DEPTH,
       commentaryIntervalMs: DEFAULT_DJ_COMMENTARY_INTERVAL_MS,

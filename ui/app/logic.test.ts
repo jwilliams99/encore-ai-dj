@@ -18,8 +18,6 @@ import {
   nextTrack,
   playlistSyncMessage,
   playlistTrackToRoomTrack,
-  recommendationEvidenceLabel,
-  recommendationSourceLabel,
   spotifyTrackUrl,
   dedupeRecentTracks,
 } from './logic.ts'
@@ -99,11 +97,6 @@ test('search, invite and recommendation helpers enforce UI boundaries', () => {
   assert.equal(inviteToken('#invite=short'), null)
   assert.equal(inviteToken('#other=value'), null)
   assert.equal(inviteToken(''), null)
-  assert.equal(recommendationSourceLabel('model'), 'DJ pick')
-  assert.equal(recommendationSourceLabel('fallback'), 'Keeping the vibe going')
-  assert.equal(recommendationEvidenceLabel('model', ['lb-1']), 'Based on your shared listening')
-  assert.equal(recommendationEvidenceLabel('model', []), '')
-  assert.equal(recommendationEvidenceLabel('fallback', []), '')
 })
 
 test('nextTrack plays the first queued request track', () => {

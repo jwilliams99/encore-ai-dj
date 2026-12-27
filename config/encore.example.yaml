@@ -13,8 +13,8 @@
 # Secrets and database settings are environment-only (.env) and this file
 # rejects them. That covers ENCORE_TOKEN_KEY, OPENROUTER_API_KEY, SPOTIFY_CLIENT_ID,
 # SPOTIFY_CLIENT_SECRET, METABRAINZ_CLIENT_ID, METABRAINZ_CLIENT_SECRET,
-# DATABASE_URL and POSTGRES_*. Server host, port, NODE_ENV and LOG_FORMAT also
-# come from the environment.
+# DATABASE_URL and POSTGRES_*. Server host, port, NODE_ENV, LOG_FORMAT and LOG_LEVEL
+# (trace, debug, info, warn or error; default debug) also come from the environment.
 
 # auth:
 #   sessionTtlMs: 14400000            # 4 hours
@@ -36,6 +36,7 @@
 #   openRouterTimeoutMs: 15000
 #   playlistEvidenceEnabled: false    # global kill-switch; or ENCORE_PLAYLIST_EVIDENCE_ENABLED
 #   pickTimeoutMs: 7000               # a DJ pick waits this long for the AI before the genre search
+#   pitchTimeoutMs: 2500              # a suggestion waits this long for the DJ's line on why, then uses a plain line
 #   queueDepth: 5                     # songs the DJ keeps queued behind requests, 1 to 20
 #   commentaryIntervalMs: 600000      # at most one spoken chat comment per 10 minutes; 0 turns it off
 #   coverIntervalMinutes: 30          # default cover-suggestion interval per DJ: 0 (off), 15, 30 or 60

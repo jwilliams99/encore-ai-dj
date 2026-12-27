@@ -3,27 +3,59 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   MAX_CHAT_MESSAGE_LENGTH,
-  type DjChatActionCard,
   type DjChatMessage,
   type Party,
   type ResolvedSpotifyTrack,
+  type RoomTrack,
 } from '@encore/contracts'
 import {
   ChatClient,
   appendDjMention,
   getSenderAttribution,
   mergeChatMessages,
-  queueSuggestionAction,
-  acceptRunningOrderAction,
+  suggestionSlot,
+  cardSongs,
+  suggestionSongLine,
   type ChatConnectionStatus,
 } from './chat'
 import { addRequest, type RoomApiCall } from './transport'
 import { listItemSong, parseDjText, type DjListSong, type DjSpan } from './dj-text'
 
+// The + beside a song the DJ names: adds it to Coming up. onAdd says whether
+// it worked; the button then shows a tick, or returns to + to try again.
+function SongAddButton({ title, onAdd }: { title: string; onAdd: () => Promise<boolean> }) {
+  const [state, setState] = useState<'adding' | 'added'>()
+  return (
+    <button
+      type="button"
+      className="icon-btn song-add"
+      aria-label={state === 'added' ? `Added ${title}` : `Add ${title} to the queue`}
+      data-tip={state === 'added' ? 'Added' : 'Add to queue'}
+      disabled={!!state}
+      onClick={async () => {
+        setState('adding')
+        setState((await onAdd()) ? 'added' : undefined)
+      }}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d={state === 'added' ? 'M5 12l5 5 9-10' : 'M12 5v14M5 12h14'} />
+      </svg>
+    </button>
+  )
+}
+
 // A DJ message laid out for reading: paragraphs, lists and bold, all as text.
-// Songs in a DJ list get a + button that adds them to Coming up; onAdd says
-// whether it worked, and the button then shows a tick.
-function DjText({ text, onAdd }: { text: string; onAdd?: (song: DjListSong) => Promise<boolean> }) {
+// Songs in a DJ list get a + button that adds them to Coming up.
+function DjText({
+  text,
+  onAdd,
+  extra = [],
+}: {
+  text: string
+  onAdd?: (song: DjListSong) => Promise<boolean>
+  // Songs the DJ attached that its text does not list, as + lines after it.
+  extra?: { key: string; line: string; title: string; onAdd?: () => Promise<boolean> }[]
+}) {
   const line = (spans: DjSpan[]) =>
     spans.map((span, i) =>
       span.bold ? (
@@ -34,37 +66,11 @@ function DjText({ text, onAdd }: { text: string; onAdd?: (song: DjListSong) => P
         span.text
       ),
     )
-  const [added, setAdded] = useState<Record<string, 'adding' | 'added'>>({})
   const item = (spans: DjSpan[], key: string) => {
     const song = onAdd ? listItemSong(spans) : null
-    const state = added[key]
     return (
       <li key={key} className={song ? 'song-item' : undefined}>
-        {song && (
-          <button
-            type="button"
-            className="icon-btn song-add"
-            aria-label={
-              state === 'added' ? `Added ${song.title}` : `Add ${song.title} to the queue`
-            }
-            data-tip={state === 'added' ? 'Added' : 'Add to queue'}
-            disabled={!!state}
-            onClick={async () => {
-              setAdded((a) => ({ ...a, [key]: 'adding' }))
-              const ok = await onAdd!(song)
-              setAdded((a) => {
-                const next = { ...a }
-                if (ok) next[key] = 'added'
-                else delete next[key]
-                return next
-              })
-            }}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d={state === 'added' ? 'M5 12l5 5 9-10' : 'M12 5v14M5 12h14'} />
-            </svg>
-          </button>
-        )}
+        {song && <SongAddButton title={song.title} onAdd={() => onAdd!(song)} />}
         <span>{line(spans)}</span>
       </li>
     )
@@ -80,8 +86,41 @@ function DjText({ text, onAdd }: { text: string; onAdd?: (song: DjListSong) => P
           <ol key={i}>{block.items.map((spans, j) => item(spans, `${i}:${j}`))}</ol>
         ),
       )}
+      {extra.length > 0 && (
+        <ul>
+          {extra.map((song) => (
+            <li key={song.key} className="song-item">
+              {song.onAdd && <SongAddButton title={song.title} onAdd={song.onAdd} />}
+              <span>{song.line}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
+}
+
+// The songs a DJ message lists in its text, so attached songs aren't repeated.
+function listedSongs(text: string): DjListSong[] {
+  return parseDjText(text).flatMap((block) =>
+    block.kind === 'p'
+      ? []
+      : block.items.flatMap((spans) => {
+          const song = listItemSong(spans)
+          return song ? [song] : []
+        }),
+  )
+}
+
+// The DJ's suggestion for the host, shown only on their device.
+export type DjSuggestion = {
+  dj: string
+  // A sentence or two on why the DJ chose it.
+  reason: string
+  // The song to queue; absent when the DJ found nothing that fits.
+  track?: { title: string; artist: string }
+  // When it arrived, to place it in the conversation.
+  at: string
 }
 
 export type ChatPaneProps = {
@@ -94,9 +133,10 @@ export type ChatPaneProps = {
   isHost?: boolean
   // Host controls shown at the right of the toolbar, beside the mention chip.
   toolbarEnd?: ReactNode
-  // A DJ message shown only on this device, after the shared messages:
-  // the DJ's suggested song with its Queue button (host only).
-  localDjMessage?: ReactNode
+  // The DJ's suggested song (host only), shown as a DJ message with a +
+  // that queues it; onQueueSuggestion says whether it was added.
+  suggestion?: DjSuggestion
+  onQueueSuggestion?: () => Promise<boolean>
   // Shows a message in the page's one status bar.
   onStatus?: (text: string) => void
   // Spotify is rate-limiting the app for this long: the page counts it down.
@@ -113,33 +153,6 @@ function formatChatTime(createdAt: string): string {
   }
 }
 
-function ActionCardButton({
-  status,
-  pendingLabel,
-  activeLabel,
-  completedLabel,
-  onClick,
-}: {
-  status?: 'queuing' | 'queued' | 'failed'
-  pendingLabel: string
-  activeLabel: string
-  completedLabel: string
-  onClick: () => void
-}) {
-  const isQueued = status === 'queued'
-  const isQueuing = status === 'queuing'
-  return (
-    <button
-      type="button"
-      className="chat-action-button play"
-      disabled={isQueuing || isQueued}
-      onClick={onClick}
-    >
-      {isQueued ? completedLabel : isQueuing ? pendingLabel : activeLabel}
-    </button>
-  )
-}
-
 export function ChatPane({
   room,
   callApi,
@@ -147,7 +160,8 @@ export function ChatPane({
   onAnnouncement,
   isHost = false,
   toolbarEnd,
-  localDjMessage,
+  suggestion,
+  onQueueSuggestion,
   onStatus,
   onSpotifyLimited,
 }: ChatPaneProps) {
@@ -157,9 +171,6 @@ export function ChatPane({
   const [humansPresent, setHumansPresent] = useState(1)
   const [isDjTyping, setIsDjTyping] = useState(false)
   const [draftText, setDraftText] = useState('')
-  const [cardStatusMap, setCardStatusMap] = useState<
-    Record<string, 'queuing' | 'queued' | 'failed'>
-  >({})
 
   const clientRef = useRef<ChatClient | null>(null)
   // The latest handler, so a new callback never reconnects the chat socket.
@@ -222,10 +233,11 @@ export function ChatPane({
     }
   }, [roomId, djName, callApi])
 
-  // Auto-scroll to bottom as new messages arrive or typing changes
+  // Scroll to the bottom when a message or suggestion arrives or the DJ starts
+  // typing; never on other redraws, so reading back up stays put.
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isDjTyping, localDjMessage])
+  }, [messages, isDjTyping, suggestion?.at])
 
   const handleSend = (e: FormEvent) => {
     e.preventDefault()
@@ -273,22 +285,55 @@ export function ChatPane({
     }
   }
 
-  const handleActionCardClick = async (cardKey: string, card: DjChatActionCard) => {
-    setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'queuing' }))
+  // A song the DJ attached: already confirmed on Spotify, so it goes straight
+  // to the end of Coming up (the host's as a DJ pick, a guest's as a request).
+  const addAttachedSong = async (track: RoomTrack): Promise<boolean> => {
+    const named = `"${track.title}" by ${track.artist}`
     try {
-      let updated: Party
-      if (card.type === 'queue_suggestion' || card.type === 'cover_suggestion') {
-        updated = await queueSuggestionAction(callApi, room, card, { djPick: isHost })
-      } else {
-        updated = await acceptRunningOrderAction(callApi, room, card, { djPick: isHost })
-      }
-      setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'queued' }))
-      if (onPartyUpdated && updated) {
-        onPartyUpdated(updated)
-      }
-    } catch {
-      setCardStatusMap((prev) => ({ ...prev, [cardKey]: 'failed' }))
+      const updated = await addRequest(callApi, room, track, { djPick: isHost })
+      onPartyUpdated?.(updated)
+      onStatus?.(`Added ${named} to Coming up.`)
+      return true
+    } catch (err) {
+      const { retryAfterMs, message } = err as Error & { retryAfterMs?: number }
+      if (retryAfterMs) onSpotifyLimited?.(retryAfterMs)
+      else onStatus?.(message || `Couldn't add ${named}.`)
+      return false
     }
+  }
+
+  // The host's suggestion reads like any DJ message with a song list: the
+  // DJ's words, then the song with its +, in its place in the conversation.
+  const suggestionMessage = suggestion && (
+    <div
+      key={`suggestion:${suggestion.at}`}
+      className="chat-message chat-message-dj"
+      data-testid="dj-suggestion"
+    >
+      <div className="chat-message-header">
+        <span className="chat-sender-name">{suggestion.dj}</span>
+        <span className="dj-badge">DJ</span>
+        <time className="chat-time">{formatChatTime(suggestion.at)}</time>
+      </div>
+      <div className="chat-text dj-text">
+        <p>{suggestion.reason}</p>
+        {suggestion.track && (
+          <ul>
+            <li className="song-item">
+              {onQueueSuggestion && (
+                <SongAddButton title={suggestion.track.title} onAdd={onQueueSuggestion} />
+              )}
+              <span>{suggestionSongLine(suggestion.track)}</span>
+            </li>
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+  const withSuggestion = (rendered: ReactNode[]): ReactNode[] => {
+    if (!suggestion) return rendered
+    const slot = suggestionSlot(messages, suggestion.at)
+    return [...rendered.slice(0, slot), suggestionMessage, ...rendered.slice(slot)]
   }
 
   return (
@@ -310,102 +355,43 @@ export function ChatPane({
         aria-live="polite"
         aria-label="Party chat stream"
       >
-        {messages.length === 0 && !localDjMessage ? (
+        {messages.length === 0 && !suggestion ? (
           <p className="chat-empty">No messages yet. Say hello or mention @{djName}!</p>
         ) : (
-          messages.map((msg) => {
-            const attr = getSenderAttribution(msg)
-            return (
-              <div
-                key={msg.id}
-                className={`chat-message chat-message-${msg.sender}`}
-                data-testid={`chat-message-${msg.id}`}
-              >
-                <div className="chat-message-header">
-                  <span className="chat-sender-name">{attr.displayName}</span>
-                  {attr.badge && <span className="dj-badge">{attr.badge}</span>}
-                  <time className="chat-time">{formatChatTime(msg.createdAt)}</time>
-                </div>
-                {msg.sender === 'dj' ? (
-                  <DjText text={msg.text} onAdd={addListedSong} />
-                ) : (
-                  <p className="chat-text">{msg.text}</p>
-                )}
-                {msg.actionCard && (
-                  <div className="chat-action-card" data-testid="chat-action-card">
-                    {msg.actionCard.type === 'queue_suggestion' ? (
-                      <>
-                        <span className="action-card-label">DJ Suggestion</span>
-                        <div className="action-card-track">
-                          <strong>{msg.actionCard.track.title}</strong>
-                          <span className="action-card-artist">{msg.actionCard.track.artist}</span>
-                        </div>
-                        {msg.actionCard.reason && (
-                          <small className="action-card-reason">{msg.actionCard.reason}</small>
-                        )}
-                        <ActionCardButton
-                          status={cardStatusMap[msg.id]}
-                          activeLabel="Queue suggestion"
-                          pendingLabel="Queuing…"
-                          completedLabel="Queued"
-                          onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                        />
-                      </>
-                    ) : msg.actionCard.type === 'cover_suggestion' ? (
-                      <>
-                        <span className="action-card-label">DJ Cover Pick</span>
-                        <div className="action-card-track">
-                          <strong>{msg.actionCard.track.title}</strong>
-                          <span className="action-card-artist">{msg.actionCard.track.artist}</span>
-                        </div>
-                        {msg.actionCard.original && (
-                          <small className="action-card-reason">
-                            Originally by {msg.actionCard.original.artist}
-                            {msg.actionCard.original.year
-                              ? ` (${msg.actionCard.original.year})`
-                              : ''}
-                          </small>
-                        )}
-                        {isHost && (
-                          <ActionCardButton
-                            status={cardStatusMap[msg.id]}
-                            activeLabel="Queue cover"
-                            pendingLabel="Queuing…"
-                            completedLabel="Queued"
-                            onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                          />
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <span className="action-card-label">Running Order</span>
-                        <ul className="action-card-running-order">
-                          {msg.actionCard.tracks.map((t, idx) => (
-                            <li key={t.id || idx}>
-                              <strong>{t.title}</strong> · {t.artist}
-                            </li>
-                          ))}
-                        </ul>
-                        {msg.actionCard.reason && (
-                          <small className="action-card-reason">{msg.actionCard.reason}</small>
-                        )}
-                        <ActionCardButton
-                          status={cardStatusMap[msg.id]}
-                          activeLabel="Accept running order"
-                          pendingLabel="Accepting…"
-                          completedLabel="Running order accepted"
-                          onClick={() => handleActionCardClick(msg.id, msg.actionCard!)}
-                        />
-                      </>
-                    )}
+          withSuggestion(
+            messages.map((msg) => {
+              const attr = getSenderAttribution(msg)
+              return (
+                <div
+                  key={msg.id}
+                  className={`chat-message chat-message-${msg.sender}`}
+                  data-testid={`chat-message-${msg.id}`}
+                >
+                  <div className="chat-message-header">
+                    <span className="chat-sender-name">{attr.displayName}</span>
+                    {attr.badge && <span className="dj-badge">{attr.badge}</span>}
+                    <time className="chat-time">{formatChatTime(msg.createdAt)}</time>
                   </div>
-                )}
-              </div>
-            )
-          })
-        )}
-        {localDjMessage && (
-          <div className="chat-message chat-message-dj chat-message-local">{localDjMessage}</div>
+                  {msg.sender === 'dj' ? (
+                    <DjText
+                      text={msg.text}
+                      onAdd={addListedSong}
+                      extra={cardSongs(msg.actionCard, listedSongs(msg.text)).map((song) => ({
+                        key: song.track.id,
+                        line: song.line,
+                        title: song.track.title,
+                        ...(!song.hostOnly || isHost
+                          ? { onAdd: () => addAttachedSong(song.track) }
+                          : {}),
+                      }))}
+                    />
+                  ) : (
+                    <p className="chat-text">{msg.text}</p>
+                  )}
+                </div>
+              )
+            }),
+          )
         )}
         {isDjTyping && (
           <div className="chat-typing-indicator" role="status" aria-live="polite">

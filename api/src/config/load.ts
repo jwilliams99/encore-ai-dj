@@ -44,6 +44,7 @@ export const ENV_ALIASES: Readonly<Record<string, string>> = {
   'server.host': 'HOST',
   'server.port': 'PORT',
   'server.logFormat': 'LOG_FORMAT',
+  'server.logLevel': 'LOG_LEVEL',
   'database.url': 'DATABASE_URL',
   'database.host': 'POSTGRES_HOST',
   'database.port': 'POSTGRES_PORT',

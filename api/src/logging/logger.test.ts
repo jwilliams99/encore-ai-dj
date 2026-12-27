@@ -58,6 +58,41 @@ test('logger levels write debug, info, warn and error records', () => {
   )
 })
 
+test('trace sits below debug and is written only when the level allows it', () => {
+  const sink = createMemorySink()
+  const quiet = createLogger({ service: 'encore-api', env: 'test', sink })
+  quiet.trace('t')
+  quiet.debug('d')
+  assert.deepEqual(
+    sink.lines.map((line) => parseJsonLine(line).level),
+    ['debug'],
+    'the default level (debug) keeps trace off and debug on',
+  )
+  sink.clear()
+  const tracing = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  tracing.trace('t', { detail: 1 })
+  tracing.child({ component: 'dj-picker' }).trace('child')
+  assert.deepEqual(
+    sink.lines.map((line) => [parseJsonLine(line).level, parseJsonLine(line).msg]),
+    [
+      ['trace', 't'],
+      ['trace', 'child'],
+    ],
+    'a child keeps its parent level',
+  )
+  sink.clear()
+  const warnOnly = createLogger({ service: 'encore-api', env: 'test', sink, level: 'warn' })
+  warnOnly.trace('t')
+  warnOnly.debug('d')
+  warnOnly.info('i')
+  warnOnly.warn('w')
+  warnOnly.error('e')
+  assert.deepEqual(
+    sink.lines.map((line) => parseJsonLine(line).level),
+    ['warn', 'error'],
+  )
+})
+
 test('child logger inherits bindings and can override component', () => {
   const sink = createMemorySink()
   const parent = createLogger({

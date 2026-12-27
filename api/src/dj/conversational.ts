@@ -1,3 +1,4 @@
+import type { Logger } from '../logging/index.ts'
 import { z } from 'zod'
 import {
   GENRE_CONTINUITY_PROMPT,
@@ -37,6 +38,8 @@ export type ConversationalDjOptions = {
   clock?: () => number
   resolveTrack?: (title: string, artist: string) => Promise<RoomTrack | null>
   playbackEventRepo?: PlaybackEventRepository
+  // Trace-level detail on every AI call (written when LOG_LEVEL=trace).
+  logger?: Logger
 }
 
 export type ConversationalDjInput = {
@@ -215,6 +218,9 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
   const operatorPrompt = rawOperator.slice(0, MAX_OPERATOR_PROMPT_LENGTH)
   const fetcher = options.fetcher ?? fetch
   const clock = options.clock ?? Date.now
+  // What each AI call was for, how long it took and how it ended.
+  const traceCall = (call: string, outcome: string, fields: Record<string, unknown> = {}) =>
+    options.logger?.trace('dj_ai_call', { call, outcome, model: openRouter.model, ...fields })
 
   type Bucket = { minute: number; count: number }
   const userBuckets = new Map<string, Bucket>()
@@ -498,36 +504,29 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
     }
   }
 
-  // A spoken radio link about the song now starting, teasing the next one.
-  // Falls back to a factual template line when the model is unavailable, over
-  // budget or returns nothing usable, so a due comment is never lost.
-  const commentary = async (input: CommentaryInput): Promise<string> => {
-    const template = commentaryTemplate(input.track, input.next)
-    if (!openRouter.apiKey || !openRouter.model) return template
-    if (!(await checkRateLimits(input.roomOwnerId, input.roomId, input.roomOwnerId))) {
+  // One short line in the DJ's persona from `payload` (its task and songs).
+  // Falls back to `template` when the model is unavailable, over budget or
+  // returns nothing usable, so a due line is never lost.
+  const speakLine = async (
+    input: { roomId: string; roomOwnerId: string; djStyle?: string; djPrompt?: string | null },
+    payload: Record<string, unknown>,
+    template: string,
+    call: string,
+  ): Promise<string> => {
+    if (!openRouter.apiKey || !openRouter.model) {
+      traceCall(call, 'not_configured')
       return template
     }
+    if (!(await checkRateLimits(input.roomOwnerId, input.roomId, input.roomOwnerId))) {
+      traceCall(call, 'over_budget')
+      return template
+    }
+    const started = clock()
     const { systemPrompt, userContext } = composeLayeredPrompt({
       operatorPrompt,
       djStyle: input.djStyle,
       djPrompt: input.djPrompt,
     })
-    const payload = {
-      userContext,
-      task: [
-        'Write a short spoken radio link, live on air, introducing nowPlaying in character.',
-        input.next ? 'Tease upNext in a few words.' : '',
-        'One to three sentences, under 60 words. Put it in "reply" and return no adaptation.',
-        'Do not invent specific facts such as release years, chart positions or band history unless certain.',
-        input.cueTags
-          ? 'You may use up to two bracketed delivery cues from [excited], [laughs], [pause], [whispers], [shouts].'
-          : 'Do not use bracketed delivery cues.',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      nowPlaying: { title: input.track.title, artist: input.track.artist },
-      ...(input.next ? { upNext: { title: input.next.title, artist: input.next.artist } } : {}),
-    }
     try {
       const response = await fetcher('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -541,28 +540,79 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
           max_tokens: 300,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: JSON.stringify(payload) },
+            { role: 'user', content: JSON.stringify({ userContext, ...payload }) },
           ],
         }),
         signal: AbortSignal.timeout(openRouter.timeoutMs ?? config().dj.openRouterTimeoutMs),
       })
-      if (!response.ok) return template
+      const status = response.status
+      if (!response.ok) {
+        traceCall(call, 'http_error', { status, ms: clock() - started })
+        return template
+      }
       const data = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>
       }
       const content = data.choices?.[0]?.message?.content
-      if (!content) return template
+      if (!content) {
+        traceCall(call, 'no_content', { status, ms: clock() - started })
+        return template
+      }
       const reply = sanitizeDjOutput(
         rawModelOutputSchema.parse(parseJsonContent(content)).reply,
         operatorPrompt,
       )
         .trim()
         .slice(0, MAX_DJ_SPEECH_LENGTH)
+      traceCall(call, reply ? 'ok' : 'no_content', { status, ms: clock() - started })
       return reply || template
-    } catch {
+    } catch (err) {
+      traceCall(call, 'failed', { ms: clock() - started, error: (err as Error)?.message })
       return template
     }
   }
+
+  // A spoken radio link about the song now starting, teasing the next one.
+  const commentary = (input: CommentaryInput): Promise<string> =>
+    speakLine(
+      input,
+      {
+        task: [
+          'Write a short spoken radio link, live on air, introducing nowPlaying in character.',
+          input.next ? 'Tease upNext in a few words.' : '',
+          'One to three sentences, under 60 words. Put it in "reply" and return no adaptation.',
+          'Do not invent specific facts such as release years, chart positions or band history unless certain.',
+          input.cueTags
+            ? 'You may use up to two bracketed delivery cues from [excited], [laughs], [pause], [whispers], [shouts].'
+            : 'Do not use bracketed delivery cues.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        nowPlaying: { title: input.track.title, artist: input.track.artist },
+        ...(input.next ? { upNext: { title: input.next.title, artist: input.next.artist } } : {}),
+      },
+      commentaryTemplate(input.track, input.next),
+      'commentary',
+    )
+
+  // Why the DJ is suggesting a song: shown in chat with the song to queue.
+  // Knows only the DJ and the song, never chat, taste or room history.
+  const suggestionPitch = (input: SuggestionPitchInput): Promise<string> =>
+    speakLine(
+      input,
+      {
+        task: [
+          'You are suggesting the song in "suggestion" for the room to queue next.',
+          'In character, say why you chose it and why it suits the room, in one or two sentences, under 45 words.',
+          'Do not repeat the title and artist as a list; they are shown beside your words.',
+          'Do not invent specific facts such as release years, chart positions or band history unless certain.',
+          'Do not use bracketed delivery cues. Put it in "reply" and return no adaptation.',
+        ].join(' '),
+        suggestion: { title: input.track.title, artist: input.track.artist },
+      },
+      suggestionPitchTemplate(input.track),
+      'suggestion_pitch',
+    )
 
   /**
    * Covers `artist` has recorded of other artists' songs, in the style of the
@@ -749,8 +799,9 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
     input: { djStyle?: string; djPrompt?: string | null },
     outputContract: string,
     payload: Record<string, unknown>,
-    options: { temperature: number; maxTokens: number },
+    options: { temperature: number; maxTokens: number; call: string },
   ): Promise<unknown> => {
+    const started = clock()
     const { systemPrompt, userContext } = composeLayeredPrompt({
       operatorPrompt,
       djStyle: input.djStyle,
@@ -775,13 +826,19 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
         }),
         signal: AbortSignal.timeout(openRouter.timeoutMs ?? config().dj.openRouterTimeoutMs),
       })
-      if (!response.ok) return null
+      const status = response.status
+      if (!response.ok) {
+        traceCall(options.call, 'http_error', { status, ms: clock() - started })
+        return null
+      }
       const data = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>
       }
       const content = data.choices?.[0]?.message?.content
+      traceCall(options.call, content ? 'ok' : 'no_content', { status, ms: clock() - started })
       return content ? parseJsonContent(content) : null
-    } catch {
+    } catch (err) {
+      traceCall(options.call, 'failed', { ms: clock() - started, error: (err as Error)?.message })
       return null
     }
   }
@@ -792,8 +849,14 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
    * permitted taste only chooses among fitting songs. Null when unavailable.
    */
   const pickIdeas = async (input: PickIdeasInput): Promise<PickIdea[] | null> => {
-    if (!openRouter.apiKey || !openRouter.model) return null
-    if (!(await checkRateLimits(input.roomOwnerId, input.roomId, input.roomOwnerId))) return null
+    if (!openRouter.apiKey || !openRouter.model) {
+      traceCall('pick_ideas', 'not_configured')
+      return null
+    }
+    if (!(await checkRateLimits(input.roomOwnerId, input.roomId, input.roomOwnerId))) {
+      traceCall('pick_ideas', 'over_budget')
+      return null
+    }
     const style = input.djStyle?.trim() || 'the DJ persona'
     const output = await askJson(
       input,
@@ -809,7 +872,7 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
         ].join(' '),
         roomClassification: style,
       },
-      { temperature: 0.7, maxTokens: 900 },
+      { temperature: 0.7, maxTokens: 900, call: 'pick_ideas' },
     )
     const parsed = pickIdeasOutputSchema.safeParse(output)
     if (!parsed.success) return null
@@ -829,7 +892,10 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
    * Part of the same pick, so it does not spend the DJ budget again.
    */
   const pickFits = async (input: PickFitsInput): Promise<number[] | null> => {
-    if (!openRouter.apiKey || !openRouter.model) return null
+    if (!openRouter.apiKey || !openRouter.model) {
+      traceCall('pick_fits', 'not_configured')
+      return null
+    }
     const style = input.djStyle?.trim() || 'the DJ persona'
     const output = await askJson(
       input,
@@ -849,7 +915,7 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
           claimedGenre: idea.genre ?? null,
         })),
       },
-      { temperature: 0, maxTokens: 200 },
+      { temperature: 0, maxTokens: 200, call: 'pick_fits' },
     )
     const parsed = pickFitsOutputSchema.safeParse(output)
     if (!parsed.success) return null
@@ -859,6 +925,7 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
   return {
     handleMessage,
     commentary,
+    suggestionPitch,
     coverIdeas,
     pickIdeas,
     pickFits,
@@ -977,6 +1044,19 @@ export type CommentaryInput = {
   track: RoomTrack
   next?: RoomTrack | null
   cueTags: boolean
+}
+
+export type SuggestionPitchInput = {
+  roomId: string
+  roomOwnerId: string
+  djName: string
+  djStyle?: string
+  djPrompt?: string | null
+  track: RoomTrack
+}
+
+export function suggestionPitchTemplate(track: RoomTrack): string {
+  return `Keeping the vibe going with ${track.title} by ${track.artist}.`
 }
 
 export function commentaryTemplate(track: RoomTrack, next?: RoomTrack | null): string {

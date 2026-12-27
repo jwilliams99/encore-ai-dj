@@ -1,3 +1,4 @@
+import { createLogger } from './logging/index.ts'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
 import type { Server } from 'node:http'
@@ -111,6 +112,14 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   })
   // The AI DJ chooses the music: batches in the room's style and the DJ's
   // persona, confirmed on Spotify and fit-checked before they are queued.
+  // Trace-level detail for the AI DJ (written only when LOG_LEVEL=trace).
+  const djLog = createLogger({
+    service: 'encore-api',
+    env: settings.server.env,
+    component: 'dj',
+    format: settings.server.logFormat,
+    level: settings.server.logLevel,
+  })
   const djPicker = createDjPicker({
     // A proactive pick knows only the DJ's genre and persona.
     ideas: async ({ roomId, dj }) => {
@@ -130,6 +139,9 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       return conversationalDj.pickFits({ ...(await djPersona(room.ownerId, dj)), ideas })
     },
     find: (title, artist) => resolveTrack(title, artist),
+    // Batches outlive a restart, so a deploy doesn't send rooms back to the AI.
+    cache: lookupCache,
+    logger: djLog,
   })
   // Cover suggestions: when the DJ queues a song, ask which covers its artist
   // recorded, in the DJ's style, and keep those Spotify confirms. They ride
@@ -198,6 +210,15 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     packager,
     covers: coverScout,
     picker: djPicker,
+    // Why a genre-search suggestion suits the room, in the DJ's voice.
+    pitch: async ({ roomId, roomOwnerId, dj, track }) =>
+      conversationalDj.suggestionPitch({
+        roomId,
+        roomOwnerId,
+        djName: dj,
+        ...(await djPersona(roomOwnerId, dj)),
+        track,
+      }),
     listeningItemRepo,
     trackPlayRepo,
     roomRepo,
@@ -285,6 +306,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const conversationalDj = createConversationalDjEngine({
     openRouter,
     resolveTrack,
+    logger: djLog,
   })
 
   let chatRef: PartyChat | null = null

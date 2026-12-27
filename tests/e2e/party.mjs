@@ -478,6 +478,8 @@ const encoreApi = createApi(auth, {
   fetcher: apiFetcher,
   packager,
   covers: coverScout,
+  // The DJ's line on why a genre-search suggestion suits the room.
+  pitch: async ({ track }) => `${track.artist} bring the late-night energy this room needs.`,
   openRouter: { apiKey: 'test-key', model: 'test/model' },
   metaBrainz: {
     clientId: 'mb-client',
@@ -921,7 +923,12 @@ try {
   await hostPage.getByLabel('Chat message').fill('Before the opener')
   await hostPage.getByRole('button', { name: 'Send', exact: true }).click()
   await hostPage.locator('.chat-message-human').getByText('Before the opener').waitFor()
-  await hostPage.getByRole('button', { name: 'Queue suggestion' }).click()
+  // The DJ's song sits inside its chat message; its + queues it.
+  await hostPage
+    .locator('.chat-message-dj')
+    .getByRole('button', { name: 'Add Sun Room to the queue' })
+    .first()
+    .click()
   await hostPage.locator('.queue .track').getByText('Sun Room').waitFor()
   assert.deepEqual(
     { title: await hostPage.locator('.hero h1').innerText(), playable: await hostPlay.isEnabled() },
@@ -1141,32 +1148,34 @@ try {
   genreSearches.length = 0
   suggestionSearch = true
   await hostPage.getByRole('button', { name: 'Request suggestion' }).click()
-  // The suggestion arrives as a DJ message in the chat stream.
-  await hostPage
-    .locator('.chat-pane-messages .chat-message-dj .recommendation')
-    .getByText('Two Past Midnight')
-    .first()
-    .waitFor()
+  // The suggestion arrives as a DJ message in the chat stream, like a DJ song
+  // list: the DJ's line on why, then the song with its + button.
+  const suggestion = hostPage.locator('.chat-pane-messages [data-testid="dj-suggestion"]')
+  await suggestion.getByText('"Two Past Midnight" – The Afterhours').waitFor()
   suggestionSearch = false
   assert.deepEqual(genreSearches, ['genre:"rock"'], "the search uses the DJ's genre")
+  await suggestion
+    .getByText('The Afterhours bring the late-night energy this room needs.')
+    .waitFor()
+  assert.equal(await suggestion.locator('.chat-sender-name').innerText(), 'Steel DJ')
+  assert.ok(await suggestion.locator('time.chat-time').innerText(), 'the suggestion has a time')
   assert.equal(
-    await hostPage.locator('.recommendation').getByText('Based on your shared listening').count(),
+    await suggestion.getByText('Based on your shared listening').count(),
     0,
     'a suggestion never draws on listening evidence',
   )
-  await hostPage.locator('.recommendation').getByText('Resolved on Spotify').waitFor()
   for (const listening of ['Red Lights', 'Spotify Song', 'Two Past Midnight'])
     assert.equal(
       modelBody.includes(listening),
       false,
       `listening data (${listening}) must not be sent to the model`,
     )
-  // The card's Queue button adds the DJ's pick to the end of Coming up and
-  // never interrupts the current song.
-  await hostPage.getByRole('button', { name: 'Queue Two Past Midnight' }).click()
+  // The + adds the DJ's pick to the end of Coming up and never interrupts
+  // the current song; it then shows a tick.
+  await suggestion.getByRole('button', { name: 'Add Two Past Midnight to the queue' }).click()
   await hostPage.getByText('Steel DJ added Two Past Midnight to Coming up.').waitFor()
+  await suggestion.getByRole('button', { name: 'Added Two Past Midnight' }).waitFor()
   await hostPage.locator('.queue .track').last().getByText('Two Past Midnight').waitFor()
-  assert.equal(await hostPage.locator('.recommendation').count(), 0)
   await expectCover(hostPage, redCover)
   assert.equal(playRequests, 1, 'queuing a suggestion must not start or change playback')
   await hostPage.waitForTimeout(1000) // let a wrongly fired skip POST land
@@ -1448,12 +1457,23 @@ try {
     .getByText('Smooth sounds coming right up! Check out this track.')
     .waitFor()
 
-  // 6. Action card: Queue suggestion queues through user-confirmed flow
-  await hostPage.locator('.chat-action-card').waitFor()
-  await hostPage.locator('.chat-action-card').getByText('Sun Room').waitFor()
-  await hostPage.locator('.chat-action-card').getByText('Mira Lane').waitFor()
-  await hostPage.getByRole('button', { name: 'Queue suggestion' }).click()
-  await hostPage.getByRole('button', { name: 'Queued' }).waitFor()
+  // 6. Suggestions live only inside the DJ's chat message: a song the reply
+  // only attached still shows there as a + line, and no separate card is
+  // ever drawn below it, for the host or a guest.
+  await guestPage
+    .locator('.chat-message-dj', { hasText: 'Smooth sounds coming right up!' })
+    .last()
+    .getByText('"Sun Room" – Mira Lane')
+    .waitFor()
+  assert.equal(await hostPage.locator('.chat-action-card').count(), 0)
+  assert.equal(await guestPage.locator('.chat-action-card').count(), 0)
+  assert.equal(await hostPage.getByRole('button', { name: 'Queue suggestion' }).count(), 0)
+  // The suggested song is a + line in the message; the host queues it there.
+  await hostPage
+    .locator('.chat-message-dj', { hasText: 'Smooth sounds coming right up!' })
+    .last()
+    .getByRole('button', { name: 'Add Sun Room to the queue' })
+    .click()
   await hostPage.locator('.queue').getByText('Sun Room').waitFor()
 
   // 6b. Songs in a DJ list get a + that anyone can use; albums and other
@@ -2051,24 +2071,24 @@ try {
   await hostPage.locator('.hero h1').getByText('Red Lights').waitFor()
   assert.equal(playRequests, playsBeforeShortSongs + 3, 'each song started exactly once')
 
-  // Red Lights' comment carries the DJ's cover pick as a chat card (not
-  // voiced); the host can queue it.
-  const coverCard = hostPage.locator('.chat-message-dj', {
+  // Red Lights' comment carries the DJ's cover pick inside the message (not
+  // voiced); no card is drawn under it.
+  const redLightsComment = hostPage.locator('.chat-message-dj', {
     hasText: 'Here comes Red Lights by The Afterhours!',
   })
-  await coverCard
-    .locator('.chat-action-card')
-    .getByText('DJ Cover Pick')
-    .waitFor({ timeout: 10000 })
-  await coverCard.getByText('Cover Song').waitFor()
-  await coverCard.getByText('Originally by Original Band (1999)').waitFor()
+  await redLightsComment.first().waitFor({ timeout: 10000 })
+  assert.equal(await redLightsComment.locator('.chat-action-card').count(), 0)
+  assert.equal(await hostPage.getByText('DJ Cover Pick').count(), 0)
+  // The DJ's cover pick is a + line inside the comment; the host queues it.
+  const coverLine = redLightsComment.locator('li', { hasText: 'Cover Song' }).last()
+  await coverLine.getByText('(a Original Band cover, 1999)').waitFor({ timeout: 10000 })
+  await coverLine.getByRole('button', { name: 'Add Cover Song to the queue' }).click()
+  await coverLine.getByRole('button', { name: 'Added Cover Song' }).waitFor()
+  await hostPage.locator('.queue .track').getByText('Cover Song').first().waitFor()
   assert.ok(
     !renderedVoices.some((text) => text.includes('Cover Song')),
     'the cover is never voiced',
   )
-  await coverCard.getByRole('button', { name: 'Queue cover' }).click()
-  await coverCard.getByRole('button', { name: 'Queued' }).waitFor()
-  await hostPage.locator('.queue .track').getByText('Cover Song').first().waitFor()
   setConfigForTesting({ dj: { commentaryIntervalMs: 0 }, cache: noCache })
 
   // MU0b: a pre-scope-expansion session gets honest labelling and a re-consent prompt,

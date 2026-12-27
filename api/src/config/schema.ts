@@ -1,3 +1,4 @@
+import { LOG_LEVELS } from '../logging/types.ts'
 import { z } from 'zod'
 import {
   SPOTIFY_SEARCH_MAX_LIMIT,
@@ -62,6 +63,8 @@ export const configSchema = z
         host: z.string().min(1),
         port: z.number().int().min(0).max(65535),
         logFormat: z.enum(['json', 'pretty']),
+        // The least severe log level written; trace adds the DJ picker's detail.
+        logLevel: z.enum(LOG_LEVELS),
       })
       .strict(),
     database: z
@@ -111,6 +114,8 @@ export const configSchema = z
         openRouterTimeoutMs: positiveInt,
         // How long a DJ pick waits for the AI before the genre-search fallback.
         pickTimeoutMs: positiveInt,
+        // How long a suggestion waits for the DJ's line on why, before a plain line.
+        pitchTimeoutMs: positiveInt,
         // Global kill-switch; a tier must also enable the feature.
         playlistEvidenceEnabled: z.boolean(),
         // Songs the DJ keeps queued behind people's requests.

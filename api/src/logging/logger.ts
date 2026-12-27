@@ -1,5 +1,6 @@
 import { getLogContext } from './context.ts'
 import { redact } from './redaction.ts'
+import { LOG_LEVELS } from './types.ts'
 import type {
   CreateLoggerOptions,
   LogBindings,
@@ -79,6 +80,8 @@ function formatRecord(record: LogRecord, format: LogFormat): string {
 
 export function createLogger(options: CreateLoggerOptions): Logger {
   const format = options.format ?? 'json'
+  const minLevel = options.level ?? 'debug'
+  const lowest = LOG_LEVELS.indexOf(minLevel)
   const sink = options.sink ?? consoleSink()
   const baseBindings: LogBindings = {
     ...(options.bindings ?? {}),
@@ -86,6 +89,7 @@ export function createLogger(options: CreateLoggerOptions): Logger {
   }
 
   const emit = (level: LogLevel, msg: string, fields?: LogFields) => {
+    if (LOG_LEVELS.indexOf(level) < lowest) return
     const context = getLogContext() ?? {}
     const safeFields = prepareFields(fields)
     const record: LogRecord = {
@@ -110,6 +114,9 @@ export function createLogger(options: CreateLoggerOptions): Logger {
   }
 
   const logger: Logger = {
+    trace(msg, fields) {
+      emit('trace', msg, fields)
+    },
     debug(msg, fields) {
       emit('debug', msg, fields)
     },
@@ -129,6 +136,7 @@ export function createLogger(options: CreateLoggerOptions): Logger {
         env: options.env,
         component: component ?? (baseBindings.component as string | undefined),
         format,
+        level: minLevel,
         sink,
         bindings: { ...baseBindings, ...rest, ...(component ? { component } : {}) },
       })

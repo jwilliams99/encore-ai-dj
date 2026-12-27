@@ -12,7 +12,7 @@ import {
 import type { CoverScout } from './dj/covers.ts'
 import type { DjPicker, PickRequest } from './dj/picks.ts'
 import { createAuth } from './auth.ts'
-import { createApi, type PlayerTokenBucket } from './api.ts'
+import { createApi, type PlayerTokenBucket, type SuggestionPitch } from './api.ts'
 import { createDb, createDbConfig, getDb, closeDb } from './db/connection.ts'
 import { KnexAccountRepository, type AccountRepository } from './repositories/account-repository.ts'
 import {
@@ -48,6 +48,7 @@ function setup(
     packager?: SongPackager
     covers?: CoverScout
     picker?: DjPicker
+    pitch?: SuggestionPitch
     logger?: Logger
   } = {},
 ) {
@@ -113,6 +114,7 @@ function setup(
     logger: options.logger,
     covers: options.covers,
     picker: options.picker,
+    pitch: options.pitch,
     listeningEventRepo,
   })
   return {
@@ -2966,6 +2968,7 @@ test('the AI DJ picks the queue song first; the genre search is only the fallbac
         reason: 'Pure pop punk joy.',
       }
     },
+    warm: () => {},
     reset: () => true,
   }
   const genreSearches: string[] = []
@@ -3039,6 +3042,7 @@ test('Ask DJ for next answers with the AI DJ pick and its in-character reason', 
       },
       reason: 'Singalong chorus incoming, mate!',
     }),
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({ picker })
@@ -3271,6 +3275,7 @@ test('a slow AI DJ pick gives way to the genre search within the request time li
     // Never answers, like an AI model that runs past the request time limit.
     // It is not cancelled: a late batch still serves the room's next picks.
     next: () => new Promise(() => {}),
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({
@@ -3439,6 +3444,7 @@ test("the DJ's picks and suggestions skip the host's muted songs and artists", a
   let aiTrack = muteTrack('ai-p', 'Nightmare', 'Polaris')
   const picker: DjPicker = {
     next: async () => ({ track: aiTrack, reason: 'Heavy.' }),
+    warm: () => {},
     reset: () => true,
   }
   const genreItems = [
@@ -3553,6 +3559,7 @@ test('the AI picker is given only the DJ, never chat, taste, history or the curr
       requests.push(request as unknown as Record<string, unknown>)
       return { track: muteTrack('mc-ai', 'Nightmare', 'Polaris') }
     },
+    warm: () => {},
     reset: () => true,
   }
   const stack = setup({ picker })
@@ -3592,6 +3599,139 @@ test('when the genre has nothing to offer, Request suggestion says so rather tha
   const none = await (await room.post('/api/party/recommendation', {})).json()
   assert.equal(none.track, undefined)
   assert.match(none.reason, /metalcore/i)
+})
+
+test("the genre search uses the listener's market and skips songs not written in Latin script", async () => {
+  const markets: (string | null)[] = []
+  const items = [
+    genreHit('ru-1', 'Наш рай', 'RECODA'),
+    genreHit('jp-1', 'Seishun', 'バンド'),
+    genreHit('mc-3', 'Fake Your Death', 'Polaris'),
+  ]
+  const stack = setup({
+    handler: async (url) => {
+      markets.push(new URL(url).searchParams.get('market'))
+      return json({ tracks: { items } })
+    },
+  })
+  const room = await blastBeatsRoom(stack, 'genre-latin-host')
+  const rotation = await (
+    await room.post('/api/party/rotation', { genre: 'metalcore', offset: 0 })
+  ).json()
+  assert.equal(rotation.track.id, 'mc-3')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.track.id, 'mc-3')
+  assert.deepEqual(markets, ['from_token'])
+})
+
+test('a genre suggestion carries the DJ’s own line on why it was chosen, given only the DJ and the song', async () => {
+  const asked: Record<string, unknown>[] = []
+  const pitch: SuggestionPitch = async (input) => {
+    asked.push(input as unknown as Record<string, unknown>)
+    return 'Polaris keep the riffs tight and the chorus huge. Perfect for lifting the room.'
+  }
+  const stack = setup({
+    pitch,
+    handler: async () => json({ tracks: { items: [genreHit('mc-4', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-pitch-host')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(
+    suggestion.reason,
+    'Polaris keep the riffs tight and the chorus huge. Perfect for lifting the room.',
+  )
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].dj, 'DJ Blast Beats')
+  assert.equal((asked[0].track as { id: string }).id, 'mc-4')
+  for (const key of ['taste', 'recent', 'current', 'history', 'messages'])
+    assert.equal(key in asked[0], false, `a suggestion pitch must not carry ${key}`)
+})
+
+test('a slow suggestion pitch gives way to the plain line within the request time limit', async (t) => {
+  setConfigForTesting({ dj: { pitchTimeoutMs: 50 } })
+  t.after(resetConfigForTesting)
+  const stack = setup({
+    // Never answers, like an AI model that runs past the request time limit.
+    pitch: () => new Promise(() => {}),
+    handler: async () => json({ tracks: { items: [genreHit('mc-5', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-slow-pitch-host')
+  const started = Date.now()
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.track.id, 'mc-5')
+  assert.equal(suggestion.reason, 'Keeping the vibe going with Masochist by Polaris.')
+  assert.ok(Date.now() - started < 2000, 'the suggestion does not wait on the pitch')
+})
+
+test("the DJ's batch warms when a room opens and when its DJ changes", async () => {
+  const warmed: { roomId: string; dj: string }[] = []
+  const picker: DjPicker = {
+    next: async () => null,
+    warm: (input) => void warmed.push(input),
+    reset: () => true,
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'warm-host')
+  const keys = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
+  assert.equal(warmed.length, 1, 'opening a room warms its DJ')
+  assert.equal(warmed[0].dj, 'Rusty')
+  const roomId = warmed[0].roomId
+  const party = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie, token: keys.guest }))
+  ).json()
+  assert.equal(party.id, roomId)
+  // Switching DJ warms the new DJ; a request that keeps the DJ does not.
+  await stack.api(
+    makeRequest('/api/party/current', {
+      method: 'POST',
+      cookie: host.sessionCookie,
+      token: keys.guest,
+      body: { dj: 'Gigi', revision: party.revision },
+    }),
+  )
+  assert.deepEqual(warmed.slice(1), [{ roomId, dj: 'Gigi' }])
+})
+
+test('Request suggestion traces each step: the AI pick, the genre search and the pitch', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const picker: DjPicker = { next: async () => null, warm: () => {}, reset: () => true }
+  const stack = setup({
+    picker,
+    logger,
+    pitch: async () => 'Fits the room.',
+    handler: async () => json({ tracks: { items: [genreHit('mc-6', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-trace-host')
+  await room.post('/api/party/recommendation', {})
+  const records = sink.lines.map((line) => JSON.parse(line))
+  const pick = records.find((record) => record.msg === 'dj_proactive_pick')
+  assert.equal(pick?.level, 'trace')
+  assert.equal(pick.source, 'fallback')
+  assert.equal(pick.dj, 'DJ Blast Beats')
+  assert.equal(pick.track_id, 'mc-6')
+  assert.equal(typeof pick.model_ms, 'number')
+  assert.equal(typeof pick.genre_ms, 'number')
+  const pitched = records.find((record) => record.msg === 'suggestion_pitch')
+  assert.equal(pitched?.outcome, 'ai')
+  assert.equal(typeof pitched.ms, 'number')
+})
+
+test('a model pick keeps its own reason and asks for no extra pitch', async () => {
+  let pitched = 0
+  const picker: DjPicker = {
+    next: async () => ({
+      track: muteTrack('mc-ai2', 'Nightmare', 'Polaris'),
+      reason: 'A modern classic.',
+    }),
+    warm: () => {},
+    reset: () => true,
+  }
+  const stack = setup({ picker, pitch: async () => (pitched++, 'unused') })
+  const room = await blastBeatsRoom(stack, 'genre-model-reason-host')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.reason, 'A modern classic.')
+  assert.equal(pitched, 0)
 })
 
 test("guests see the room DJ's genre, never its prompt, and it follows a DJ switch", async () => {

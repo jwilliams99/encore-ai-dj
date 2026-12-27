@@ -5,6 +5,8 @@ import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
 import { resetConfigForTesting } from '../config/index.ts'
+import { MemoryLookupCache } from '../cache/lookup-cache.ts'
+import { createLogger, createMemorySink } from '../logging/index.ts'
 
 const track = (id: string, title: string, artist: string): RoomTrack => ({
   id,
@@ -52,15 +54,15 @@ test('the DJ picks only fit-checked songs confirmed on Spotify, one batch for se
       ideas.flatMap((idea, index) => (idea.genre === 'pop punk' ? [index] : [])),
     find,
   })
-  const picks = []
-  for (let i = 0; i < 3; i++) picks.push(await picker.next(request()))
+  const picks = [await picker.next(request())]
+  assert.equal(asked, 1, 'one AI batch')
+  for (let i = 0; i < 2; i++) picks.push(await picker.next(request()))
   assert.deepEqual(
     picks.map((pick) => pick?.track.id),
     ['b182', 'nfg', 'sum'],
     'Africa is off-style and the made-up song is not on Spotify',
   )
   assert.equal(picks[0]?.reason, 'A classic!')
-  assert.equal(asked, 1, 'one AI batch fills several queue slots')
 })
 
 test('songs already played, queued or muted are never picked again', async () => {
@@ -190,4 +192,236 @@ test("the DJ skips ideas on the host's mute list and moves to the next", async (
     request({ allowed: (t) => t.artist !== 'blink-182' && t.id !== 'toto' }),
   )
   assert.equal(pick?.track.id, 'nfg')
+})
+
+test('warming builds the batch ahead of the first pick, and only once while it is fresh', async () => {
+  let asked = 0
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      await gate
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  release()
+  const pick = await picker.next(request())
+  assert.equal(pick?.track.id, 'b182', 'the first pick comes from the warmed batch')
+  assert.equal(asked, 1, 'warming twice and picking asks the AI once')
+  // A warm for another DJ builds that DJ's batch.
+  picker.warm({ roomId: 'r1', dj: 'DJ Other' })
+  await picker.next(request({ dj: 'DJ Other' }))
+  assert.equal(asked, 2)
+})
+
+test('a warm that fails is quiet and the next pick still asks', async () => {
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) throw new Error('AI down')
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    clock: (() => {
+      let now = 0
+      return () => (now += 120_000)
+    })(),
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 2)
+})
+
+test('batches are kept in the shared cache, so a restarted server picks up where it left off', async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const deps = {
+    ideas: async () => {
+      asked++
+      return popPunk
+    },
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  }
+  const before = createDjPicker(deps)
+  assert.equal((await before.next(request()))?.track.id, 'b182')
+  // A new picker (a restart) with the same cache continues the batch.
+  const after = createDjPicker(deps)
+  assert.equal(
+    (await after.next(request()))?.track.id,
+    'toto',
+    'the next idea, not the first again',
+  )
+  assert.equal(asked, 1, 'the restart does not ask the AI again')
+  // Another DJ in the same room has its own cached batch.
+  await after.next(request({ dj: 'DJ Other' }))
+  assert.equal(asked, 2)
+})
+
+test('reset forgets the cached batch too', async () => {
+  const cache = new MemoryLookupCache()
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  })
+  await picker.next(request())
+  await picker.reset('r1')
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 2)
+})
+
+test('trace logs show how long a batch took, what the fit check kept and why ideas were passed over', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const picker = createDjPicker({
+    ideas: async () => popPunk,
+    // The fit check rejects TOTO's "Africa".
+    fits: async ({ ideas }) =>
+      ideas.flatMap((idea, index) => (idea.genre === 'pop punk' ? [index] : [])),
+    find,
+    logger,
+  })
+  // blink-182 was already played; the made-up song is not on Spotify.
+  const pick = await picker.next(request({ excluded: new Set(['b182']) }))
+  assert.equal(pick?.track.id, 'nfg')
+  const records = sink.lines.map((line) => JSON.parse(line))
+  assert.ok(records.every((record) => record.level === 'trace'))
+  const byMsg = (msg: string) => records.filter((record) => record.msg === msg)
+  const built = byMsg('dj_batch_built')[0]
+  assert.equal(built.room_id, 'r1')
+  assert.equal(built.dj, 'DJ Pop punk')
+  assert.equal(built.ideas, 5)
+  assert.equal(built.fitting, 4)
+  assert.equal(typeof built.ideas_ms, 'number')
+  assert.equal(typeof built.fit_ms, 'number')
+  assert.deepEqual(
+    byMsg('dj_batch_idea_skipped').map((record) => [record.title, record.artist, record.reason]),
+    [['All the Small Things', 'blink-182', 'excluded']],
+  )
+  const picked = byMsg('dj_batch_pick')[0]
+  assert.equal(picked.track_id, 'nfg')
+  assert.equal(picked.ideas_left, 2)
+  assert.equal(picked.source, 'ai')
+  // The next pick skips the song Spotify does not have.
+  await picker.next(request({ excluded: new Set(['b182', 'nfg']) }))
+  assert.ok(
+    byMsgAfter(sink, 'dj_batch_idea_skipped').some(
+      (record) => record.title === 'Not A Real Song' && record.reason === 'not_on_spotify',
+    ),
+  )
+})
+
+test('trace logs say where a batch came from and when a warm or the AI gives nothing', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const cache = new MemoryLookupCache()
+  const deps = {
+    ideas: async () => popPunk,
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    logger,
+  }
+  await createDjPicker(deps).next(request())
+  sink.clear()
+  await createDjPicker(deps).next(request())
+  const msgs = sink.lines.map((line) => JSON.parse(line).msg)
+  assert.ok(msgs.includes('dj_batch_from_cache'), 'a restarted picker says it used the cache')
+  sink.clear()
+  const empty = createDjPicker({ ideas: async () => [], fits: async () => [], find, logger })
+  empty.warm({ roomId: 'r2', dj: 'DJ Pop punk' })
+  await empty.next(request({ roomId: 'r2' }))
+  const records = sink.lines.map((line) => JSON.parse(line))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_warm_started'))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_empty' && record.ideas === 0))
+  assert.ok(records.some((record) => record.msg === 'dj_batch_backoff'))
+})
+
+function byMsgAfter(sink: { lines: string[] }, msg: string) {
+  return sink.lines.map((line) => JSON.parse(line)).filter((record) => record.msg === msg)
+}
+
+// Eight resolvable ideas in two batches of four.
+const firstFour: PickIdea[] = [
+  { title: 'All the Small Things', artist: 'blink-182' },
+  { title: 'My Friends Over You', artist: 'New Found Glory' },
+  { title: 'Fat Lip', artist: 'Sum 41' },
+  { title: 'Lost Cause', artist: 'Stand Atlantic' },
+]
+const nextFour: PickIdea[] = [
+  // A repeat of an idea still waiting in the batch is dropped.
+  { title: 'Lost Cause', artist: 'Stand Atlantic' },
+  { title: 'Africa', artist: 'TOTO' },
+]
+
+test('when the batch runs low it tops up in the background, and picks never wait for it', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  let asked = 0
+  let release: () => void = () => {}
+  const second = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) return firstFour
+      await second
+      return nextFour
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    logger,
+  })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal(asked, 1, 'three ideas left: no top-up yet')
+  assert.equal((await picker.next(request()))?.track.id, 'nfg')
+  assert.equal(asked, 2, 'two ideas left: the top-up starts')
+  // The top-up is still waiting on the AI, yet the next pick is immediate.
+  assert.equal((await picker.next(request()))?.track.id, 'sum')
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal((await picker.next(request()))?.track.id, 'sa')
+  assert.equal((await picker.next(request()))?.track.id, 'toto', 'the topped-up idea follows')
+  const msgs = sink.lines.map((line) => JSON.parse(line))
+  const started = msgs.find((record) => record.msg === 'dj_batch_top_up_started')
+  assert.equal(started?.ideas_left, 2)
+  const done = msgs.find((record) => record.msg === 'dj_batch_topped_up')
+  assert.equal(done?.added, 1, 'the repeat of Lost Cause was dropped')
+})
+
+test('a batch that runs dry during a top-up waits for it instead of asking the AI again', async () => {
+  let asked = 0
+  let release: () => void = () => {}
+  const second = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      if (asked === 1) return firstFour.slice(0, 2)
+      await second
+      return [
+        { title: 'Africa', artist: 'TOTO' },
+        { title: 'Fat Lip', artist: 'Sum 41' },
+        { title: 'Lost Cause', artist: 'Stand Atlantic' },
+        { title: 'Not A Real Song', artist: 'Sum 41' },
+      ]
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
+  assert.equal((await picker.next(request()))?.track.id, 'nfg')
+  const waiting = picker.next(request())
+  release()
+  assert.equal((await waiting)?.track.id, 'toto')
+  assert.equal(asked, 2, 'one top-up, not a second AI call')
 })

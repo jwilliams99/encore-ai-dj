@@ -58,6 +58,7 @@ import {
   MAX_LIKE_EVENTS_PER_PAGE,
 } from '@encore/contracts'
 import { config } from './config/index.ts'
+import { suggestionPitchTemplate } from './dj/conversational.ts'
 import { type Blocklist, artistKey, loadBlocklist } from './dj/blocklist.ts'
 import {
   InMemoryMutedArtistRepository,
@@ -187,9 +188,20 @@ export type ApiOptions = {
   covers?: CoverScout
   // The AI DJ's picks for the queue (genre search is the fallback).
   picker?: DjPicker
+  // The DJ's line on why a genre-search suggestion suits the room.
+  pitch?: SuggestionPitch
   // Where the API's own warnings go (defaults to the JSON log on stdout).
   logger?: Logger
 }
+
+// A sentence or two, in the DJ's voice, on why `track` suits the room. Given
+// only the DJ and the song: no chat, listening taste or room history.
+export type SuggestionPitch = (input: {
+  roomId: string
+  roomOwnerId: string
+  dj: string
+  track: RoomTrack
+}) => Promise<string>
 
 // A slow AI pick gives way to the fallback in time (null after
 // dj.pickTimeoutMs). It is not cancelled, so its late batch of ideas serves
@@ -289,6 +301,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       env: config().server.env,
       component: 'api',
       format: config().server.logFormat,
+      level: config().server.logLevel,
     })
   // Why a proactive DJ pick failed, alongside the request's 502 line.
   const logPickFailure = (route: string, err: unknown) => {
@@ -360,7 +373,11 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     const allowed = (track: { id: string; artist: string }) => !blocklist.blocks(track)
     const queued = await queueRepo.getRequests(room.id, room.dj)
     const genre = searchGenreFor(await djStyleFor(room.ownerId, room.dj))
+    // Trace: where the pick came from and how long each step took.
+    const traced = { room_id: room.id, dj: room.dj, genre }
+    let modelMs: number | undefined
     if (options.picker) {
+      const modelStarted = clock()
       const records = await roomTrackRepo.findByRoom(room.id)
       const excluded = new Set([
         ...records.map((record) => record.id),
@@ -372,8 +389,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         blocklist,
         log,
       )
+      modelMs = clock() - modelStarted
       if (pick) {
         const track = roomTrackSchema.parse(pick.track)
+        log.trace('dj_proactive_pick', {
+          ...traced,
+          source: 'model',
+          track_id: track.id,
+          model_ms: modelMs,
+        })
         return {
           genre,
           pick: { track, ...(pick.reason ? { reason: pick.reason } : {}), source: 'model' },
@@ -393,6 +417,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       ...(room.currentTrack ? [room.currentTrack] : []),
     ])
     let result = null
+    const genreStarted = clock()
     try {
       const { genrePageSize } = config().providers
       for (let page = 0; page < ROTATION_WINDOW && !result; page += genrePageSize) {
@@ -402,6 +427,13 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (err instanceof SpotifyRateLimitError || err instanceof SpotifySearchError) throw err
       throw new Error('Genre search unavailable', { cause: err })
     }
+    log.trace('dj_proactive_pick', {
+      ...traced,
+      source: result ? 'fallback' : 'none',
+      ...(result ? { track_id: result.id } : {}),
+      ...(modelMs === undefined ? {} : { model_ms: modelMs }),
+      genre_ms: clock() - genreStarted,
+    })
     return {
       genre,
       pick: result ? { track: roomTrackSchema.parse(result), source: 'fallback' } : null,
@@ -550,21 +582,52 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     const room = await roomRepo.findById(roomId)
     return room && (await roomAccessId(room, accountId, invitationRepo, clock())) ? room : null
   }
+  // A genre-search pick has no reason of its own: the DJ says why it fits,
+  // or a plain line when the AI is unavailable.
+  const suggestionReason = async (room: RoomRecord, track: RoomTrack): Promise<string> => {
+    const plain = suggestionPitchTemplate(track)
+    if (!options.pitch) return plain
+    // The pick may already have used most of the request's time: a slow
+    // line gives way to the plain one rather than failing the request.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeoutMs = config().dj.pitchTimeoutMs
+    const started = clock()
+    const traced = (outcome: string) =>
+      log.trace('suggestion_pitch', {
+        room_id: room.id,
+        dj: room.dj,
+        track_id: track.id,
+        outcome,
+        ms: clock() - started,
+      })
+    let timedOut = false
+    const deadline = new Promise<string>((resolve) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        log.warn('suggestion_pitch_timed_out', { timeout_ms: timeoutMs })
+        resolve('')
+      }, timeoutMs)
+    })
+    try {
+      const line = (
+        await Promise.race([
+          options.pitch({ roomId: room.id, roomOwnerId: room.ownerId, dj: room.dj, track }),
+          deadline,
+        ])
+      ).trim()
+      traced(timedOut ? 'timeout' : line ? 'ai' : 'plain')
+      return line || plain
+    } catch (err) {
+      traced('failed')
+      log.warn('suggestion_pitch_failed', { error: (err as Error).message })
+      return plain
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   // Recommendation responses are recorded as pending acceptances for the room
   // before they are returned, so POST /api/party/current can attribute them.
-  const respondRecommendation = (roomId: string, given: Recommendation, nowMs: number) => {
-    // Fallback reasons are diagnostics: log them, and give listeners a line
-    // the DJ would actually say.
-    let recommendation = given
-    if (given.source === 'fallback') {
-      console.info(`Encore: DJ fallback pick: ${given.reason}`)
-      recommendation = {
-        ...given,
-        reason: given.track
-          ? `Keeping the vibe going with ${given.track.title} by ${given.track.artist}.`
-          : 'Keeping the vibe going.',
-      }
-    }
+  const respondRecommendation = (roomId: string, recommendation: Recommendation, nowMs: number) => {
     pendingRecommendations.set(roomId, {
       trackId: recommendation.track?.id ?? recommendation.trackId,
       expires: nowMs + config().rooms.pendingRecommendationTtlMs,
@@ -1210,6 +1273,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
             maxTotal: config().rooms.maxTotalActive,
           },
         )
+        // Have the DJ's song ideas ready before the first pick asks for them.
+        options.picker?.warm({ roomId: created.id, dj: created.dj })
         if (reuseLatest) return Response.json(await partyState(created))
         if (parsed.data.current) {
           await roomTrackRepo.upsert(created.id, parsed.data.current, 'seed', account.id)
@@ -1424,7 +1489,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         }
         return missing()
       }
-      if (dj !== room.dj) pendingRecommendations.delete(room.id)
+      if (dj !== room.dj) {
+        pendingRecommendations.delete(room.id)
+        options.picker?.warm({ roomId: room.id, dj })
+      }
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';
       // the room-track entry source stays within its seed/host/request union.
@@ -1613,6 +1681,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         })
       }
       const { track } = pick
+      const reason = pick.reason || (await suggestionReason(room, track))
       return respondRecommendation(
         room.id,
         {
@@ -1623,9 +1692,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           previewUrl: track.previewUrl ?? null,
           track,
           dj: room.dj,
-          reason: (
-            pick.reason || `Here's one for the room: ${track.title} by ${track.artist}.`
-          ).slice(0, MAX_DJ_REASON_LENGTH),
+          reason: reason.slice(0, MAX_DJ_REASON_LENGTH),
           evidenceIds: [],
           source: pick.source,
           revision: room.revision,

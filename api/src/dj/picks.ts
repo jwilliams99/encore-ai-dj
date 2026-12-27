@@ -1,5 +1,7 @@
 import { MAX_TOTAL_ACTIVE_ROOMS, type RoomTrack } from '@encore/contracts'
 import { creditIncludes, normaliseTitle } from './covers.ts'
+import type { LookupCache } from '../cache/lookup-cache.ts'
+import type { Logger } from '../logging/index.ts'
 
 /**
  * AI DJ picks: the DJ chooses the music. When the queue needs a song, the AI
@@ -9,7 +11,10 @@ import { creditIncludes, normaliseTitle } from './covers.ts'
  * exact artist, and a separate fit check rejects anything off-style before it
  * can be queued. One batch fills several queue slots.
  *
- * Batches live in memory per room and DJ; a restart simply asks again.
+ * Batches live in memory per room and DJ, and in the shared cache when one
+ * is given, so a restart carries on with the batch instead of asking again.
+ * A room can warm its batch ahead of the first pick (on opening, or when its
+ * DJ changes), so that pick need not wait on the AI.
  */
 
 export type PickIdea = { title: string; artist: string; genre?: string; reason?: string }
@@ -34,18 +39,33 @@ export type DjPickerDeps = {
   fits: (input: { roomId: string; dj: string; ideas: PickIdea[] }) => Promise<number[] | null>
   // The Spotify recording of `title` by `artist`, or null.
   find: (title: string, artist: string) => Promise<RoomTrack | null>
+  // Where batches outlive a restart (Redis or memory). Optional.
+  cache?: LookupCache
+  // Trace-level detail on every batch and pick (written when LOG_LEVEL=trace).
+  logger?: Logger
 }
 
 const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
 const BATCH_TTL_MS = 30 * 60 * 1000
 // After a batch yields nothing, wait before asking the AI again.
 const EMPTY_BACKOFF_MS = 60 * 1000
+// With this few ideas left, the next batch is fetched in the background, so
+// a pick never has to wait on the AI.
+const TOP_UP_AT = 2
 
 type Batch = { dj: string; ideas: PickIdea[]; at: number }
-type RoomState = { batch?: Batch; emptyAt?: number; busy?: Promise<DjPick | null> }
+type RoomState = {
+  batch?: Batch
+  emptyAt?: number
+  busy?: Promise<null>
+  // The background top-up in flight, if any.
+  topUp?: Promise<void>
+}
 
 export function createDjPicker(deps: DjPickerDeps) {
   const clock = deps.clock ?? Date.now
+  const trace = (msg: string, request: { roomId: string; dj: string }, fields = {}) =>
+    deps.logger?.trace(msg, { room_id: request.roomId, dj: request.dj, ...fields })
   const rooms = new Map<string, RoomState>()
 
   const roomState = (roomId: string) => {
@@ -62,64 +82,222 @@ export function createDjPicker(deps: DjPickerDeps) {
   // check. A proactive pick knows only the DJ: no chat, taste or history.
   // Songs the room already had are dropped after they resolve (excluded).
   const refill = async (state: RoomState, request: PickRequest) => {
+    const started = clock()
     const ideas = ((await deps.ideas(request)) ?? []).filter(
       (idea) => idea.title.trim() && idea.artist.trim(),
     )
-    if (ideas.length === 0) return []
+    const ideasMs = clock() - started
+    if (ideas.length === 0) {
+      trace('dj_batch_empty', request, { reason: 'no_ideas', ideas: 0, ideas_ms: ideasMs })
+      return []
+    }
+    const fitStarted = clock()
     const fitting = await deps.fits({ roomId: request.roomId, dj: request.dj, ideas })
+    const fitMs = clock() - fitStarted
     // Without a fit check nothing is trusted: the room falls back to its genre.
-    if (!fitting) return []
-    return ideas.filter((_, index) => fitting.includes(index))
+    if (!fitting) {
+      trace('dj_batch_empty', request, {
+        reason: 'no_fit_check',
+        ideas: ideas.length,
+        ideas_ms: ideasMs,
+        fit_ms: fitMs,
+      })
+      return []
+    }
+    const kept = ideas.filter((_, index) => fitting.includes(index))
+    trace(kept.length ? 'dj_batch_built' : 'dj_batch_empty', request, {
+      ...(kept.length ? {} : { reason: 'none_fit' }),
+      ideas: ideas.length,
+      fitting: kept.length,
+      ideas_ms: ideasMs,
+      fit_ms: fitMs,
+      rejected: ideas
+        .filter((_, index) => !fitting.includes(index))
+        .map((idea) => `${idea.title} – ${idea.artist}`),
+    })
+    return kept
+  }
+
+  const cacheKey = (roomId: string) => `encore:v1:dj-batch:${roomId}`
+  const isFresh = (batch: Batch | undefined, dj: string, now: number): batch is Batch =>
+    !!batch && batch.dj === dj && now - batch.at < BATCH_TTL_MS && batch.ideas.length > 0
+  // Save what is left of the batch for the rest of its 30 minutes.
+  const save = async (roomId: string, batch: Batch) => {
+    if (!deps.cache) return
+    const ttlMs = Math.max(1, BATCH_TTL_MS - (clock() - batch.at))
+    await deps.cache.set(cacheKey(roomId), batch, ttlMs).catch(() => undefined)
+  }
+  const load = async (roomId: string): Promise<Batch | undefined> => {
+    if (!deps.cache) return undefined
+    const stored = await deps.cache.get<Batch | null>(cacheKey(roomId)).catch(() => null)
+    const value = stored?.hit ? stored.value : null
+    return value && typeof value.dj === 'string' && Array.isArray(value.ideas) ? value : undefined
+  }
+
+  // The room's fresh batch for the DJ: from memory, the cache, or the AI.
+  const ensureBatch = async (state: RoomState, request: PickRequest): Promise<Batch | null> => {
+    const now = clock()
+    if (!isFresh(state.batch, request.dj, now)) {
+      const stored = await load(request.roomId)
+      if (stored) {
+        state.batch = stored
+        if (isFresh(stored, request.dj, now))
+          trace('dj_batch_from_cache', request, {
+            ideas_left: stored.ideas.length,
+            age_ms: now - stored.at,
+          })
+      }
+    }
+    // Run dry while a top-up is on its way: wait for it, not a second AI call.
+    if (!isFresh(state.batch, request.dj, now) && state.topUp) {
+      await state.topUp
+      if (isFresh(state.batch, request.dj, clock())) return state.batch
+    }
+    if (isFresh(state.batch, request.dj, now)) return state.batch
+    if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) {
+      trace('dj_batch_backoff', request, { retry_in_ms: EMPTY_BACKOFF_MS - (now - state.emptyAt) })
+      return null
+    }
+    const ideas = await refill(state, request).catch((err: unknown) => {
+      trace('dj_batch_empty', request, {
+        reason: 'error',
+        error: (err as Error)?.message ?? String(err),
+      })
+      return []
+    })
+    state.batch = { dj: request.dj, ideas, at: clock() }
+    if (ideas.length === 0) {
+      state.emptyAt = clock()
+      return null
+    }
+    state.emptyAt = undefined
+    await save(request.roomId, state.batch)
+    return state.batch
+  }
+
+  const ideaKey = (idea: PickIdea) => `${normaliseTitle(idea.title)}|${idea.artist.toLowerCase()}`
+  // Fetch the next ideas in the background and add them to the end of the
+  // batch, skipping any already waiting. One top-up per room at a time.
+  const startTopUp = (state: RoomState, request: PickRequest, ideasLeft: number) => {
+    if (state.topUp) return
+    const { roomId, dj } = request
+    trace('dj_batch_top_up_started', request, { ideas_left: ideasLeft })
+    state.topUp = refill(state, { roomId, dj, excluded: new Set() })
+      .catch((err: unknown) => {
+        trace('dj_batch_empty', request, {
+          reason: 'error',
+          error: (err as Error)?.message ?? String(err),
+        })
+        return [] as PickIdea[]
+      })
+      .then(async (ideas) => {
+        const batch = state.batch
+        if (!batch || batch.dj !== dj) return
+        const waiting = new Set(batch.ideas.map(ideaKey))
+        const added = ideas.filter((idea) => !waiting.has(ideaKey(idea)))
+        if (added.length === 0) return
+        batch.ideas.push(...added)
+        batch.at = clock()
+        await save(roomId, batch)
+        trace('dj_batch_topped_up', request, {
+          added: added.length,
+          ideas_left: batch.ideas.length,
+        })
+      })
+      .finally(() => {
+        state.topUp = undefined
+      })
   }
 
   const take = async (state: RoomState, request: PickRequest): Promise<DjPick | null> => {
-    const now = clock()
-    if (
-      !state.batch ||
-      state.batch.dj !== request.dj ||
-      now - state.batch.at >= BATCH_TTL_MS ||
-      state.batch.ideas.length === 0
-    ) {
-      if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) return null
-      const ideas = await refill(state, request).catch(() => [])
-      state.batch = { dj: request.dj, ideas, at: clock() }
-      if (ideas.length === 0) {
-        state.emptyAt = clock()
-        return null
-      }
-      state.emptyAt = undefined
-    }
-    const batch = state.batch
+    const batch = await ensureBatch(state, request)
+    if (!batch) return null
     while (batch.ideas.length > 0) {
       const idea = batch.ideas.shift() as PickIdea
-      const track = await deps.find(idea.title, idea.artist).catch(() => null)
-      if (
-        !track ||
-        request.excluded.has(track.id) ||
-        (request.allowed && !request.allowed(track)) ||
-        normaliseTitle(track.title) !== normaliseTitle(idea.title) ||
-        !creditIncludes(track.artist, idea.artist)
-      )
+      let lookupFailed = false
+      const track = await deps.find(idea.title, idea.artist).catch(() => {
+        lookupFailed = true
+        return null
+      })
+      if (!track) {
+        trace('dj_batch_idea_skipped', request, {
+          title: idea.title,
+          artist: idea.artist,
+          reason: lookupFailed ? 'lookup_failed' : 'not_on_spotify',
+        })
         continue
+      }
+      const skipped = request.excluded.has(track.id)
+        ? 'excluded'
+        : request.allowed && !request.allowed(track)
+          ? 'muted'
+          : normaliseTitle(track.title) !== normaliseTitle(idea.title)
+            ? 'title_mismatch'
+            : !creditIncludes(track.artist, idea.artist)
+              ? 'artist_mismatch'
+              : null
+      if (skipped) {
+        trace('dj_batch_idea_skipped', request, {
+          title: idea.title,
+          artist: idea.artist,
+          reason: skipped,
+          found_title: track.title,
+          found_artist: track.artist,
+        })
+        continue
+      }
+      await save(request.roomId, batch)
+      trace('dj_batch_pick', request, {
+        source: 'ai',
+        track_id: track.id,
+        title: track.title,
+        artist: track.artist,
+        ideas_left: batch.ideas.length,
+      })
+      if (batch.ideas.length <= TOP_UP_AT) startTopUp(state, request, batch.ideas.length)
       return { track, ...(idea.reason ? { reason: idea.reason } : {}) }
     }
+    await save(request.roomId, batch)
+    trace('dj_batch_exhausted', request)
     return null
+  }
+
+  // One job at a time per room, so a batch is never asked for twice.
+  const queue = <T>(state: RoomState, job: () => Promise<T>): Promise<T> => {
+    const run = (state.busy ?? Promise.resolve(null)).catch(() => null).then(job)
+    state.busy = run.then(
+      () => null,
+      () => null,
+    )
+    return run
   }
 
   /** The DJ's next pick for the room, or null to fall back to the genre. */
   const next = (request: PickRequest): Promise<DjPick | null> => {
     const state = roomState(request.roomId)
-    // One pick at a time per room, so a batch is never asked for twice.
-    const previous = state.busy ?? Promise.resolve(null)
-    const run = previous.catch(() => null).then(() => take(state, request))
-    state.busy = run
-    return run
+    return queue(state, () => take(state, request))
+  }
+
+  /**
+   * Build the room's batch for `dj` in the background, so the first pick
+   * finds it ready. Nothing happens while a fresh batch exists; a failure is
+   * quiet and the next pick simply asks again.
+   */
+  const warm = (input: { roomId: string; dj: string }): void => {
+    const state = roomState(input.roomId)
+    trace('dj_batch_warm_started', input)
+    void queue(state, () =>
+      ensureBatch(state, { roomId: input.roomId, dj: input.dj, excluded: new Set() }),
+    ).catch(() => undefined)
   }
 
   /** Forget a room's batch (its DJ or style changed). */
-  const reset = (roomId: string) => rooms.delete(roomId)
+  const reset = (roomId: string) => {
+    void deps.cache?.set(cacheKey(roomId), null, 1).catch(() => undefined)
+    return rooms.delete(roomId)
+  }
 
-  return { next, reset }
+  return { next, warm, reset }
 }
 
 export type DjPicker = ReturnType<typeof createDjPicker>

@@ -4,9 +4,8 @@ import {
   isDjAddressed,
   type DjChatActionCard,
   type DjChatMessage,
-  type Party,
+  type RoomTrack,
 } from '@encore/contracts'
-import { addRequest, type QueueTarget, type RoomApiCall } from './transport.ts'
 
 export type ChatConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'disconnected'
 
@@ -48,39 +47,6 @@ export function appendDjMention(text: string, djName: string): string {
     return `${text}${mention} `
   }
   return `${text} ${mention} `
-}
-
-// djPick: a host queues the DJ's songs as DJ picks, so they join the end of
-// the queue behind people's requests. Guests cannot add DJ picks.
-export async function queueSuggestionAction(
-  callApi: RoomApiCall,
-  room: QueueTarget,
-  actionCard: DjChatActionCard,
-  options: { djPick?: boolean } = {},
-): Promise<Party> {
-  if (actionCard.type !== 'queue_suggestion' && actionCard.type !== 'cover_suggestion') {
-    throw new Error('Action card is not a queue suggestion')
-  }
-  return addRequest(callApi, room, actionCard.track, options)
-}
-
-export async function acceptRunningOrderAction(
-  callApi: RoomApiCall,
-  room: QueueTarget,
-  actionCard: DjChatActionCard,
-  options: { djPick?: boolean } = {},
-): Promise<Party> {
-  if (actionCard.type !== 'running_order') {
-    throw new Error('Action card is not a running order')
-  }
-  let latestParty: Party | null = null
-  for (const track of actionCard.tracks) {
-    latestParty = await addRequest(callApi, latestParty ?? room, track, options)
-  }
-  if (!latestParty) {
-    throw new Error('No tracks to queue in running order')
-  }
-  return latestParty
 }
 
 export type ChatClientOptions = {
@@ -311,4 +277,52 @@ export class ChatClient {
       this.options.onStatusChange?.(status)
     }
   }
+}
+
+// Where the DJ's suggestion (shown only on the host's device) sits in the
+// conversation: after every message sent at or before it.
+export function suggestionSlot(messages: readonly { createdAt: string }[], at: string): number {
+  const when = Date.parse(at)
+  return messages.filter((message) => Date.parse(message.createdAt) <= when).length
+}
+
+// "Title" – Artist, as the DJ writes songs in a list.
+export function suggestionSongLine(track: { title: string; artist: string }): string {
+  return `"${track.title}" – ${track.artist}`
+}
+
+// A song the DJ attached to its message, shown as a + line inside it.
+export type CardSong = {
+  track: RoomTrack
+  line: string
+  // A cover pick can only be queued by the host.
+  hostOnly: boolean
+}
+
+const songKey = (title: string, artist: string) =>
+  `${title}|${artist}`.toLowerCase().replace(/[^\p{L}\p{N}|]/gu, '')
+
+// The attached songs the DJ's text does not already list, as + lines for the
+// message. Nothing is drawn apart from the message.
+export function cardSongs(
+  card: DjChatActionCard | undefined,
+  listed: readonly { title: string; artist: string }[],
+): CardSong[] {
+  if (!card) return []
+  const already = new Set(listed.map((song) => songKey(song.title, song.artist)))
+  const entries: CardSong[] =
+    card.type === 'running_order'
+      ? card.tracks.map((track) => ({ track, line: suggestionSongLine(track), hostOnly: false }))
+      : card.type === 'queue_suggestion'
+        ? [{ track: card.track, line: suggestionSongLine(card.track), hostOnly: false }]
+        : [
+            {
+              track: card.track,
+              line: card.original
+                ? `${suggestionSongLine(card.track)} (a ${card.original.artist} cover${card.original.year ? `, ${card.original.year}` : ''})`
+                : suggestionSongLine(card.track),
+              hostOnly: true,
+            },
+          ]
+  return entries.filter((entry) => !already.has(songKey(entry.track.title, entry.track.artist)))
 }
