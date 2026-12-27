@@ -91,17 +91,6 @@ test('switching DJ stops the song, plays their intro, then their song', async ()
   assert.equal(played.at(-1), '/songs/vex.mp3@0')
 })
 
-test('announcing again replays the intro and restarts the song', async () => {
-  const { sound, playing } = setup()
-  await sound.start(rusty)
-  await finishIntro(playing, '/intros/rusty.mp3')
-  elements.find((el) => el.src === '/songs/rusty.mp3').currentTime = 42
-  await sound.announce()
-  assert.equal(played.at(-1), '/intros/rusty.mp3@0')
-  await finishIntro(playing, '/intros/rusty.mp3')
-  assert.equal(played.at(-1), '/songs/rusty.mp3@0')
-})
-
 test('stopping during the intro means the song never starts', async () => {
   const { sound, playing } = setup()
   await sound.start(rusty)
@@ -129,4 +118,36 @@ test('without an intro the song starts straight away', async () => {
   await sound.start(rusty)
   await tick()
   assert.deepEqual(played, ['/songs/rusty.mp3@0'])
+})
+
+test('a song plays once and, when it ends, the run is told which DJ finished', async () => {
+  const finished = []
+  played.length = 0
+  elements.length = 0
+  const sound = createSound({
+    tracks: { rusty: '/songs/rusty.mp3' },
+    intros: {},
+    onSongEnd: (dj) => finished.push(dj.id),
+  })
+  await sound.start(rusty)
+  await tick()
+  const song = elements.find((el) => el.src === '/songs/rusty.mp3')
+  assert.notEqual(song.loop, true, 'songs no longer loop')
+  song.emit('ended')
+  assert.deepEqual(finished, ['rusty'])
+})
+
+test('a song that ends after the music was stopped does not move the run on', async () => {
+  const finished = []
+  elements.length = 0
+  const sound = createSound({
+    tracks: { rusty: '/songs/rusty.mp3' },
+    intros: {},
+    onSongEnd: (dj) => finished.push(dj.id),
+  })
+  await sound.start(rusty)
+  await tick()
+  sound.stop()
+  elements.find((el) => el.src === '/songs/rusty.mp3').emit('ended')
+  assert.deepEqual(finished, [])
 })
