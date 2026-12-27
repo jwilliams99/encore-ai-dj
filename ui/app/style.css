@@ -696,13 +696,6 @@ nav button.soon:first-of-type {
   }
 }
 
-/* The DJ's suggested next song, shown as a DJ message in the chat */
-.recommendation .spotify-resolved-badge {
-  margin: 0;
-}
-.recommendation .spotify-resolved-badge a {
-  color: var(--muted);
-}
 .end-party {
   display: flex;
   align-items: center;

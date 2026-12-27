@@ -82,18 +82,6 @@ export function inviteToken(hash: string): string | null {
   return token && /^[\w-]{32}$/.test(token) ? token : null
 }
 
-export function recommendationSourceLabel(source: 'model' | 'fallback'): string {
-  return source === 'model' ? 'DJ pick' : 'Keeping the vibe going'
-}
-
-// Listener-facing: says the pick drew on their shared listening, or nothing.
-export function recommendationEvidenceLabel(
-  source: 'model' | 'fallback',
-  evidenceIds: readonly string[],
-): string {
-  return source === 'model' && evidenceIds.length > 0 ? 'Based on your shared listening' : ''
-}
-
 // "Next" plays the first queued request — there is no fictional auto-rotation.
 export function nextTrack(requestTracks: readonly RoomTrack[]): RoomTrack | undefined {
   return requestTracks[0]

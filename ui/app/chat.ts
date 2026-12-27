@@ -312,3 +312,15 @@ export class ChatClient {
     }
   }
 }
+
+// Where the DJ's suggestion (shown only on the host's device) sits in the
+// conversation: after every message sent at or before it.
+export function suggestionSlot(messages: readonly { createdAt: string }[], at: string): number {
+  const when = Date.parse(at)
+  return messages.filter((message) => Date.parse(message.createdAt) <= when).length
+}
+
+// "Title" – Artist, as the DJ writes songs in a list.
+export function suggestionSongLine(track: { title: string; artist: string }): string {
+  return `"${track.title}" – ${track.artist}`
+}

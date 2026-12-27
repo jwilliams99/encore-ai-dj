@@ -198,6 +198,15 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     packager,
     covers: coverScout,
     picker: djPicker,
+    // Why a genre-search suggestion suits the room, in the DJ's voice.
+    pitch: async ({ roomId, roomOwnerId, dj, track }) =>
+      conversationalDj.suggestionPitch({
+        roomId,
+        roomOwnerId,
+        djName: dj,
+        ...(await djPersona(roomOwnerId, dj)),
+        track,
+      }),
     listeningItemRepo,
     trackPlayRepo,
     roomRepo,

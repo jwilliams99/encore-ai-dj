@@ -478,6 +478,8 @@ const encoreApi = createApi(auth, {
   fetcher: apiFetcher,
   packager,
   covers: coverScout,
+  // The DJ's line on why a genre-search suggestion suits the room.
+  pitch: async ({ track }) => `${track.artist} bring the late-night energy this room needs.`,
   openRouter: { apiKey: 'test-key', model: 'test/model' },
   metaBrainz: {
     clientId: 'mb-client',
@@ -1141,32 +1143,34 @@ try {
   genreSearches.length = 0
   suggestionSearch = true
   await hostPage.getByRole('button', { name: 'Request suggestion' }).click()
-  // The suggestion arrives as a DJ message in the chat stream.
-  await hostPage
-    .locator('.chat-pane-messages .chat-message-dj .recommendation')
-    .getByText('Two Past Midnight')
-    .first()
-    .waitFor()
+  // The suggestion arrives as a DJ message in the chat stream, like a DJ song
+  // list: the DJ's line on why, then the song with its + button.
+  const suggestion = hostPage.locator('.chat-pane-messages [data-testid="dj-suggestion"]')
+  await suggestion.getByText('"Two Past Midnight" – The Afterhours').waitFor()
   suggestionSearch = false
   assert.deepEqual(genreSearches, ['genre:"rock"'], "the search uses the DJ's genre")
+  await suggestion
+    .getByText('The Afterhours bring the late-night energy this room needs.')
+    .waitFor()
+  assert.equal(await suggestion.locator('.chat-sender-name').innerText(), 'Steel DJ')
+  assert.ok(await suggestion.locator('time.chat-time').innerText(), 'the suggestion has a time')
   assert.equal(
-    await hostPage.locator('.recommendation').getByText('Based on your shared listening').count(),
+    await suggestion.getByText('Based on your shared listening').count(),
     0,
     'a suggestion never draws on listening evidence',
   )
-  await hostPage.locator('.recommendation').getByText('Resolved on Spotify').waitFor()
   for (const listening of ['Red Lights', 'Spotify Song', 'Two Past Midnight'])
     assert.equal(
       modelBody.includes(listening),
       false,
       `listening data (${listening}) must not be sent to the model`,
     )
-  // The card's Queue button adds the DJ's pick to the end of Coming up and
-  // never interrupts the current song.
-  await hostPage.getByRole('button', { name: 'Queue Two Past Midnight' }).click()
+  // The + adds the DJ's pick to the end of Coming up and never interrupts
+  // the current song; it then shows a tick.
+  await suggestion.getByRole('button', { name: 'Add Two Past Midnight to the queue' }).click()
   await hostPage.getByText('Steel DJ added Two Past Midnight to Coming up.').waitFor()
+  await suggestion.getByRole('button', { name: 'Added Two Past Midnight' }).waitFor()
   await hostPage.locator('.queue .track').last().getByText('Two Past Midnight').waitFor()
-  assert.equal(await hostPage.locator('.recommendation').count(), 0)
   await expectCover(hostPage, redCover)
   assert.equal(playRequests, 1, 'queuing a suggestion must not start or change playback')
   await hostPage.waitForTimeout(1000) // let a wrongly fired skip POST land

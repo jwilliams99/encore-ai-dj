@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import type { DjChatMessage, DjChatActionCard, RoomTrack } from '@encore/contracts'
 import {
   mergeChatMessages,
+  suggestionSlot,
+  suggestionSongLine,
   getSenderAttribution,
   appendDjMention,
   queueSuggestionAction,
@@ -309,4 +311,33 @@ test('ChatClient lifecycle: connection, messages, typing indicator and presence'
 
   client.disconnect()
   assert.equal(connectionStatus, 'disconnected')
+})
+
+test('a DJ suggestion takes its place in the conversation by time', () => {
+  const at = (iso: string) => ({ createdAt: iso })
+  const messages = [
+    at('2026-12-27T09:00:00.000Z'),
+    at('2026-12-27T09:05:00.000Z'),
+    at('2026-12-27T09:10:00.000Z'),
+  ]
+  assert.equal(
+    suggestionSlot(messages, '2026-12-27T09:07:00.000Z'),
+    2,
+    'after the messages before it',
+  )
+  assert.equal(
+    suggestionSlot(messages, '2026-12-27T09:05:00.000Z'),
+    2,
+    'after a message at the same moment',
+  )
+  assert.equal(suggestionSlot(messages, '2026-12-27T08:00:00.000Z'), 0)
+  assert.equal(suggestionSlot(messages, '2026-12-27T09:30:00.000Z'), 3)
+  assert.equal(suggestionSlot([], '2026-12-27T09:30:00.000Z'), 0)
+})
+
+test('a DJ suggestion names its song the way DJ lists do', () => {
+  assert.equal(
+    suggestionSongLine({ title: 'Masochist', artist: 'Polaris' }),
+    '"Masochist" – Polaris',
+  )
 })

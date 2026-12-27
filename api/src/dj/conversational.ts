@@ -498,11 +498,14 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
     }
   }
 
-  // A spoken radio link about the song now starting, teasing the next one.
-  // Falls back to a factual template line when the model is unavailable, over
-  // budget or returns nothing usable, so a due comment is never lost.
-  const commentary = async (input: CommentaryInput): Promise<string> => {
-    const template = commentaryTemplate(input.track, input.next)
+  // One short line in the DJ's persona from `payload` (its task and songs).
+  // Falls back to `template` when the model is unavailable, over budget or
+  // returns nothing usable, so a due line is never lost.
+  const speakLine = async (
+    input: { roomId: string; roomOwnerId: string; djStyle?: string; djPrompt?: string | null },
+    payload: Record<string, unknown>,
+    template: string,
+  ): Promise<string> => {
     if (!openRouter.apiKey || !openRouter.model) return template
     if (!(await checkRateLimits(input.roomOwnerId, input.roomId, input.roomOwnerId))) {
       return template
@@ -512,22 +515,6 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
       djStyle: input.djStyle,
       djPrompt: input.djPrompt,
     })
-    const payload = {
-      userContext,
-      task: [
-        'Write a short spoken radio link, live on air, introducing nowPlaying in character.',
-        input.next ? 'Tease upNext in a few words.' : '',
-        'One to three sentences, under 60 words. Put it in "reply" and return no adaptation.',
-        'Do not invent specific facts such as release years, chart positions or band history unless certain.',
-        input.cueTags
-          ? 'You may use up to two bracketed delivery cues from [excited], [laughs], [pause], [whispers], [shouts].'
-          : 'Do not use bracketed delivery cues.',
-      ]
-        .filter(Boolean)
-        .join(' '),
-      nowPlaying: { title: input.track.title, artist: input.track.artist },
-      ...(input.next ? { upNext: { title: input.next.title, artist: input.next.artist } } : {}),
-    }
     try {
       const response = await fetcher('https://openrouter.ai/api/v1/chat/completions', {
         method: 'POST',
@@ -541,7 +528,7 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
           max_tokens: 300,
           messages: [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: JSON.stringify(payload) },
+            { role: 'user', content: JSON.stringify({ userContext, ...payload }) },
           ],
         }),
         signal: AbortSignal.timeout(openRouter.timeoutMs ?? config().dj.openRouterTimeoutMs),
@@ -563,6 +550,46 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
       return template
     }
   }
+
+  // A spoken radio link about the song now starting, teasing the next one.
+  const commentary = (input: CommentaryInput): Promise<string> =>
+    speakLine(
+      input,
+      {
+        task: [
+          'Write a short spoken radio link, live on air, introducing nowPlaying in character.',
+          input.next ? 'Tease upNext in a few words.' : '',
+          'One to three sentences, under 60 words. Put it in "reply" and return no adaptation.',
+          'Do not invent specific facts such as release years, chart positions or band history unless certain.',
+          input.cueTags
+            ? 'You may use up to two bracketed delivery cues from [excited], [laughs], [pause], [whispers], [shouts].'
+            : 'Do not use bracketed delivery cues.',
+        ]
+          .filter(Boolean)
+          .join(' '),
+        nowPlaying: { title: input.track.title, artist: input.track.artist },
+        ...(input.next ? { upNext: { title: input.next.title, artist: input.next.artist } } : {}),
+      },
+      commentaryTemplate(input.track, input.next),
+    )
+
+  // Why the DJ is suggesting a song: shown in chat with the song to queue.
+  // Knows only the DJ and the song, never chat, taste or room history.
+  const suggestionPitch = (input: SuggestionPitchInput): Promise<string> =>
+    speakLine(
+      input,
+      {
+        task: [
+          'You are suggesting the song in "suggestion" for the room to queue next.',
+          'In character, say why you chose it and why it suits the room, in one or two sentences, under 45 words.',
+          'Do not repeat the title and artist as a list; they are shown beside your words.',
+          'Do not invent specific facts such as release years, chart positions or band history unless certain.',
+          'Do not use bracketed delivery cues. Put it in "reply" and return no adaptation.',
+        ].join(' '),
+        suggestion: { title: input.track.title, artist: input.track.artist },
+      },
+      suggestionPitchTemplate(input.track),
+    )
 
   /**
    * Covers `artist` has recorded of other artists' songs, in the style of the
@@ -859,6 +886,7 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
   return {
     handleMessage,
     commentary,
+    suggestionPitch,
     coverIdeas,
     pickIdeas,
     pickFits,
@@ -977,6 +1005,19 @@ export type CommentaryInput = {
   track: RoomTrack
   next?: RoomTrack | null
   cueTags: boolean
+}
+
+export type SuggestionPitchInput = {
+  roomId: string
+  roomOwnerId: string
+  djName: string
+  djStyle?: string
+  djPrompt?: string | null
+  track: RoomTrack
+}
+
+export function suggestionPitchTemplate(track: RoomTrack): string {
+  return `Keeping the vibe going with ${track.title} by ${track.artist}.`
 }
 
 export function commentaryTemplate(track: RoomTrack, next?: RoomTrack | null): string {

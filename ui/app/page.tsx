@@ -75,8 +75,6 @@ import {
   spotifyLimitMessage,
   listenbrainzMessage,
   nextTrack,
-  recommendationEvidenceLabel,
-  recommendationSourceLabel,
   spotifyTrackUrl,
   dedupeRecentTracks,
   primaryArtist,
@@ -236,11 +234,11 @@ export default function Home() {
     (spotifyLimitUntil > clockNow ? spotifyLimitMessage(spotifyLimitUntil, clockNow) : '')
   const [invitation, setInvitation] = useState<{ url: string; expiresAt: number }>()
   const [busy, wait] = useState(false)
-  const [recommendation, setRecommendation] = useState<Recommendation>()
+  // The DJ's latest suggestion and when it arrived, shown in the chat.
+  const [recommendation, setRecommendation] = useState<Recommendation & { at: string }>()
   const [recommendBusy, setRecommendBusy] = useState(false)
   const [connection, setConnection] = useState<ConnectionStatus>()
   const [heroTint, setHeroTint] = useState(DEFAULT_HERO_TINT)
-  const [suggestionBusy, setSuggestionBusy] = useState(false)
   const [topUpAttempt, setTopUpAttempt] = useState(0)
   // The host's private mute list: songs and artists the DJ never picks.
   const [mutedSongs, setMutedSongs] = useState<MutedTrack[]>([])
@@ -338,7 +336,6 @@ export default function Home() {
   const requestTracks = party?.requestTracks ?? []
   const next = nextTrack(requestTracks)
   const playerTrack = currentTrack ?? (guest ? null : next)
-  const recommendedTrack = recommendation?.track
 
   // A late response must not reopen a closed room or replace a newer revision.
   function applyRoom(room: Party) {
@@ -1337,8 +1334,7 @@ export default function Home() {
     try {
       const rec = await call<Recommendation>('party/recommendation', party.id, {})
       if (partyRef.current?.id !== party.id || partyRef.current.dj !== rec.dj) return
-      setRecommendation(rec)
-      tell('DJ recommendation ready.')
+      setRecommendation({ ...rec, at: new Date().toISOString() })
     } catch (err: unknown) {
       const { retryAfterMs, message } = err as Error & { retryAfterMs?: number }
       if (retryAfterMs) noteSpotifyLimit(retryAfterMs)
@@ -1348,21 +1344,19 @@ export default function Home() {
     }
   }
 
-  // Queue adds the DJ's suggestion to the end of Coming up, as a DJ pick,
-  // without interrupting the current song.
-  async function queueSuggestion(rec: Recommendation) {
+  // The suggestion's + adds it to the end of Coming up, as a DJ pick,
+  // without interrupting the current song. Says whether it was added.
+  async function queueSuggestion(rec: Recommendation): Promise<boolean> {
     const room = partyRef.current
-    if (!room || guest || !rec.track || room.dj !== rec.dj) return
-    setSuggestionBusy(true)
+    if (!room || guest || !rec.track || room.dj !== rec.dj) return false
     try {
       const updated = await addRequest(call, room, rec.track, { djPick: true })
-      if (!applyRoom(updated)) return
-      setRecommendation(undefined)
+      if (!applyRoom(updated)) return false
       tell(`${rec.dj} added ${rec.track.title} to Coming up.`)
+      return true
     } catch (err: unknown) {
       tell((err as Error).message || 'Could not queue the suggestion.')
-    } finally {
-      setSuggestionBusy(false)
+      return false
     }
   }
 
@@ -2617,58 +2611,18 @@ export default function Home() {
                 </button>
               )
             }
-            localDjMessage={
-              guest || !recommendation ? undefined : (
-                <>
-                  <div className="chat-message-header">
-                    <span className="chat-sender-name">{recommendation.dj}</span>
-                    <span className="dj-badge">DJ</span>
-                  </div>
-                  <p className="chat-text">{recommendation.reason}</p>
-                  <div className="chat-action-card recommendation">
-                    <span className="action-card-label eyebrow">
-                      {recommendationSourceLabel(recommendation.source)}
-                    </span>
-                    {recommendedTrack && (
-                      <div className="action-card-track">
-                        <strong>{recommendedTrack.title}</strong>
-                        <span className="action-card-artist">{recommendedTrack.artist}</span>
-                      </div>
-                    )}
-                    {recommendationEvidenceLabel(
-                      recommendation.source,
-                      recommendation.evidenceIds,
-                    ) && (
-                      <small className="action-card-reason">
-                        {recommendationEvidenceLabel(
-                          recommendation.source,
-                          recommendation.evidenceIds,
-                        )}
-                      </small>
-                    )}
-                    {recommendation.spotifyUri && (
-                      <p className="spotify-resolved-badge">
-                        <a
-                          href={spotifyTrackUrl(recommendation.spotifyUri)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          Resolved on Spotify ↗
-                        </a>
-                      </p>
-                    )}
-                    {recommendedTrack && (
-                      <button
-                        className="play chat-action-button"
-                        disabled={suggestionBusy}
-                        onClick={() => queueSuggestion(recommendation)}
-                      >
-                        {suggestionBusy ? 'Queuing…' : `Queue ${recommendedTrack.title}`}
-                      </button>
-                    )}
-                  </div>
-                </>
-              )
+            suggestion={
+              guest || !recommendation
+                ? undefined
+                : {
+                    dj: recommendation.dj,
+                    reason: recommendation.reason,
+                    track: recommendation.track,
+                    at: recommendation.at,
+                  }
+            }
+            onQueueSuggestion={
+              guest || !recommendation?.track ? undefined : () => queueSuggestion(recommendation)
             }
           />
           {!guest && (

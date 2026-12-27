@@ -12,7 +12,7 @@ import {
 import type { CoverScout } from './dj/covers.ts'
 import type { DjPicker, PickRequest } from './dj/picks.ts'
 import { createAuth } from './auth.ts'
-import { createApi, type PlayerTokenBucket } from './api.ts'
+import { createApi, type PlayerTokenBucket, type SuggestionPitch } from './api.ts'
 import { createDb, createDbConfig, getDb, closeDb } from './db/connection.ts'
 import { KnexAccountRepository, type AccountRepository } from './repositories/account-repository.ts'
 import {
@@ -48,6 +48,7 @@ function setup(
     packager?: SongPackager
     covers?: CoverScout
     picker?: DjPicker
+    pitch?: SuggestionPitch
     logger?: Logger
   } = {},
 ) {
@@ -113,6 +114,7 @@ function setup(
     logger: options.logger,
     covers: options.covers,
     picker: options.picker,
+    pitch: options.pitch,
     listeningEventRepo,
   })
   return {
@@ -3592,6 +3594,68 @@ test('when the genre has nothing to offer, Request suggestion says so rather tha
   const none = await (await room.post('/api/party/recommendation', {})).json()
   assert.equal(none.track, undefined)
   assert.match(none.reason, /metalcore/i)
+})
+
+test("the genre search uses the listener's market and skips songs not written in Latin script", async () => {
+  const markets: (string | null)[] = []
+  const items = [
+    genreHit('ru-1', 'Наш рай', 'RECODA'),
+    genreHit('jp-1', 'Seishun', 'バンド'),
+    genreHit('mc-3', 'Fake Your Death', 'Polaris'),
+  ]
+  const stack = setup({
+    handler: async (url) => {
+      markets.push(new URL(url).searchParams.get('market'))
+      return json({ tracks: { items } })
+    },
+  })
+  const room = await blastBeatsRoom(stack, 'genre-latin-host')
+  const rotation = await (
+    await room.post('/api/party/rotation', { genre: 'metalcore', offset: 0 })
+  ).json()
+  assert.equal(rotation.track.id, 'mc-3')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.track.id, 'mc-3')
+  assert.deepEqual(markets, ['from_token'])
+})
+
+test('a genre suggestion carries the DJ’s own line on why it was chosen, given only the DJ and the song', async () => {
+  const asked: Record<string, unknown>[] = []
+  const pitch: SuggestionPitch = async (input) => {
+    asked.push(input as unknown as Record<string, unknown>)
+    return 'Polaris keep the riffs tight and the chorus huge. Perfect for lifting the room.'
+  }
+  const stack = setup({
+    pitch,
+    handler: async () => json({ tracks: { items: [genreHit('mc-4', 'Masochist', 'Polaris')] } }),
+  })
+  const room = await blastBeatsRoom(stack, 'genre-pitch-host')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(
+    suggestion.reason,
+    'Polaris keep the riffs tight and the chorus huge. Perfect for lifting the room.',
+  )
+  assert.equal(asked.length, 1)
+  assert.equal(asked[0].dj, 'DJ Blast Beats')
+  assert.equal((asked[0].track as { id: string }).id, 'mc-4')
+  for (const key of ['taste', 'recent', 'current', 'history', 'messages'])
+    assert.equal(key in asked[0], false, `a suggestion pitch must not carry ${key}`)
+})
+
+test('a model pick keeps its own reason and asks for no extra pitch', async () => {
+  let pitched = 0
+  const picker: DjPicker = {
+    next: async () => ({
+      track: muteTrack('mc-ai2', 'Nightmare', 'Polaris'),
+      reason: 'A modern classic.',
+    }),
+    reset: () => true,
+  }
+  const stack = setup({ picker, pitch: async () => (pitched++, 'unused') })
+  const room = await blastBeatsRoom(stack, 'genre-model-reason-host')
+  const suggestion = await (await room.post('/api/party/recommendation', {})).json()
+  assert.equal(suggestion.reason, 'A modern classic.')
+  assert.equal(pitched, 0)
 })
 
 test("guests see the room DJ's genre, never its prompt, and it follows a DJ switch", async () => {

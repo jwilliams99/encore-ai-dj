@@ -58,6 +58,7 @@ import {
   MAX_LIKE_EVENTS_PER_PAGE,
 } from '@encore/contracts'
 import { config } from './config/index.ts'
+import { suggestionPitchTemplate } from './dj/conversational.ts'
 import { type Blocklist, artistKey, loadBlocklist } from './dj/blocklist.ts'
 import {
   InMemoryMutedArtistRepository,
@@ -187,9 +188,20 @@ export type ApiOptions = {
   covers?: CoverScout
   // The AI DJ's picks for the queue (genre search is the fallback).
   picker?: DjPicker
+  // The DJ's line on why a genre-search suggestion suits the room.
+  pitch?: SuggestionPitch
   // Where the API's own warnings go (defaults to the JSON log on stdout).
   logger?: Logger
 }
+
+// A sentence or two, in the DJ's voice, on why `track` suits the room. Given
+// only the DJ and the song: no chat, listening taste or room history.
+export type SuggestionPitch = (input: {
+  roomId: string
+  roomOwnerId: string
+  dj: string
+  track: RoomTrack
+}) => Promise<string>
 
 // A slow AI pick gives way to the fallback in time (null after
 // dj.pickTimeoutMs). It is not cancelled, so its late batch of ideas serves
@@ -550,21 +562,24 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     const room = await roomRepo.findById(roomId)
     return room && (await roomAccessId(room, accountId, invitationRepo, clock())) ? room : null
   }
+  // A genre-search pick has no reason of its own: the DJ says why it fits,
+  // or a plain line when the AI is unavailable.
+  const suggestionReason = async (room: RoomRecord, track: RoomTrack): Promise<string> => {
+    const plain = suggestionPitchTemplate(track)
+    if (!options.pitch) return plain
+    try {
+      const line = (
+        await options.pitch({ roomId: room.id, roomOwnerId: room.ownerId, dj: room.dj, track })
+      ).trim()
+      return line || plain
+    } catch (err) {
+      log.warn('suggestion_pitch_failed', { error: (err as Error).message })
+      return plain
+    }
+  }
   // Recommendation responses are recorded as pending acceptances for the room
   // before they are returned, so POST /api/party/current can attribute them.
-  const respondRecommendation = (roomId: string, given: Recommendation, nowMs: number) => {
-    // Fallback reasons are diagnostics: log them, and give listeners a line
-    // the DJ would actually say.
-    let recommendation = given
-    if (given.source === 'fallback') {
-      console.info(`Encore: DJ fallback pick: ${given.reason}`)
-      recommendation = {
-        ...given,
-        reason: given.track
-          ? `Keeping the vibe going with ${given.track.title} by ${given.track.artist}.`
-          : 'Keeping the vibe going.',
-      }
-    }
+  const respondRecommendation = (roomId: string, recommendation: Recommendation, nowMs: number) => {
     pendingRecommendations.set(roomId, {
       trackId: recommendation.track?.id ?? recommendation.trackId,
       expires: nowMs + config().rooms.pendingRecommendationTtlMs,
@@ -1613,6 +1628,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         })
       }
       const { track } = pick
+      const reason = pick.reason || (await suggestionReason(room, track))
       return respondRecommendation(
         room.id,
         {
@@ -1623,9 +1639,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           previewUrl: track.previewUrl ?? null,
           track,
           dj: room.dj,
-          reason: (
-            pick.reason || `Here's one for the room: ${track.title} by ${track.artist}.`
-          ).slice(0, MAX_DJ_REASON_LENGTH),
+          reason: reason.slice(0, MAX_DJ_REASON_LENGTH),
           evidenceIds: [],
           source: pick.source,
           revision: room.revision,
