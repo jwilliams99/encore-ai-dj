@@ -3271,10 +3271,14 @@ test('the host prepares song packages; a due announcement is posted and voiced a
 test('a slow AI DJ pick gives way to the genre search within the request time limit', async (t) => {
   setConfigForTesting({ dj: { pickTimeoutMs: 50 } })
   t.after(resetConfigForTesting)
+  const signals: (AbortSignal | undefined)[] = []
   const picker: DjPicker = {
     // Never answers, like an AI model that runs past the request time limit.
-    // It is not cancelled: a late batch still serves the room's next picks.
-    next: () => new Promise(() => {}),
+    // The AI keeps working for the room, but this request gives up its turn.
+    next: (request) => {
+      signals.push(request.signal)
+      return new Promise(() => {})
+    },
     warm: () => {},
     reset: () => true,
   }
@@ -3309,6 +3313,8 @@ test('a slow AI DJ pick gives way to the genre search within the request time li
   assert.equal(response.status, 200)
   assert.equal((await response.json()).track.id, 'genre-1')
   assert.ok(performance.now() - started < 2000, 'the fallback must not wait for the slow pick')
+  assert.equal(signals.length, 1)
+  assert.equal(signals[0]?.aborted, true, 'the timed-out pick is told to take nothing')
 })
 
 // The host's mute list: songs and artists the DJ must never pick.

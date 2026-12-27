@@ -28,6 +28,9 @@ export type PickRequest = {
   excluded: ReadonlySet<string>
   // False for songs the DJ must never pick (the host's mute list).
   allowed?: (track: RoomTrack) => boolean
+  // Aborted when the requester has stopped waiting (it timed out): the pick
+  // then takes nothing, leaving the batch for the next pick.
+  signal?: AbortSignal
 }
 
 export type DjPickerDeps = {
@@ -60,6 +63,8 @@ type RoomState = {
   busy?: Promise<null>
   // The background top-up in flight, if any.
   topUp?: Promise<void>
+  // DJs whose batches this room saved in the cache, so reset clears them all.
+  cachedDjs?: Set<string>
 }
 
 export function createDjPicker(deps: DjPickerDeps) {
@@ -118,18 +123,22 @@ export function createDjPicker(deps: DjPickerDeps) {
     return kept
   }
 
-  const cacheKey = (roomId: string) => `encore:v1:dj-batch:${roomId}`
+  // One cached batch per room and DJ: switching DJ and back finds each ready.
+  const cacheKey = (roomId: string, dj: string) =>
+    `encore:v2:dj-batch:${roomId}:${encodeURIComponent(dj)}`
   const isFresh = (batch: Batch | undefined, dj: string, now: number): batch is Batch =>
     !!batch && batch.dj === dj && now - batch.at < BATCH_TTL_MS && batch.ideas.length > 0
   // Save what is left of the batch for the rest of its 30 minutes.
   const save = async (roomId: string, batch: Batch) => {
     if (!deps.cache) return
+    const state = roomState(roomId)
+    ;(state.cachedDjs ??= new Set()).add(batch.dj)
     const ttlMs = Math.max(1, BATCH_TTL_MS - (clock() - batch.at))
-    await deps.cache.set(cacheKey(roomId), batch, ttlMs).catch(() => undefined)
+    await deps.cache.set(cacheKey(roomId, batch.dj), batch, ttlMs).catch(() => undefined)
   }
-  const load = async (roomId: string): Promise<Batch | undefined> => {
+  const load = async (roomId: string, dj: string): Promise<Batch | undefined> => {
     if (!deps.cache) return undefined
-    const stored = await deps.cache.get<Batch | null>(cacheKey(roomId)).catch(() => null)
+    const stored = await deps.cache.get<Batch | null>(cacheKey(roomId, dj)).catch(() => null)
     const value = stored?.hit ? stored.value : null
     return value && typeof value.dj === 'string' && Array.isArray(value.ideas) ? value : undefined
   }
@@ -138,7 +147,7 @@ export function createDjPicker(deps: DjPickerDeps) {
   const ensureBatch = async (state: RoomState, request: PickRequest): Promise<Batch | null> => {
     const now = clock()
     if (!isFresh(state.batch, request.dj, now)) {
-      const stored = await load(request.roomId)
+      const stored = await load(request.roomId, request.dj)
       if (stored) {
         state.batch = stored
         if (isFresh(stored, request.dj, now))
@@ -213,12 +222,23 @@ export function createDjPicker(deps: DjPickerDeps) {
     const batch = await ensureBatch(state, request)
     if (!batch) return null
     while (batch.ideas.length > 0) {
+      // Nobody is waiting for this pick any more: leave the batch alone.
+      if (request.signal?.aborted) {
+        trace('dj_batch_pick_abandoned', request, { ideas_left: batch.ideas.length })
+        return null
+      }
       const idea = batch.ideas.shift() as PickIdea
       let lookupFailed = false
       const track = await deps.find(idea.title, idea.artist).catch(() => {
         lookupFailed = true
         return null
       })
+      // Gave up during the lookup: put the idea back for the next pick.
+      if (request.signal?.aborted) {
+        batch.ideas.unshift(idea)
+        trace('dj_batch_pick_abandoned', request, { ideas_left: batch.ideas.length })
+        return null
+      }
       if (!track) {
         trace('dj_batch_idea_skipped', request, {
           title: idea.title,
@@ -293,7 +313,8 @@ export function createDjPicker(deps: DjPickerDeps) {
 
   /** Forget a room's batch (its DJ or style changed). */
   const reset = (roomId: string) => {
-    void deps.cache?.set(cacheKey(roomId), null, 1).catch(() => undefined)
+    for (const dj of rooms.get(roomId)?.cachedDjs ?? [])
+      void deps.cache?.set(cacheKey(roomId, dj), null, 1).catch(() => undefined)
     return rooms.delete(roomId)
   }
 

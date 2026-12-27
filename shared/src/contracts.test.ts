@@ -984,4 +984,14 @@ test("a DJ's style maps to its most specific search genre, or none", () => {
   assert.equal(searchGenreFor('Electronic / Pop'), 'electronic')
   assert.equal(searchGenreFor('indie dance'), 'dance')
   assert.equal(searchGenreFor('Gregorian chant'), null)
+  // Metal's own styles search themselves, never plain metal (which Spotify
+  // fills with nu metal).
+  assert.equal(searchGenreFor('Norwegian black metal'), 'black metal')
+  assert.equal(searchGenreFor('Doom metal'), 'doom metal')
+  assert.equal(searchGenreFor('Power metal'), 'power metal')
+  assert.equal(searchGenreFor('Symphonic metal'), 'symphonic metal')
+  assert.equal(searchGenreFor('Progressive metal'), 'progressive metal')
+  assert.equal(searchGenreFor('Classic heavy metal'), 'heavy metal')
+  assert.equal(searchGenreFor('Nu metal'), 'nu metal')
+  assert.equal(searchGenreFor('Deathcore'), 'deathcore')
 })

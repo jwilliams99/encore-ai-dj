@@ -204,8 +204,8 @@ export type SuggestionPitch = (input: {
 }) => Promise<string>
 
 // A slow AI pick gives way to the fallback in time (null after
-// dj.pickTimeoutMs). It is not cancelled, so its late batch of ideas serves
-// the room's next picks.
+// dj.pickTimeoutMs). The AI keeps building the room's batch for its next
+// picks, but the timed-out request is aborted so it takes no song from it.
 type ProactiveResult = {
   // The DJ's search genre, or null when its style matches none.
   genre: string | null
@@ -214,15 +214,18 @@ type ProactiveResult = {
 
 // A pick on the host's mute list counts as no pick.
 async function withinPickTime<T extends { track: { id: string; artist: string } }>(
-  pick: Promise<T | null>,
+  start: (signal: AbortSignal) => Promise<T | null>,
   blocklist: Blocklist,
   log: Logger,
 ): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeoutMs = config().dj.pickTimeoutMs
+  const giveUp = new AbortController()
+  const pick = start(giveUp.signal)
   const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       log.warn('dj_model_pick_timed_out', { timeout_ms: timeoutMs })
+      giveUp.abort()
       resolve(null)
     }, timeoutMs)
   })
@@ -376,7 +379,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     // Trace: where the pick came from and how long each step took.
     const traced = { room_id: room.id, dj: room.dj, genre }
     let modelMs: number | undefined
-    if (options.picker) {
+    const picker = options.picker
+    if (picker) {
       const modelStarted = clock()
       const records = await roomTrackRepo.findByRoom(room.id)
       const excluded = new Set([
@@ -385,7 +389,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         ...(room.currentTrack ? [room.currentTrack] : []),
       ])
       const pick = await withinPickTime(
-        options.picker.next({ roomId: room.id, dj: room.dj, excluded, allowed }),
+        (signal) => picker.next({ roomId: room.id, dj: room.dj, excluded, allowed, signal }),
         blocklist,
         log,
       )

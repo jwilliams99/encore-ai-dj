@@ -266,6 +266,25 @@ test('batches are kept in the shared cache, so a restarted server picks up where
   assert.equal(asked, 2)
 })
 
+test("switching DJ and back finds each DJ's batch in the cache, without asking the AI again", async () => {
+  const cache = new MemoryLookupCache()
+  const asked: string[] = []
+  const deps = {
+    ideas: async (input: PickRequest) => (asked.push(input.dj), popPunk),
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  }
+  const picker = createDjPicker(deps)
+  assert.equal((await picker.next(request({ dj: 'DJ A' })))?.track.id, 'b182')
+  assert.equal((await picker.next(request({ dj: 'DJ B' })))?.track.id, 'b182')
+  // Back to A: its batch continues from the cache.
+  assert.equal((await picker.next(request({ dj: 'DJ A' })))?.track.id, 'toto')
+  // A restarted server finds B's batch too.
+  assert.equal((await createDjPicker(deps).next(request({ dj: 'DJ B' })))?.track.id, 'toto')
+  assert.deepEqual(asked, ['DJ A', 'DJ B'])
+})
+
 test('reset forgets the cached batch too', async () => {
   const cache = new MemoryLookupCache()
   let asked = 0
@@ -397,6 +416,32 @@ test('when the batch runs low it tops up in the background, and picks never wait
   assert.equal(started?.ideas_left, 2)
   const done = msgs.find((record) => record.msg === 'dj_batch_topped_up')
   assert.equal(done?.added, 1, 'the repeat of Lost Cause was dropped')
+})
+
+test('a pick whose requester has given up takes nothing from the batch', async () => {
+  let release: () => void = () => {}
+  const slow = new Promise<void>((resolve) => (release = resolve))
+  const picker = createDjPicker({
+    ideas: async () => {
+      await slow
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  // Two requests time out while the AI is still thinking.
+  const first = new AbortController()
+  const second = new AbortController()
+  const abandoned = [
+    picker.next(request({ signal: first.signal })),
+    picker.next(request({ signal: second.signal })),
+  ]
+  first.abort()
+  second.abort()
+  release()
+  assert.deepEqual(await Promise.all(abandoned), [null, null])
+  // The batch's first songs are still there for the next real pick.
+  assert.equal((await picker.next(request()))?.track.id, 'b182')
 })
 
 test('a batch that runs dry during a top-up waits for it instead of asking the AI again', async () => {

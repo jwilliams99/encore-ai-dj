@@ -924,6 +924,15 @@ export const rotationGenres = [
   'hard rock',
   'death metal',
   'thrash metal',
+  // Metal's own styles: plain "metal" on Spotify is mostly nu metal.
+  'black metal',
+  'doom metal',
+  'power metal',
+  'symphonic metal',
+  'progressive metal',
+  'heavy metal',
+  'nu metal',
+  'deathcore',
   'drum and bass',
 ] as const
 
