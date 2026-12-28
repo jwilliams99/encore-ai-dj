@@ -1,7 +1,11 @@
 #!/bin/sh
-# Every push is preceded by a clean `npm run check` (format, lint, typecheck,
-# duplication, tests including tools/guards, and both builds). The API tests
-# need PostgreSQL: set POSTGRES_DB to a scratch database when the shared
-# catalogue differs from this tree's migrations.
+# Every branch push is preceded by a clean `npm run check` (format, lint,
+# typecheck, duplication, tests including tools/guards, and both builds).
+# Remote branch deletions and tag pushes skip it (tools/guards/pre-push.mjs).
+# The API tests need PostgreSQL: set POSTGRES_DB to a scratch database when
+# the shared catalogue differs from this tree's migrations.
+if ! node tools/guards/pre-push.mjs; then
+  exit 0
+fi
 echo "pre-push: npm run check"
 exec npm run check

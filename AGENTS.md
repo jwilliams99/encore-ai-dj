@@ -6,7 +6,7 @@ Read `Encore-Handoff.md`, `README.md`, `docs/README.md` and the active plan in `
 
 These rules fail `npm run check`, a lint or a git hook. Don't restate them in prose; fix the code until the check passes. Run `npm run hooks:install` once per clone.
 
-- Every push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds): `.githooks/pre-push`.
+- Every branch push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds); deletions and tag pushes skip it: `.githooks/pre-push`, `tools/guards/pre-push.mjs`.
 - Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`.
 - No conflict markers, and no machine paths in any tracked file (the repository is public): `tools/guards/repo-text.test.mjs`.
 - Plans record an approver and date; no step starts before approval; complete steps carry evidence; steps have their fields; finished plans live in `docs/ai-planning/complete/`: `tools/guards/plans.test.mjs`.
