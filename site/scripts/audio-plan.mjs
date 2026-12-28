@@ -22,6 +22,8 @@ export const INTRO_TAGS = {
 // Three minutes fifteen.
 export const SONG_LENGTH_MS = 195_000
 
+// Vex's shipped song is a supplied track, "Still Here" (28 December 2026), not
+// one made from the prompt below, so regenerating songs with --force replaces it.
 export const SONG_PROMPTS = {
   rusty: `Create an original, anthemic modern rock track at 128 BPM. The subject is two former bandmates who haven’t spoken in years, sharing an overnight drive to the city where they played their first gig. The windows are down, the road is empty, and the city lights grow closer as their awkward silence gives way to old jokes and an unspoken decision to try again. “Gasoline hearts” is their metaphor for the restless spark that keeps pulling them towards music and each other.
 

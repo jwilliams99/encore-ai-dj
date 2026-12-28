@@ -49,9 +49,9 @@ export const DJS = [
     tempo: 140,
     bass: [0, 0, 0, 1, 0, 0, 3, 0],
     chord: [40, 47, 52, 55],
-    song: { title: 'Shatterline' },
+    song: { title: 'Still Here' },
     intro:
-      'This is Vex Mercer. Clear some space. Find your people. When this one drops, you’ll know. “Shatterline”. Let’s go!',
+      'This is Vex Mercer. Clear some space. Find your people. When this one drops, you’ll know. “Still Here”. Let’s go!',
     lines: [
       'This is Vex Mercer. Clear some space. Find your people.',
       'When this one drops, you’ll know.',
