@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RoomTrack } from '@encore/contracts'
-import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
+import { createDjPicker, djVersion, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
 import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
@@ -544,4 +544,159 @@ test("a DJ's seed lasts dj.seedTtlMs, then the next seed is built afresh", async
   now = 1000
   await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
   assert.equal(asked, 2, 'expired at the setting: built again')
+})
+
+test('an idea the room already has is skipped by title and artist, without a Spotify lookup', async () => {
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const looked: string[] = []
+  const picker = createDjPicker({
+    ideas: async () => popPunk,
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find: async (title, artist) => (looked.push(title), find(title, artist)),
+    logger,
+  })
+  const pick = await picker.next(
+    request({
+      // Played or queued already, written as the room's records have them.
+      inRoom: [
+        { title: 'All the Small Things', artist: 'blink-182' },
+        { title: 'Africa', artist: 'Toto' },
+      ],
+    }),
+  )
+  assert.equal(pick?.track.id, 'nfg')
+  assert.deepEqual(looked, ['My Friends Over You'], 'no lookup for songs the room has')
+  const skipped = sink.lines
+    .map((line) => JSON.parse(line))
+    .filter((record) => record.msg === 'dj_batch_idea_skipped')
+  assert.deepEqual(
+    skipped.map((record) => [record.title, record.reason]),
+    [
+      ['All the Small Things', 'in_room'],
+      ['Africa', 'in_room'],
+    ],
+  )
+})
+
+test('a batch is kept for dj.batchTtlMs (14 days by default), not 30 minutes', async (t) => {
+  t.after(resetConfigForTesting)
+  let now = 0
+  let asked = 0
+  const options = {
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    clock: () => now,
+  }
+  const picker = createDjPicker({ ...options, cache: new MemoryLookupCache({ clock: () => now }) })
+  await picker.next(request())
+  now = 31 * 60 * 1000
+  await picker.next(request())
+  assert.equal(asked, 1, 'still the same batch after 31 minutes')
+
+  setConfigForTesting({ dj: { batchTtlMs: 1000 } })
+  now = 0
+  asked = 0
+  const short = createDjPicker({ ...options, cache: new MemoryLookupCache({ clock: () => now }) })
+  await short.next(request())
+  now = 999
+  await short.next(request())
+  assert.equal(asked, 1)
+  now = 1000
+  await short.next(request())
+  assert.equal(asked, 2, 'expired at the setting')
+})
+
+test("a pick that can't wait returns at once while the batch is being built, then uses it", async () => {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => {
+      asked++
+      await gate
+      return popPunk
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Pop punk' })
+  const started = Date.now()
+  assert.equal(await picker.next(request({ wait: false })), null)
+  assert.equal(await picker.next(request({ wait: false })), null)
+  assert.ok(Date.now() - started < 100, 'neither pick waited for the AI')
+  assert.equal(asked, 1, 'one batch is built, not one per pick')
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal((await picker.next(request({ wait: false })))?.track.id, 'b182')
+  assert.equal(asked, 1)
+})
+
+test("a pick that can't wait and finds no batch starts one in the background", async () => {
+  let asked = 0
+  const picker = createDjPicker({
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  assert.equal(await picker.next(request({ wait: false })), null)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.equal(asked, 1)
+  assert.equal((await picker.next(request({ wait: false })))?.track.id, 'b182')
+})
+
+test("editing a DJ's style or prompt retires every room's batch for it, even after a restart", async () => {
+  const cache = new MemoryLookupCache()
+  let version = djVersion('Pop punk', 'You are DJ Detention.')
+  let asked = 0
+  const options = {
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    version: async () => version,
+  }
+  const picker = createDjPicker(options)
+  await picker.next(request())
+  assert.equal(asked, 1)
+  // Same DJ, same style: a restarted server carries on from the cache.
+  await createDjPicker(options).next(request())
+  assert.equal(asked, 1)
+  // The DJ's style changes: old batches no longer fit, here or after a restart.
+  version = djVersion('Norwegian black metal', 'You are DJ Detention.')
+  await picker.next(request())
+  assert.equal(asked, 2, 'the edited DJ gets a new batch')
+  version = djVersion('Norwegian black metal', 'Cold and grim.')
+  await createDjPicker(options).next(request())
+  assert.equal(asked, 3, 'a new prompt retires the cached batch too')
+  assert.notEqual(djVersion('a', 'b'), djVersion('a', 'c'))
+  assert.equal(djVersion('a', 'b'), djVersion('a', 'b'))
+})
+
+test("a slow batch for the room's previous DJ never replaces the new DJ's batch", async () => {
+  let releaseOld: () => void = () => {}
+  const oldGate = new Promise<void>((resolve) => (releaseOld = resolve))
+  const asked: string[] = []
+  const picker = createDjPicker({
+    ideas: async ({ dj }) => {
+      asked.push(dj)
+      if (dj === 'DJ Old') await oldGate
+      return dj === 'DJ Old'
+        ? [{ title: 'Africa', artist: 'TOTO' }]
+        : [{ title: 'Fat Lip', artist: 'Sum 41' }]
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Old' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // The DJ changes while the old batch is still being built.
+  picker.warm({ roomId: 'r1', dj: 'DJ New' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(asked, ['DJ Old', 'DJ New'], "the new DJ's batch starts at once")
+  releaseOld()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const pick = await picker.next(request({ dj: 'DJ New', wait: false }))
+  assert.equal(pick?.track.id, 'sum')
 })

@@ -3781,6 +3781,64 @@ test('Request suggestion traces each step: the AI pick, the genre search and the
   assert.equal(typeof pitched.ms, 'number')
 })
 
+const settle = async (done: () => boolean) => {
+  for (let i = 0; i < 50 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+test('queue top-ups never wait for a batch the AI is building, and name the songs the room has', async () => {
+  const requests: Parameters<DjPicker['next']>[0][] = []
+  const picker: DjPicker = {
+    next: async (request) => (requests.push(request), null),
+    warm: () => {},
+    reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'no-wait-host')
+  const keys = await createRoom(stack, host.sessionCookie)
+  await stack.api(
+    makeRequest('/api/party/rotation', {
+      method: 'POST',
+      cookie: host.sessionCookie,
+      token: keys.guest,
+      body: { genre: 'pop', offset: 0 },
+    }),
+  )
+  assert.equal(requests[0]?.wait, false)
+  assert.ok(
+    requests[0]?.inRoom?.some((song) => song.title === realTrack().title),
+    'the playing song is named, so the picker skips it without a lookup',
+  )
+})
+
+test("an account's existing DJs each get a starter batch, one at a time", async (t) => {
+  setConfigForTesting({ dj: { seedBackfillGapMs: 0 } })
+  t.after(resetConfigForTesting)
+  const seeded: string[] = []
+  const picker: DjPicker = {
+    next: async () => null,
+    warm: () => {},
+    reset: () => true,
+    seed: async (input) => void seeded.push(input.dj),
+    forget: async () => {},
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'backfill-host')
+  const listed = (await (
+    await stack.api(makeRequest('/api/djs', { cookie: host.sessionCookie }))
+  ).json()) as { djs: { name: string }[] }
+  await settle(() => seeded.length >= listed.djs.length)
+  assert.deepEqual(
+    seeded,
+    listed.djs.map((dj) => dj.name),
+  )
+  // Once per account while the server runs.
+  await stack.api(makeRequest('/api/djs', { cookie: host.sessionCookie }))
+  await settle(() => false)
+  assert.equal(seeded.length, listed.djs.length)
+})
+
 test("a DJ's first batch is seeded when it is created or its style or prompt changes", async () => {
   const seeded: { ownerId: string; dj: string }[] = []
   const forgotten: { ownerId: string; dj: string }[] = []

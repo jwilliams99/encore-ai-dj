@@ -117,6 +117,8 @@ export const configSchema = z
         // How long a suggestion waits for the DJ's line on why, before a plain line.
         pitchTimeoutMs: positiveInt,
         seedTtlMs: positiveInt,
+        batchTtlMs: positiveInt,
+        seedBackfillGapMs: nonNegativeInt,
         // Global kill-switch; a tier must also enable the feature.
         playlistEvidenceEnabled: z.boolean(),
         // Songs the DJ keeps queued behind people's requests.
@@ -152,6 +154,7 @@ export const configSchema = z
         listenBrainzApiBase: httpUrl,
         // Songs fetched per Spotify genre search; Spotify refuses more than this.
         genrePageSize: positiveInt.max(SPOTIFY_SEARCH_MAX_LIMIT),
+        trackSearchLimit: positiveInt.max(SPOTIFY_SEARCH_MAX_LIMIT),
         // The pause after a Spotify 429 that gives no Retry-After.
         spotifyDefaultRetryAfterMs: positiveInt,
       })

@@ -31,6 +31,18 @@ export const SUGGESTION_PITCH_TIMEOUT_MS = 2500
 // How long a DJ's seeded first batch (built when the DJ is created or
 // edited) waits for its first room before it expires: 14 days.
 export const DJ_SEED_TTL_MS = 14 * 24 * 60 * 60 * 1000
+// How long a room's batch of DJ song ideas is kept: 14 days. Picks skip what
+// the room has played, queued or muted, so an old batch never repeats.
+export const DJ_BATCH_TTL_MS = 14 * 24 * 60 * 60 * 1000
+// Starter batches for an account's existing DJs are built one at a time, this
+// far apart, so they never use up the account's AI budget for chat.
+export const DJ_SEED_BACKFILL_GAP_MS = 60 * 1000
+// Lookup cache lifetimes. A Spotify track id never changes (90 days); "not
+// found" is retried after a day in case Spotify adds the song; a genre
+// search page is kept a day.
+export const SPOTIFY_TRACK_TTL_MS = 90 * 24 * 60 * 60 * 1000
+export const SPOTIFY_NOT_FOUND_TTL_MS = 24 * 60 * 60 * 1000
+export const SPOTIFY_GENRE_TTL_MS = 24 * 60 * 60 * 1000
 // The most songs one Spotify search may return: Spotify answers "Invalid
 // limit" (400) above this for apps in development mode.
 export const SPOTIFY_SEARCH_MAX_LIMIT = 10

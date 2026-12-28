@@ -34,7 +34,7 @@ import { createSongPackager } from './dj/song-packages.ts'
 import { coverCardHook, createCoverScout } from './dj/covers.ts'
 import { filterActionCard, loadBlocklist } from './dj/blocklist.ts'
 import { KnexMutedArtistRepository } from './repositories/muted-artist-repository.ts'
-import { createDjPicker } from './dj/picks.ts'
+import { createDjPicker, djVersion } from './dj/picks.ts'
 import { chatText, spokenText, voiceFor } from './dj/voice-profile.ts'
 import { synthesizeSpeech } from './voice/speech.ts'
 import { extractPlaylistPreferenceSignals } from './dj/playlist-evidence.ts'
@@ -143,6 +143,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       return conversationalDj.pickFits({ ...(await djPersona(owner, dj)), ideas })
     },
     find: (title, artist) => resolveTrack(title, artist),
+    // The DJ's style and prompt as the AI sees them: an edit retires its batches.
+    version: async ({ roomId, ownerId, dj }) => {
+      const owner = ownerId ?? (roomId ? (await roomRepo.findById(roomId))?.ownerId : undefined)
+      if (!owner) return ''
+      const { djStyle, djPrompt } = await djPersona(owner, dj)
+      return djVersion(djStyle ?? undefined, djPrompt ?? undefined)
+    },
     // Batches outlive a restart, so a deploy doesn't send rooms back to the AI.
     cache: lookupCache,
     logger: djLog,

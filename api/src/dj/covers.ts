@@ -74,7 +74,15 @@ function normaliseArtist(artist: string): string {
 export function creditIncludes(credit: string, artist: string): boolean {
   const wanted = normaliseArtist(artist)
   if (!wanted) return false
-  return credit.split(/,|&|\bfeat\.?|\bft\.?/i).some((name) => normaliseArtist(name) === wanted)
+  // Each credited name whole, then split at "&": a band name can contain
+  // "&" ("Between You & Me") as well as join two artists ("Artist & Guest").
+  return credit
+    .split(/,|\bfeat\.?|\bft\.?/i)
+    .some(
+      (name) =>
+        normaliseArtist(name) === wanted ||
+        name.split('&').some((part) => normaliseArtist(part) === wanted),
+    )
 }
 
 const sameSong = (found: RoomTrack, title: string, artist: string) =>
