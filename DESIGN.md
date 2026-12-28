@@ -30,7 +30,7 @@ The brand guide is the source for colour values, type and logo use: [`brand/READ
 - **Page colours:** cream page `#FCEBD5`, paper panels `#FFF8EE`, ink `#1C1029`, muted text `#74677B` (4.53:1 on cream, just above AA), violet focus rings `#6A4BD6`, amber buttons `#FFB547` (hover `#FFC977`).
 - **Evening shift:** the page opens light (cream) and darkens to purple through the DJ and night-story sections.
 - **DJ themes:** choosing a DJ re-tints the page. Rusty Cole `#FF6B35` `#F7C548` `#3D5A80`; Gigi Bloom `#FF5FA2` `#FFD166` `#7B5CFF`; Vex Mercer `#E63946` `#A8B2C1` `#2B2D42`.
-- **Type:** headings `clamp(3.4rem, 8vw, 7.8rem)`, weight 800, line height 1.04. The 3.4rem minimum is why the headline is clipped at 320 px.
+- **Type:** the hero headline is `clamp(4.8rem, 7.7vw, 8.2rem)` (line height 0.94), and `clamp(3.45rem, 14vw, 5.5rem)` at 700 px and below. That minimum is why it is clipped at 320 px. Other headings use the base `clamp(3.4rem, 8vw, 7.8rem)`.
 - **Buttons:** pill shape (`border-radius: 100px`), amber main button and a cream ghost button.
 - **Layout:** header with logo, links and "Make your invite"; then five sections: opening (photo and example room), "A more social way" tiles, "Pick a DJ" (three cards), "A night in Encore" (pinned story) and "Make your invite".
 - **Breakpoints:** 700 px, 900 px and 1100 px.
@@ -44,17 +44,15 @@ The brand guide is the source for colour values, type and logo use: [`brand/READ
 
 ### Agreed direction (owner, 28 December 2026)
 
-- **Improve, don't replace.** Keep the example room, the three DJs and their songs, the night story and the invite maker.
-- **Brand first:** follow brand guide v1.1; keep the cream-to-purple evening shift.
-- **Opening:** keep the photo of friends at every size, phones included, with the live example room shown with it.
-- **Headline:** keep "Every room has a soundtrack. Make yours together." and the changing word; fit it in two lines at every width from 320 px, with no clipping.
-- **Eight sections:** the current five plus three that are true today:
-  - How joining works (open the invite, sign in with Spotify, chat and request);
-  - Make your own DJ;
-  - Your listening stays yours (privacy).
-- **The DJs:** one DJ shown large at a time, with a switcher for the others. No labels above headings.
-- **Motion:** keep the beat glow, DJ re-theming, the pinned story and the invite confetti. Remove magnetic buttons and tilting cards.
-- **Accessibility and size:** phones first down to 320 px; WCAG 2.2 AA; tap targets at least 44 px; the page works at 200% text size without horizontal scrolling.
+The owner first agreed an improvement, then chose a full redesign the same day. This direction replaces the improvement.
+
+- **Full redesign of the site; the brand stays.** Brand guide v1.1 (logo, colours, Fraunces and Figtree) is kept, because the app shares it.
+- **Carry over:** the three showcase DJs with their recorded intros and songs, and people: friends listening together are part of the page, including on phones.
+- **Everything else is open:** the example room, night story, invite maker, headline and section list stay only if the new concept needs them.
+- **Hero:** sophisticated, led by people.
+- **Choosing the look:** three clearly different directions, built as rough opening screens for phone and desktop on a local preview; the owner picks one or mixes them. Reference sites come from the web and are named, because Mobbin is unavailable.
+- **No labels above headings,** and no decoration-only motion (magnetic buttons, tilting cards).
+- **Accessibility and size:** phones first down to 320 px; WCAG 2.2 AA; tap targets at least 44 px; the page works at 200% text size without horizontal scrolling; nothing pinned or scrolling is ever cut off. A browser test checks the layout rules (`tests/e2e/site-layout.mjs`, arriving with the redesign).
 
 ### Build notes
 
