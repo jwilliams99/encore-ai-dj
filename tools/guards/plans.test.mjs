@@ -53,6 +53,62 @@ test('statuses come from the agreed set', () => {
   assert.deepEqual(codes('docs/ai-planning/p.md', approved + step('👍 Done')), ['unknown-status'])
 })
 
+test('every status in the global planning rule is accepted', () => {
+  // PLANNING.md: phase statuses, then step statuses.
+  const valid = [
+    '🔵 Not Started',
+    '🟡 In Progress',
+    '🟢 Complete',
+    '🔴 Failed',
+    '🟣 Other: waiting on a vendor',
+    '✅ Complete',
+    '❌ Failed',
+    '⏳ In Progress',
+    '⛔ Blocked',
+    '⏸️ On Hold',
+    '🔎 Under Review',
+    '🧪 Testing',
+    '📝 Pending Approval',
+    '🟪 Other: split into two steps',
+  ]
+  for (const status of valid)
+    assert.deepEqual(codes('docs/ai-planning/p.md', approved + step(status, 'PR #4')), [], status)
+})
+
+test('an Other status must say why', () => {
+  assert.deepEqual(codes('docs/ai-planning/p.md', approved + step('🟪 Other')), [
+    'other-without-explanation',
+  ])
+  assert.deepEqual(codes('docs/ai-planning/p.md', approved + step('🟣 Other')), [
+    'other-without-explanation',
+  ])
+  // A separator alone is not a reason.
+  for (const status of ['🟪 Other:', '🟪 Other -', '🟪 Other.', '🟪 Other ✅'])
+    assert.deepEqual(
+      codes('docs/ai-planning/p.md', approved + step(status)),
+      ['other-without-explanation'],
+      status,
+    )
+  // A reason with or without a separator is accepted.
+  for (const status of ['🟪 Other: split into two', '🟪 Other — vendor delay', '🟣 Other waiting'])
+    assert.deepEqual(codes('docs/ai-planning/p.md', approved + step(status)), [], status)
+})
+
+test('starting, testing, reviewing or failing a step before approval is work before approval', () => {
+  for (const status of [
+    '🟡 In Progress',
+    '🔎 Under Review',
+    '🧪 Testing',
+    '❌ Failed',
+    '🔴 Failed',
+  ])
+    assert.deepEqual(
+      codes('docs/ai-planning/p.md', pending + step(status)),
+      ['work-before-approval'],
+      status,
+    )
+})
+
 test('archived plans are finished and approved; finished plans are archived', () => {
   const archived = 'docs/ai-planning/complete/p.md'
   assert.deepEqual(codes(archived, approved + step('✅ Complete', 'PR #2')), [])
