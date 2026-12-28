@@ -71,14 +71,17 @@ export interface QueueRepository {
 type QueueExitReason = 'played' | 'removed' | 'cleared'
 
 // Queue entries are unique per room, DJ and song, so one that leaves the queue
-// cannot stay in queue_items. It is copied to queue_item_history first: data
-// is never erased (owner direction, 28 December 2026).
+// cannot stay in queue_items. It is copied to queue_item_history: data is never
+// erased (owner direction, 28 December 2026). The delete comes first and
+// returns the rows it removed, so when removals race (two playback advances,
+// or a pop while the room closes) only the one that deleted an entry copies
+// it, and each entry reaches the history exactly once (#326).
 async function moveToHistory(
   trx: Knex,
   entries: Knex.QueryBuilder,
   reason: QueueExitReason,
 ): Promise<number> {
-  const rows: Array<Record<string, unknown>> = await entries.clone().select('*')
+  const rows: Array<Record<string, unknown>> = await entries.clone().delete().returning('*')
   if (rows.length === 0) return 0
   await trx('queue_item_history').insert(
     rows.map((row) => ({
@@ -92,12 +95,7 @@ async function moveToHistory(
       reason,
     })),
   )
-  return trx('queue_items')
-    .whereIn(
-      'id',
-      rows.map((row) => String(row.id)),
-    )
-    .delete()
+  return rows.length
 }
 
 export class KnexQueueRepository implements QueueRepository {
