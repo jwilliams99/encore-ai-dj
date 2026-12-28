@@ -700,3 +700,35 @@ test("a slow batch for the room's previous DJ never replaces the new DJ's batch"
   const pick = await picker.next(request({ dj: 'DJ New', wait: false }))
   assert.equal(pick?.track.id, 'sum')
 })
+
+test('editing a DJ while its seed is being built discards that seed for a new one (#321)', async () => {
+  const cache = new MemoryLookupCache()
+  let style = 'old'
+  let releaseOld: () => void = () => {}
+  const oldGate = new Promise<void>((resolve) => (releaseOld = resolve))
+  const asked: string[] = []
+  const picker = createDjPicker({
+    ideas: async () => {
+      const asking = style
+      asked.push(asking)
+      if (asking === 'old') await oldGate
+      return asking === 'old'
+        ? [{ title: 'Africa', artist: 'TOTO' }]
+        : [{ title: 'Fat Lip', artist: 'Sum 41' }]
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+    cache,
+  })
+  const oldSeed = picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // The DJ is edited while its old-style seed is still on its way.
+  style = 'new'
+  await picker.forget({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  await picker.seed({ ownerId: 'owner-1', dj: 'DJ Pop punk' })
+  assert.deepEqual(asked, ['old', 'new'], 'the edit starts a new seed instead of reusing the old')
+  releaseOld()
+  await oldSeed
+  const pick = await picker.next(request({ ownerId: 'owner-1' }))
+  assert.equal(pick?.track.id, 'sum', 'the room starts from the new-style seed')
+})
