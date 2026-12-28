@@ -57,6 +57,7 @@ export class KnexMuteEventRepository implements MuteEventRepository {
   async findByAccount(accountId: string, limit: number): Promise<MuteEvent[]> {
     const rows = await this.knex('mute_events')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy([
         { column: 'created_at', order: 'desc' },
         { column: 'id', order: 'desc' },
@@ -66,7 +67,11 @@ export class KnexMuteEventRepository implements MuteEventRepository {
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.knex('mute_events').where({ account_id: accountId }).delete()
+    // Soft delete: the history is kept for analysis.
+    return this.knex('mute_events')
+      .where({ account_id: accountId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.knex.fn.now() })
   }
 }
 

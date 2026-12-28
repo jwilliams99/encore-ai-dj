@@ -90,6 +90,7 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
           artist,
           played_at: playedAt,
           imported_at: this.db.fn.now(),
+          deleted_at: null,
         })
       count++
     }
@@ -103,6 +104,7 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
   ): Promise<ListeningItemRecord[]> {
     const rows = await this.db('listening_items')
       .where({ account_id: accountId, provider })
+      .whereNull('deleted_at')
       .orderBy('imported_at', 'desc')
       .orderBy('item_key', 'asc')
       .limit(limit)
@@ -123,7 +125,11 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
     accountId: string,
     provider: 'spotify' | 'listenbrainz',
   ): Promise<number> {
-    return this.db('listening_items').where({ account_id: accountId, provider }).delete()
+    // Soft delete: stored recent plays are kept for analysis.
+    return this.db('listening_items')
+      .where({ account_id: accountId, provider })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
   }
 }
 

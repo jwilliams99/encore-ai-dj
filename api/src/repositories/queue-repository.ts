@@ -64,6 +64,39 @@ export interface QueueRepository {
   clearByRoom(roomId: string): Promise<number>
 }
 
+// Why an entry left the queue, as kept in queue_item_history.
+type QueueExitReason = 'played' | 'removed' | 'cleared'
+
+// Queue entries are unique per room, DJ and song, so one that leaves the queue
+// cannot stay in queue_items. It is copied to queue_item_history first: data
+// is never erased (owner direction, 28 December 2026).
+async function moveToHistory(
+  trx: Knex,
+  entries: Knex.QueryBuilder,
+  reason: QueueExitReason,
+): Promise<number> {
+  const rows: Array<Record<string, unknown>> = await entries.clone().select('*')
+  if (rows.length === 0) return 0
+  await trx('queue_item_history').insert(
+    rows.map((row) => ({
+      id: randomBytes(16).toString('base64url'),
+      room_id: row.room_id,
+      track_id: row.track_id,
+      dj: row.dj,
+      added_by: row.added_by,
+      position: row.position,
+      queued_at: row.created_at,
+      reason,
+    })),
+  )
+  return trx('queue_items')
+    .whereIn(
+      'id',
+      rows.map((row) => String(row.id)),
+    )
+    .delete()
+}
+
 export class KnexQueueRepository implements QueueRepository {
   private readonly db: Knex
 
@@ -104,7 +137,11 @@ export class KnexQueueRepository implements QueueRepository {
   ): Promise<AddTrackResult> {
     return this.db.transaction(async (trx) => {
       // Lock room row FOR UPDATE to serialise concurrent queue mutations
-      const room = await trx('rooms').where({ id: roomId }).forUpdate().first()
+      const room = await trx('rooms')
+        .where({ id: roomId })
+        .whereNull('closed_at')
+        .forUpdate()
+        .first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -177,9 +214,11 @@ export class KnexQueueRepository implements QueueRepository {
   }
 
   async popTrack(roomId: string, trackId: string, dj?: string): Promise<string[]> {
-    let query = this.db('queue_items').where({ room_id: roomId, track_id: trackId })
-    if (dj !== undefined) query = query.andWhere({ dj })
-    await query.delete()
+    await this.db.transaction(async (trx) => {
+      let query = trx('queue_items').where({ room_id: roomId, track_id: trackId })
+      if (dj !== undefined) query = query.andWhere({ dj })
+      await moveToHistory(trx, query, 'played')
+    })
     return this.getRequests(roomId, dj)
   }
 
@@ -190,7 +229,11 @@ export class KnexQueueRepository implements QueueRepository {
     { addedBy, revision }: RemovalOptions = {},
   ): Promise<{ removed: boolean; revision: number; requests: string[] }> {
     return this.db.transaction(async (trx) => {
-      const room = await trx('rooms').where({ id: roomId }).forUpdate().first()
+      const room = await trx('rooms')
+        .where({ id: roomId })
+        .whereNull('closed_at')
+        .forUpdate()
+        .first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -198,7 +241,7 @@ export class KnexQueueRepository implements QueueRepository {
       dj ??= String(room.dj)
       const entry = trx('queue_items').where({ room_id: roomId, track_id: trackId, dj })
       if (addedBy !== undefined) entry.andWhere({ added_by: addedBy })
-      const count = await entry.delete()
+      const count = await moveToHistory(trx, entry, 'removed')
       checkWithdrawal(count > 0, addedBy)
       if (count === 0) {
         const requests = await this.getRequestsTrx(trx, roomId, dj)
@@ -226,7 +269,11 @@ export class KnexQueueRepository implements QueueRepository {
     dj?: string,
   ): Promise<{ moved: boolean; revision: number; requests: string[] }> {
     return this.db.transaction(async (trx) => {
-      const room = await trx('rooms').where({ id: roomId }).forUpdate().first()
+      const room = await trx('rooms')
+        .where({ id: roomId })
+        .whereNull('closed_at')
+        .forUpdate()
+        .first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -267,7 +314,9 @@ export class KnexQueueRepository implements QueueRepository {
   }
 
   async clearByRoom(roomId: string): Promise<number> {
-    return this.db('queue_items').where({ room_id: roomId }).delete()
+    return this.db.transaction((trx) =>
+      moveToHistory(trx, trx('queue_items').where({ room_id: roomId }), 'cleared'),
+    )
   }
 }
 

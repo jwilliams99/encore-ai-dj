@@ -344,10 +344,13 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
         created_at: this.knex.fn.now(),
         expires_at: data.expiresAt ? new Date(data.expiresAt) : null,
         album_art_url: data.albumArtUrl ?? null,
+        deleted_at: null,
       })
       .onConflict(['account_id', 'track_id'])
-      // Muting again without a cover keeps the one already stored.
+      // Muting again without a cover keeps the one already stored; muting an
+      // unmuted song again brings its row back.
       .merge([
+        'deleted_at',
         'title',
         'artist',
         'reason',
@@ -369,9 +372,11 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
   }
 
   async unmuteTrack(accountId: string, trackId: string): Promise<boolean> {
+    // Soft delete: the row is kept for analysis.
     const count = await this.knex('muted_tracks')
       .where({ account_id: accountId, track_id: trackId })
-      .delete()
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.knex.fn.now() })
     return count > 0
   }
 
@@ -379,6 +384,7 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
     const nowDate = new Date(now)
     const rows = await this.knex('muted_tracks')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .andWhere((builder) => {
         builder.whereNull('expires_at').orWhere('expires_at', '>', nowDate)
       })
@@ -400,6 +406,7 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
     const nowDate = new Date(now)
     const [row] = await this.knex('muted_tracks')
       .where({ account_id: accountId, track_id: trackId })
+      .whereNull('deleted_at')
       .andWhere((builder) => {
         builder.whereNull('expires_at').orWhere('expires_at', '>', nowDate)
       })

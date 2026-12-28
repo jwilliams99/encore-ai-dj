@@ -331,6 +331,7 @@ export type PlaySpotifyInput = z.infer<typeof playSpotifyInputSchema>
 // behind a server-side kill-switch, with strict bounds via shared constants.
 export const MAX_SYNCED_PLAYLISTS = 20
 export const MAX_TRACKS_PER_PLAYLIST = 100
+// Synced playlists older than this are hidden (soft-deleted, never erased).
 export const PLAYLIST_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_PLAYLIST_EVIDENCE_SIGNALS = 10
 export const MAX_PLAYLIST_GENRE_SIGNALS = 5
@@ -605,8 +606,8 @@ export const playbackEventKinds = [
 export type PlaybackEventKind = (typeof playbackEventKinds)[number]
 export const playbackActorClasses = ['host', 'guest', 'dj'] as const
 export type PlaybackActorClass = (typeof playbackActorClasses)[number]
-// How long playback events are kept; 0 keeps them forever. Telemetry is kept
-// forever (owner direction, 26 December 2026).
+// How long playback events are shown; 0 shows them forever. Older ones are
+// soft-deleted: every row is kept (owner direction, 26 and 28 December 2026).
 export const PLAYBACK_EVENT_RETENTION_MS = 0
 export const MAX_PLAYBACK_EVENTS_PER_PAGE = 100
 export const playbackEventInputSchema = z
@@ -640,7 +641,9 @@ export const CHAT_RATE_LIMIT_PER_MINUTE = 30
 // from it).
 export const PRESENCE_SETTLE_GRACE_MS = 5000
 
-// MU1b: chat persistence, retention limits and per-room message caps.
+// MU1b: chat persistence and replay limits. Every message is kept forever
+// (owner direction, 28 December 2026); reconnecting replays only the messages
+// from this window, up to the per-room cap.
 export const CHAT_MESSAGE_RETENTION_MS = 24 * 60 * 60 * 1000
 export const MAX_CHAT_MESSAGES_PER_ROOM = 100
 export const MAX_CHAT_MESSAGES_PER_PAGE = 100

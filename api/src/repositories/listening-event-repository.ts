@@ -79,7 +79,10 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
     const [row] = await this.db('listening_events')
       .insert(rowFromEvent(event))
       .onConflict(['account_id', 'provider', 'event_key'])
-      .ignore()
+      // A play imported again after its history was deleted comes back, as a
+      // hard delete then a fresh import did; live rows are left alone.
+      .merge({ deleted_at: null })
+      .whereNotNull('listening_events.deleted_at')
       .returning('*')
     if (row) return mapListeningEventRow(row)
 
@@ -101,7 +104,10 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
     const rows = await this.db('listening_events')
       .insert(events.map(rowFromEvent))
       .onConflict(['account_id', 'provider', 'event_key'])
-      .ignore()
+      // A play imported again after its history was deleted comes back, as a
+      // hard delete then a fresh import did; live rows are left alone.
+      .merge({ deleted_at: null })
+      .whereNotNull('listening_events.deleted_at')
       .returning('id')
     return rows.length
   }
@@ -115,6 +121,7 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
     // Half-open interval [startUtc, endUtc).
     const rows = await this.db('listening_events')
       .where({ account_id: accountId, provider })
+      .whereNull('deleted_at')
       .andWhere('played_at', '>=', startUtc)
       .andWhere('played_at', '<', endUtc)
       .orderBy('played_at', 'asc')
@@ -123,7 +130,11 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.db('listening_events').where({ account_id: accountId }).delete()
+    // Soft delete: listening history is kept for analysis.
+    return this.db('listening_events')
+      .where({ account_id: accountId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
   }
 }
 

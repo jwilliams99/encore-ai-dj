@@ -104,12 +104,16 @@ export class KnexDjRepository implements DjRepository {
   async listByAccount(accountId: string): Promise<DjRecord[]> {
     const rows = await this.db('custom_djs')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy('created_at', 'asc')
     return rows.map(mapDjRow)
   }
 
   async findById(id: string, accountId: string): Promise<DjRecord | null> {
-    const row = await this.db('custom_djs').where({ id, account_id: accountId }).first()
+    const row = await this.db('custom_djs')
+      .where({ id, account_id: accountId })
+      .whereNull('deleted_at')
+      .first()
     return row ? mapDjRow(row) : null
   }
 
@@ -128,7 +132,10 @@ export class KnexDjRepository implements DjRepository {
         // Same lock the trigger takes, so concurrent creates for the last slot
         // serialise and the allowance holds at any value.
         await trx('accounts').where({ id: accountId }).forUpdate().first('id')
-        const [{ count }] = await trx('custom_djs').where({ account_id: accountId }).count()
+        const [{ count }] = await trx('custom_djs')
+          .where({ account_id: accountId })
+          .whereNull('deleted_at')
+          .count()
         if (Number(count) >= maxDjs) throw createDjLimitError(maxDjs)
         const [row] = await trx('custom_djs')
           .insert({
@@ -165,6 +172,7 @@ export class KnexDjRepository implements DjRepository {
     try {
       const [row] = await this.db('custom_djs')
         .where({ id, account_id: accountId })
+        .whereNull('deleted_at')
         .update(updates)
         .returning('*')
       return row ? mapDjRow(row) : null
@@ -180,12 +188,19 @@ export class KnexDjRepository implements DjRepository {
   }
 
   async delete(id: string, accountId: string): Promise<boolean> {
-    const count = await this.db('custom_djs').where({ id, account_id: accountId }).delete()
+    // Soft delete: a deleted DJ is kept for analysis; its name can be reused.
+    const count = await this.db('custom_djs')
+      .where({ id, account_id: accountId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
     return count > 0
   }
 
   async countByAccount(accountId: string): Promise<number> {
-    const [{ count }] = await this.db('custom_djs').where({ account_id: accountId }).count()
+    const [{ count }] = await this.db('custom_djs')
+      .where({ account_id: accountId })
+      .whereNull('deleted_at')
+      .count()
     return Number(count)
   }
 }

@@ -1453,22 +1453,23 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     }
     if (path === '/api/party' && req.method === 'DELETE') {
       if (!isHost) return error(403, 'Host access required')
+      // Closing archives the room: every delete here is a soft delete, so the
+      // queue (moved to its history), songs, chat and telemetry are kept for
+      // analysis while no one can see them any more.
       await queueRepo.clearByRoom(room.id)
       await roomTrackRepo.deleteByRoom(room.id)
-      // Playback telemetry is kept forever: deleting the room clears its link.
-      // Room-scoped chat purge on party close (privacy invariant).
       await chatMessageRepo.deleteByRoom(room.id)
       pendingRecommendations.delete(room.id)
       await roomRepo.delete(room.id)
       return Response.json({ closed: true })
     }
     // Room-scoped chat message endpoints (MU1b): member-scoped reads within the
-    // retention window and user-facing deletion of own messages.
+    // replay window and user-facing (soft) deletion of own messages. Messages
+    // older than the window are kept forever; they are only left out of replay.
     if (
       (path === '/api/party/messages' || path === '/api/party/chat/messages') &&
       req.method === 'GET'
     ) {
-      await chatMessageRepo.deleteOlderThan(now - config().chat.retentionMs)
       const requestedDj = url.searchParams.get('dj') || room.dj
       if (requestedDj !== room.dj) return missing()
       const messages = await chatMessageRepo.findForMember(room.id, account.id, {

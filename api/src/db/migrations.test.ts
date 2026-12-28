@@ -1306,7 +1306,6 @@ test('migration 0019 removes the retired evaluator demo account and its data, an
   const testDb = createDb({ ...createDbConfig(), searchPath: [schemaName] })
   try {
     for (let i = 0; i < 18; i++) await testDb.migrate.up()
-    const rooms = new KnexRoomRepository(testDb)
     for (const [id, spotifyId, name] of [
       ['acc_demo', 'demo-evaluator', 'Evaluator Demo'],
       ['acc_real', 'sp_real_0019', 'Real Listener'],
@@ -1319,12 +1318,14 @@ test('migration 0019 removes the retired evaluator demo account and its data, an
         prompt: 'Plays things.',
         style: 'Techno',
       })
-      await rooms.create({
-        ownerId: id,
-        hostKey: `host_${id}`,
-        guestKey: `guest_${id}`,
+      // Rows as the schema stood at 0018: today's repositories need later columns.
+      await testDb('rooms').insert({
+        id: `room_${id}`,
+        owner_id: id,
+        host_key: `host_${id}`,
+        guest_key: `guest_${id}`,
         dj: 'DJ Test',
-        currentTrack: null,
+        current_track: null,
       })
     }
     await testDb.migrate.up()
@@ -1355,12 +1356,14 @@ test('migration 0020 adds covers to mutes and backfills songs from room_tracks',
   try {
     for (let i = 0; i < 19; i++) await testDb.migrate.up()
     await testDb('accounts').insert({ id: 'acc_0020', spotify_id: 'sp_0020', name: 'Owner' })
-    const room = await new KnexRoomRepository(testDb).create({
-      ownerId: 'acc_0020',
-      hostKey: 'host_0020',
-      guestKey: 'guest_0020',
+    const room = { id: 'room_0020' }
+    await testDb('rooms').insert({
+      id: room.id,
+      owner_id: 'acc_0020',
+      host_key: 'host_0020',
+      guest_key: 'guest_0020',
       dj: 'DJ',
-      currentTrack: null,
+      current_track: null,
     })
     await testDb('room_tracks').insert({
       id: 'rt_0020',
@@ -1525,9 +1528,49 @@ test('migration 0022 keeps each account’s liked songs and every like and unlik
     await testDb('accounts').where({ id: 'acc_0022' }).delete()
     assert.equal(Number((await testDb('like_events').count('* as n').first())?.n), 0)
     assert.equal(Number((await testDb('track_likes').count('* as n').first())?.n), 0)
-    await testDb.migrate.down()
+    await testDb.migrate.down({ name: '0023_soft_delete.ts' })
+    await testDb.migrate.down({ name: '0022_track_likes.ts' })
     assert.equal(await testDb.schema.hasTable('like_events'), false)
     assert.equal(await testDb.schema.hasTable('track_likes'), false)
+  } finally {
+    await testDb.destroy()
+    await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
+    await closeDb()
+  }
+})
+
+test('migration 0023 makes deletes soft: the DJ ceiling counts live DJs and rollback never loses data', async () => {
+  const db = getDb()
+  const schemaName = 'mig_test_0023_' + Date.now()
+  await db.raw(`CREATE SCHEMA IF NOT EXISTS "${schemaName}"`)
+  const testDb = createDb({ ...createDbConfig(), searchPath: [schemaName] })
+  try {
+    await testDb.migrate.latest()
+    await testDb('accounts').insert({ id: 'acc_0023', spotify_id: 'sp_0023', name: 'Owner' })
+    const dj = (n: number) => ({
+      id: `dj_0023_${n}`,
+      account_id: 'acc_0023',
+      name: `DJ ${n}`,
+      prompt: 'Plays things.',
+      style: 'Techno',
+    })
+    for (let n = 1; n <= 20; n++) await testDb('custom_djs').insert(dj(n))
+    await assert.rejects(testDb('custom_djs').insert(dj(21)), /custom DJs per account/)
+    // A soft-deleted DJ frees its slot and its name.
+    await testDb('custom_djs').where({ id: 'dj_0023_1' }).update({ deleted_at: testDb.fn.now() })
+    await testDb('custom_djs').insert({ ...dj(21), name: 'DJ 1' })
+    await assert.rejects(testDb('custom_djs').insert(dj(22)), /custom DJs per account/)
+    // Rolling back would lose the soft-deleted DJ, so it is refused.
+    await assert.rejects(testDb.migrate.down(), /export it before rolling back soft deletes/)
+    assert.equal(await testDb.schema.hasColumn('custom_djs', 'deleted_at'), true)
+    // With no soft-deleted data, the rollback restores the earlier schema.
+    await testDb('custom_djs').where({ account_id: 'acc_0023' }).delete()
+    await testDb.migrate.down()
+    assert.equal(await testDb.schema.hasColumn('custom_djs', 'deleted_at'), false)
+    assert.equal(await testDb.schema.hasColumn('rooms', 'closed_at'), false)
+    assert.equal(await testDb.schema.hasTable('queue_item_history'), false)
+    await testDb('custom_djs').insert(dj(1))
+    await assert.rejects(testDb('custom_djs').insert({ ...dj(2), name: 'DJ 1' }), /unique/)
   } finally {
     await testDb.destroy()
     await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
