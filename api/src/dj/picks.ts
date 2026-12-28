@@ -224,6 +224,8 @@ export function createDjPicker(deps: DjPickerDeps) {
     return ideas
   }
   const seeding = new Map<string, Promise<void>>()
+  // Bumped by forget: a seed build started before the DJ's edit stores nothing.
+  const seedGenerations = new Map<string, number>()
   /**
    * Build the DJ's seed in the background when none is stored. Without a
    * cache there is nowhere to keep one, so it does nothing.
@@ -234,9 +236,15 @@ export function createDjPicker(deps: DjPickerDeps) {
     const key = seedKey(input.ownerId, input.dj)
     const running = seeding.get(key)
     if (running) return running
+    const generation = seedGenerations.get(key) ?? 0
     const job = (async () => {
       if (await loadSeed(input.ownerId, input.dj)) return
       const ideas = await refill(input).catch(() => [] as PickIdea[])
+      // The DJ was edited while this seed was built: it is the old style.
+      if ((seedGenerations.get(key) ?? 0) !== generation) {
+        trace('dj_seed_discarded', input)
+        return
+      }
       if (ideas.length === 0) {
         trace('dj_seed_empty', input)
         return
@@ -244,13 +252,19 @@ export function createDjPicker(deps: DjPickerDeps) {
       // How long a seed waits for its first room: config dj.seedTtlMs.
       await cache.set(key, ideas, config().dj.seedTtlMs).catch(() => undefined)
       trace('dj_seed_built', input, { ideas: ideas.length })
-    })().finally(() => seeding.delete(key))
+    })().finally(() => {
+      if (seeding.get(key) === job) seeding.delete(key)
+    })
     seeding.set(key, job)
     return job
   }
   /** Drop a DJ's seed (its style or prompt changed, or it was renamed). */
   const forget = async (input: { ownerId: string; dj: string }): Promise<void> => {
-    await deps.cache?.set(seedKey(input.ownerId, input.dj), null, 1).catch(() => undefined)
+    const key = seedKey(input.ownerId, input.dj)
+    // A seed still being built is the old style: let the next seed start afresh.
+    seedGenerations.set(key, (seedGenerations.get(key) ?? 0) + 1)
+    seeding.delete(key)
+    await deps.cache?.set(key, null, 1).catch(() => undefined)
   }
 
   // Ask the AI for the room's batch, once at a time per room. It runs
