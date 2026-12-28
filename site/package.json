@@ -6,7 +6,8 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "check:publish": "node scripts/check-publish.mjs",
-    "generate:audio": "node --env-file-if-exists=../.env scripts/generate-audio.mjs"
+    "generate:audio": "node --env-file-if-exists=../.env scripts/generate-audio.mjs",
+    "measure:loudness": "node scripts/measure-loudness.mjs"
   },
   "devDependencies": {
     "yaml": "2.9.1"
