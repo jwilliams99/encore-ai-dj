@@ -500,6 +500,29 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       log.warn('telemetry_failed', { kind: event.kind, error: (err as Error).message })
     }
   }
+  // Context read only for telemetry: a failed read leaves it out, and never
+  // fails what the person did.
+  const telemetryRead = async <T>(fallback: T, read: () => Promise<T>): Promise<T> => {
+    try {
+      return await read()
+    } catch (err) {
+      log.warn('telemetry_failed', { error: (err as Error).message })
+      return fallback
+    }
+  }
+  const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  // Where a song was in the queue before a change; unknown when the read failed.
+  const positionIn = (queue: string[], trackId: string) =>
+    queue.includes(trackId)
+      ? { fromIndex: queue.indexOf(trackId), queueLength: queue.length }
+      : { fromIndex: null, queueLength: null }
+  const recordDjEvent = async (event: Parameters<DjEventRepository['record']>[0]) => {
+    try {
+      await djEventRepo.record(event)
+    } catch (err) {
+      log.warn('telemetry_failed', { kind: `dj-${event.action}`, error: (err as Error).message })
+    }
+  }
   // Account events outside a room (playlist syncs and removals in My music).
   const recordAccountEvent = async (
     accountId: string,
@@ -547,15 +570,20 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     accountId: string,
     actorClass: PlaybackActorClass,
     nowMs: number,
-    keepTrackId?: string,
+    // keepTrackId: the song now playing, which may be the suggestion itself.
+    // djChanged: the suggestion was the old DJ's, so it never carries over.
+    { keepTrackId, djChanged = false }: { keepTrackId?: string; djChanged?: boolean } = {},
   ) => {
     const pending = pendingRecommendations.get(room.id)
     if (!pending || pending.trackId === keepTrackId) return
     // A suggestion waiting in Coming up was taken up, not ignored: it stays
     // pending so playing it later still counts as accepting it.
-    if ((await queueRepo.getRequests(room.id, room.dj)).includes(pending.trackId)) return
+    const queued = await telemetryRead(false, async () =>
+      (await queueRepo.getRequests(room.id, room.dj)).includes(pending.trackId),
+    )
+    if (queued && !djChanged) return
     pendingRecommendations.delete(room.id)
-    if (pending.expires <= nowMs) return
+    if (queued || pending.expires <= nowMs) return
     await recordRoomEvent(room, accountId, actorClass, {
       trackId: pending.trackId,
       kind: 'suggestion-ignored',
@@ -967,7 +995,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const { maxCustomDjs } = await entitlementsFor(account.id)
         try {
           const dj = await djRepo.create(account.id, parsed.data, { maxDjs: maxCustomDjs })
-          await djEventRepo.record({
+          await recordDjEvent({
             accountId: account.id,
             djId: dj.id,
             djName: dj.name,
@@ -1018,7 +1046,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
               (field) => (before[field] ?? null) !== (updated[field] ?? null),
             )
             if (changed.length)
-              await djEventRepo.record({
+              await recordDjEvent({
                 accountId: account.id,
                 djId: updated.id,
                 djName: updated.name,
@@ -1057,7 +1085,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const deleted = await djRepo.delete(id, account.id)
         if (!deleted) return missing()
         if (before)
-          await djEventRepo.record({
+          await recordDjEvent({
             accountId: account.id,
             djId: before.id,
             djName: before.name,
@@ -1336,10 +1364,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           const synced = await playlistRepo.replaceForAccount(account.id, playlists)
           await recordAccountEvent(account.id, {
             kind: 'playlist-sync',
-            valueAfter: `${synced} playlists, ${playlists.reduce(
-              (songs, playlist) => songs + playlist.tracks.length,
-              0,
-            )} songs`,
+            valueAfter: `${counted(synced, 'playlist')}, ${counted(
+              playlists.reduce((songs, playlist) => songs + playlist.tracks.length, 0),
+              'song',
+            )}`,
           })
           return Response.json(playlistSyncResponseSchema.parse({ synced }))
         } catch (err) {
@@ -1385,7 +1413,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           await recordAccountEvent(account.id, {
             kind: 'playlist-remove',
             valueBefore: 'all',
-            valueAfter: `${deleted} playlists`,
+            valueAfter: counted(deleted, 'playlist'),
           })
         return Response.json(playlistDeleteResponseSchema.parse({ deleted }))
       }
@@ -1397,7 +1425,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         await recordAccountEvent(account.id, {
           kind: 'playlist-remove',
           valueBefore: providerPlaylistId.slice(0, MAX_TELEMETRY_VALUE_LENGTH),
-          valueAfter: '1 playlists',
+          valueAfter: counted(1, 'playlist'),
         })
         return Response.json({ deleted: true })
       }
@@ -1750,7 +1778,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return missing()
       }
       if (dj !== room.dj) {
-        await ignorePendingSuggestion(room, account.id, actorClass, now)
+        await ignorePendingSuggestion(room, account.id, actorClass, now, { djChanged: true })
         await recordRoomEvent(updated, account.id, actorClass, {
           trackId: null,
           kind: 'dj-change',
@@ -1762,7 +1790,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';
       // the room-track entry source stays within its seed/host/request union.
-      await ignorePendingSuggestion(room, account.id, actorClass, now, current.id)
+      await ignorePendingSuggestion(room, account.id, actorClass, now, {
+        keepTrackId: current.id,
+      })
       const acceptedRecommendation = consumePendingRecommendation(room.id, current.id, now)
       const source = acceptedRecommendation
         ? 'recommendation'
@@ -1873,7 +1903,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           trackSource: parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
           toIndex: result.requests.indexOf(added),
           queueLength: result.requests.length,
-          replay: await queueRepo.wasPlayed(room.id, added),
+          replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, added)),
         })
         return Response.json(await partyState({ ...room, revision: result.revision }))
       } catch (err: unknown) {
@@ -1888,8 +1918,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (!trackId || (parsed.data.trackId && trackId !== parsed.data.trackId)) {
         return error(400, 'Track ID required')
       }
-      const queuedBefore = await queueRepo.getRequests(room.id, room.dj)
-      const djPicks = await queueRepo.getDjPicks(room.id, room.dj)
+      const queuedBefore = await telemetryRead<string[]>([], () =>
+        queueRepo.getRequests(room.id, room.dj),
+      )
+      const djPicks = await telemetryRead<string[]>([], () =>
+        queueRepo.getDjPicks(room.id, room.dj),
+      )
       let result
       try {
         result = await queueRepo.removeTrack(room.id, trackId, room.dj, {
@@ -1905,8 +1939,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           kind: 'queue-remove',
           origin: 'queue',
           trackSource: djPicks.includes(trackId) ? 'dj' : 'request',
-          fromIndex: queuedBefore.indexOf(trackId),
-          queueLength: queuedBefore.length,
+          ...positionIn(queuedBefore, trackId),
         })
       }
       return Response.json(await partyState({ ...room, revision: result.revision }))
@@ -1919,7 +1952,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       const parsed = moveRequestSchema.safeParse(await readJson(req))
       if (!parsed.success) return error(400, 'Invalid queue move')
       const { beforeTrackId, revision } = parsed.data
-      const queuedBefore = await queueRepo.getRequests(room.id, room.dj)
+      const queuedBefore = await telemetryRead<string[]>([], () =>
+        queueRepo.getRequests(room.id, room.dj),
+      )
       let result
       try {
         result = await queueRepo.moveTrack(
@@ -1937,7 +1972,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           trackId,
           kind: 'queue-move',
           origin: 'queue',
-          fromIndex: queuedBefore.indexOf(trackId),
+          fromIndex: positionIn(queuedBefore, trackId).fromIndex,
           toIndex: result.requests.indexOf(trackId),
           queueLength: result.requests.length,
         })

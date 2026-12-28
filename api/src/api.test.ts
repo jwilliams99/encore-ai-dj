@@ -25,6 +25,8 @@ import {
   type ListeningEventRepository,
 } from './repositories/listening-event-repository.ts'
 import { json } from './test-utils.ts'
+import { InMemoryRoomRepository } from './repositories/room-repository.ts'
+import { InMemoryQueueRepository } from './repositories/queue-repository.ts'
 
 const base = 'https://app.test'
 
@@ -55,6 +57,8 @@ function setup(
     pitch?: SuggestionPitch
     logger?: Logger
     djEventRepo?: DjEventRepository
+    roomRepo?: InMemoryRoomRepository
+    queueRepo?: InMemoryQueueRepository
   } = {},
 ) {
   let now = 0
@@ -122,6 +126,8 @@ function setup(
     pitch: options.pitch,
     listeningEventRepo,
     djEventRepo: options.djEventRepo,
+    roomRepo: options.roomRepo,
+    queueRepo: options.queueRepo,
   })
   return {
     api,
@@ -4469,4 +4475,94 @@ test('the browser reports only player-side telemetry, and the server adds the co
   for (const kind of ['queue-add', 'room-close', 'dj-change', 'suggestion-requested'])
     assert.equal((await send({ kind, trackId: 'sp-red-1' })).status, 400, kind)
   assert.equal((await send({ kind: 'skip', trackId: 'sp-red-1', positionMs: -1 })).status, 400)
+})
+
+test('a telemetry failure never fails what the host did', async () => {
+  const broken = async () => {
+    throw new Error('telemetry store down')
+  }
+  const djEventRepo: DjEventRepository = { record: broken, findByAccount: broken }
+  const roomRepo = new InMemoryRoomRepository()
+  // Only the replay lookup fails; the queue itself works.
+  class ReplayLookupDown extends InMemoryQueueRepository {
+    override wasPlayed = broken
+  }
+  const queueRepo = new ReplayLookupDown(roomRepo)
+  const stack = setup({ djEventRepo, roomRepo, queueRepo })
+  const host = await signIn(stack, 'broken-telemetry-host')
+  const cookie = host.sessionCookie
+
+  const created = await stack.api(
+    makeRequest('/api/djs', {
+      method: 'POST',
+      cookie,
+      body: { name: 'Nyx', style: 'Metalcore', prompt: 'Heavy and fast.' },
+    }),
+  )
+  assert.equal(created.status, 201)
+  const { id } = await created.json()
+  const edited = await stack.api(
+    makeRequest(`/api/djs/${id}`, { method: 'PUT', cookie, body: { style: 'Black metal' } }),
+  )
+  assert.equal(edited.status, 200)
+  const deleted = await stack.api(makeRequest(`/api/djs/${id}`, { method: 'DELETE', cookie }))
+  assert.ok(deleted.ok, `deleting a DJ succeeds, got ${deleted.status}`)
+
+  const room = await stack.api(
+    makeRequest('/api/party', {
+      method: 'POST',
+      cookie,
+      body: { dj: 'Rusty', current: realTrack() },
+    }),
+  )
+  assert.equal(room.status, 201)
+  const queued = await stack.api(
+    makeRequest('/api/party/requests', {
+      method: 'POST',
+      cookie,
+      body: { track: muteTrack('sp-broken-1', 'Still Queued', 'Band') },
+    }),
+  )
+  assert.equal(queued.status, 200)
+  assert.deepEqual((await queued.json()).requests, ['sp-broken-1'])
+})
+
+test("switching DJs drops a suggestion waiting in the old DJ's queue", async () => {
+  const offer = muteTrack('sp-wait-1', 'Waiting', 'Band')
+  const picker: DjPicker = {
+    next: async () => ({ track: offer, reason: 'Fits.' }),
+    warm: () => {},
+    reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'switch-host')
+  const cookie = host.sessionCookie
+  const post = (path: string, body: object) =>
+    stack.api(makeRequest(`/api/party/${path}`, { method: 'POST', cookie, body }))
+  let room = await (
+    await stack.api(
+      makeRequest('/api/party', {
+        method: 'POST',
+        cookie,
+        body: { dj: 'Rusty', current: realTrack() },
+      }),
+    )
+  ).json()
+  assert.equal((await post('recommendation', {})).status, 200)
+  room = await (await post('requests', { track: offer, revision: room.revision })).json()
+  // Rusty to Gigi: the suggestion was Rusty's, offered before the switch.
+  room = await (
+    await post('current', { dj: 'Gigi', current: room.currentTrack, revision: room.revision })
+  ).json()
+  const played = await post('current', { dj: 'Gigi', current: offer, revision: room.revision })
+  assert.equal(played.status, 200)
+  const kinds = (
+    await (await stack.api(makeRequest('/api/playback/events', { cookie }))).json()
+  ).events.map(
+    (event: { kind: string; trackId: string | null }) => `${event.kind}:${event.trackId}`,
+  )
+  assert.ok(kinds.includes('play:sp-wait-1'), 'played as a plain queued song: ' + kinds)
+  assert.ok(!kinds.includes('accept:sp-wait-1'), 'not an acceptance after a DJ switch: ' + kinds)
 })
