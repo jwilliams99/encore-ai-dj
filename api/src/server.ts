@@ -40,6 +40,7 @@ import { synthesizeSpeech } from './voice/speech.ts'
 import { extractPlaylistPreferenceSignals } from './dj/playlist-evidence.ts'
 import { KnexCoverRepository } from './repositories/cover-repository.ts'
 import { KnexMuteEventRepository } from './repositories/mute-event-repository.ts'
+import { KnexDjEventRepository } from './repositories/dj-event-repository.ts'
 import { KnexLikeRepository } from './repositories/like-repository.ts'
 import { resolveDjPersona } from './dj/persona.ts'
 import { createLookupCache } from './cache/lookup-cache.ts'
@@ -243,6 +244,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     mutedArtistRepo,
     lookupCache,
     muteEventRepo: new KnexMuteEventRepository(db),
+    djEventRepo: new KnexDjEventRepository(db),
     likeRepo: new KnexLikeRepository(db),
     playbackEventRepo,
     playlistRepo,

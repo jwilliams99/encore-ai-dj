@@ -1419,6 +1419,38 @@ try {
         JSON.stringify(hostEvents.map((event) => `${event.actorClass}:${event.kind}`)),
     )
   }
+  // Host telemetry: each control carries its context, and the server adds
+  // the room's DJ and style.
+  const hostEvent = (kind, match = () => true) =>
+    hostEvents.find((event) => event.kind === kind && event.actorClass === 'host' && match(event))
+  const describe = (event) => JSON.stringify(event)
+  const pause = hostEvent('pause')
+  assert.ok(
+    pause && Number.isInteger(pause.positionMs) && pause.origin === 'player' && pause.dj,
+    'a host pause records where in the song it happened, got: ' + describe(pause),
+  )
+  const volume = hostEvent('volume')
+  assert.ok(
+    volume && volume.valueBefore !== null && volume.valueAfter !== null,
+    'a host volume change records the level before and after, got: ' + describe(volume),
+  )
+  const voice = hostEvents.filter((event) => event.kind === 'voice-toggle')
+  assert.deepEqual(
+    voice.map((event) => [event.valueBefore, event.valueAfter]),
+    [
+      ['off', 'on'],
+      ['on', 'off'],
+    ],
+    'switching the DJ voice off and on is recorded (newest first)',
+  )
+  const nextSkip = hostEvent(
+    'skip',
+    (event) => event.trackId === 'sp-red-1' && event.relatedTrackId,
+  )
+  assert.ok(
+    nextSkip && nextSkip.origin === 'player' && nextSkip.dj,
+    'Next records the song that replaced the skipped one, got: ' + describe(nextSkip),
+  )
 
   // MU4: Interactive room chat pane UI
   // 1. Host and guest both see the live chat pane beside the player

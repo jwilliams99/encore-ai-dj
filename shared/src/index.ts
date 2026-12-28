@@ -154,12 +154,28 @@ export function moveRequest(
 export const roomSchema = z
   .object({ dj: djNameSchema, current: roomTrackSchema.nullish() })
   .strict()
+// Where in the app (or outside it) a host action was done.
+export const telemetryOrigins = [
+  'player',
+  'queue',
+  'recent-tracks',
+  'chat',
+  'suggestion',
+  'cover',
+  'running-order',
+  'dj-pick',
+  'my-music',
+  'spotify-app',
+] as const
+export type TelemetryOrigin = (typeof telemetryOrigins)[number]
 export const changeSchema = z.object({ track: roomTrackSchema }).strict()
 export const changeSchemaWithRevision = changeSchema
   .extend({
     revision: z.number().int().nonnegative().optional(),
     // Host only: a DJ pick queues behind people's requests.
     djPick: z.boolean().optional(),
+    // Telemetry only: where in the app the song was added from.
+    origin: z.enum(telemetryOrigins).optional(),
   })
   .strict()
 const queueRevisionSchema = changeSchemaWithRevision.pick({ revision: true })
@@ -492,6 +508,9 @@ export const muteTrackInputSchema = z
     durationMs: z.number().int().positive().optional(),
     // The song's cover, kept so My music can show it.
     albumArtUrl: albumArtUrlSchema.nullish(),
+    // Telemetry only: the room it was muted in and where in the app.
+    roomId: z.string().min(1).max(64).optional(),
+    origin: z.enum(telemetryOrigins).optional(),
   })
   .strict()
 export type MuteTrackInput = z.infer<typeof muteTrackInputSchema>
@@ -515,6 +534,9 @@ export const muteArtistInputSchema = z
     artist: z.string().trim().min(1).max(255),
     // The cover of the song the artist was muted from, shown on My music.
     albumArtUrl: albumArtUrlSchema.nullish(),
+    // Telemetry only: the room it was muted in and where in the app.
+    roomId: z.string().min(1).max(64).optional(),
+    origin: z.enum(telemetryOrigins).optional(),
   })
   .strict()
 export type MuteArtistInput = z.infer<typeof muteArtistInputSchema>
@@ -538,6 +560,14 @@ export const muteEventSchema = z.object({
   target: z.enum(['song', 'artist']),
   trackId: z.string().max(128).nullable(),
   artistKey: z.string().max(255).nullable(),
+  // Host telemetry (28 December 2026): where and in which room it was done.
+  // Null for mutes from My music and for events recorded before then.
+  roomId: z.string().max(64).nullable(),
+  dj: z.string().max(64).nullable(),
+  djStyle: z.string().max(64).nullable(),
+  title: z.string().max(255).nullable(),
+  artist: z.string().max(255).nullable(),
+  origin: z.string().max(32).nullable(),
   createdAt: z.string(),
 })
 export type MuteEvent = z.infer<typeof muteEventSchema>
@@ -602,28 +632,98 @@ export const playbackEventKinds = [
   'accept',
   'skip-suggestion',
   'queue-move',
+  // Host telemetry (owner direction, 28 December 2026): everything a host does
+  // to the music. The browser sends what only the player knows; the server
+  // records the rest.
+  'stop',
+  'complete',
+  'queue-empty',
+  'queue-remove',
+  'suggestion-requested',
+  'suggestion-ignored',
+  'room-start',
+  'room-close',
+  'room-resume',
+  'dj-change',
+  'voice-toggle',
+  'external-pause',
+  'external-resume',
+  'external-skip',
+  'external-seek',
+  'playlist-sync',
+  'playlist-remove',
 ] as const
 export type PlaybackEventKind = (typeof playbackEventKinds)[number]
+// The kinds the browser may report. Everything else is recorded by the server
+// from what it did, so the browser cannot fake a queue change or a room close.
+export const clientPlaybackEventKinds = [
+  'play',
+  'pause',
+  'resume',
+  'skip',
+  'volume',
+  'stop',
+  'complete',
+  'queue-empty',
+  'voice-toggle',
+  'external-pause',
+  'external-resume',
+  'external-skip',
+  'external-seek',
+] as const satisfies readonly PlaybackEventKind[]
 export const playbackActorClasses = ['host', 'guest', 'dj'] as const
 export type PlaybackActorClass = (typeof playbackActorClasses)[number]
 // How long playback events are shown; 0 shows them forever. Older ones are
 // soft-deleted: every row is kept (owner direction, 26 and 28 December 2026).
 export const PLAYBACK_EVENT_RETENTION_MS = 0
 export const MAX_PLAYBACK_EVENTS_PER_PAGE = 100
+// The longest playback position or duration telemetry accepts (a day).
+export const MAX_TELEMETRY_POSITION_MS = 24 * 60 * 60 * 1000
+// Before and after values (volume, DJ, voice) are short labels.
+export const MAX_TELEMETRY_VALUE_LENGTH = 64
+// A jump in the Spotify player's position beyond what time explains is a seek
+// made outside Encore.
+export const EXTERNAL_SEEK_TOLERANCE_MS = 3000
+const telemetryPosition = z.number().int().min(0).max(MAX_TELEMETRY_POSITION_MS)
+const telemetryValue = z.string().max(MAX_TELEMETRY_VALUE_LENGTH)
 export const playbackEventInputSchema = z
   .object({
-    kind: z.enum(playbackEventKinds),
-    trackId: z.string().min(1).max(128),
+    kind: z.enum(clientPlaybackEventKinds),
+    trackId: z.string().min(1).max(128).nullable().optional(),
+    positionMs: telemetryPosition.optional(),
+    durationMs: telemetryPosition.optional(),
+    valueBefore: telemetryValue.optional(),
+    valueAfter: telemetryValue.optional(),
+    relatedTrackId: z.string().min(1).max(128).optional(),
+    origin: z.enum(telemetryOrigins).optional(),
   })
   .strict()
+  // Every report is about a song, except switching the DJ's voice.
+  .refine((event) => event.kind === 'voice-toggle' || !!event.trackId, {
+    message: 'trackId required',
+    path: ['trackId'],
+  })
 export type PlaybackEventInput = z.infer<typeof playbackEventInputSchema>
 export const playbackEventSchema = z.object({
   id: z.string().min(1).max(64),
   roomId: z.string().min(1).max(64).nullable(),
   accountId: z.string().min(1).max(64),
   actorClass: z.enum(playbackActorClasses),
-  trackId: z.string().min(1).max(128),
+  trackId: z.string().min(1).max(128).nullable(),
   kind: z.enum(playbackEventKinds),
+  positionMs: z.number().int().nullable(),
+  durationMs: z.number().int().nullable(),
+  fromIndex: z.number().int().nullable(),
+  toIndex: z.number().int().nullable(),
+  queueLength: z.number().int().nullable(),
+  trackSource: z.string().nullable(),
+  origin: z.string().nullable(),
+  valueBefore: z.string().nullable(),
+  valueAfter: z.string().nullable(),
+  relatedTrackId: z.string().nullable(),
+  dj: z.string().nullable(),
+  djStyle: z.string().nullable(),
+  replay: z.boolean().nullable(),
   createdAt: z.string(),
 })
 export type PlaybackEvent = z.infer<typeof playbackEventSchema>

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import {
   MAX_CUSTOM_DJS_PER_ACCOUNT,
   presetDjs,
@@ -102,18 +103,14 @@ export class KnexDjRepository implements DjRepository {
   }
 
   async listByAccount(accountId: string): Promise<DjRecord[]> {
-    const rows = await this.db('custom_djs')
+    const rows = await live(this.db, 'custom_djs')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy('created_at', 'asc')
     return rows.map(mapDjRow)
   }
 
   async findById(id: string, accountId: string): Promise<DjRecord | null> {
-    const row = await this.db('custom_djs')
-      .where({ id, account_id: accountId })
-      .whereNull('deleted_at')
-      .first()
+    const row = await live(this.db, 'custom_djs').where({ id, account_id: accountId }).first()
     return row ? mapDjRow(row) : null
   }
 
@@ -132,12 +129,9 @@ export class KnexDjRepository implements DjRepository {
         // Same lock the trigger takes, so concurrent creates for the last slot
         // serialise and the allowance holds at any value.
         await trx('accounts').where({ id: accountId }).forUpdate().first('id')
-        const [{ count }] = await trx('custom_djs')
-          .where({ account_id: accountId })
-          .whereNull('deleted_at')
-          .count()
+        const [{ count }] = await live(trx, 'custom_djs').where({ account_id: accountId }).count()
         if (Number(count) >= maxDjs) throw createDjLimitError(maxDjs)
-        const [row] = await trx('custom_djs')
+        const [row] = await withDeleted(trx, 'custom_djs')
           .insert({
             id,
             account_id: accountId,
@@ -170,9 +164,8 @@ export class KnexDjRepository implements DjRepository {
       updates.cover_interval_minutes = input.coverIntervalMinutes
 
     try {
-      const [row] = await this.db('custom_djs')
+      const [row] = await live(this.db, 'custom_djs')
         .where({ id, account_id: accountId })
-        .whereNull('deleted_at')
         .update(updates)
         .returning('*')
       return row ? mapDjRow(row) : null
@@ -189,18 +182,14 @@ export class KnexDjRepository implements DjRepository {
 
   async delete(id: string, accountId: string): Promise<boolean> {
     // Soft delete: a deleted DJ is kept for analysis; its name can be reused.
-    const count = await this.db('custom_djs')
+    const count = await live(this.db, 'custom_djs')
       .where({ id, account_id: accountId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
     return count > 0
   }
 
   async countByAccount(accountId: string): Promise<number> {
-    const [{ count }] = await this.db('custom_djs')
-      .where({ account_id: accountId })
-      .whereNull('deleted_at')
-      .count()
+    const [{ count }] = await live(this.db, 'custom_djs').where({ account_id: accountId }).count()
     return Number(count)
   }
 }

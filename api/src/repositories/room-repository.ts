@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { MAX_ACTIVE_ROOMS_PER_OWNER, MAX_TOTAL_ACTIVE_ROOMS } from '@encore/contracts'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import { hashSecret } from './crypto.ts'
 import {
   InMemoryInvitationRepository,
@@ -86,9 +87,8 @@ export class KnexRoomRepository implements RoomRepository {
     return this.db.transaction(async (trx) => {
       // Before the first room exists, only the owner's row can serialise opens.
       await trx('accounts').where({ id: input.ownerId }).forUpdate().first('id')
-      const ownerRooms = await trx('rooms')
+      const ownerRooms = await live(trx, 'rooms')
         .where({ owner_id: input.ownerId })
-        .whereNull('closed_at')
         .orderBy('created_at', 'asc')
         .orderBy('id', 'asc')
         .forUpdate()
@@ -100,11 +100,11 @@ export class KnexRoomRepository implements RoomRepository {
         const toEvictCount = ownerRooms.length - maxPerOwner + 1
         const toEvictIds = ownerRooms.slice(0, toEvictCount).map((r) => r.id)
         // Evicting closes the room: it is archived, never erased.
-        await trx('rooms').whereIn('id', toEvictIds).update({ closed_at: trx.fn.now() })
+        await live(trx, 'rooms').whereIn('id', toEvictIds).update({ closed_at: trx.fn.now() })
       }
 
       // Check global capacity
-      const [{ count }] = await trx('rooms').whereNull('closed_at').count()
+      const [{ count }] = await live(trx, 'rooms').count()
       if (Number(count) >= maxTotal) {
         const err = new Error('Party limit reached')
         ;(err as Error & { statusCode: number }).statusCode = 429
@@ -112,7 +112,7 @@ export class KnexRoomRepository implements RoomRepository {
       }
 
       const id = input.id ?? randomBytes(16).toString('base64url')
-      const [row] = await trx('rooms')
+      const [row] = await withDeleted(trx, 'rooms')
         .insert({
           id,
           owner_id: input.ownerId,
@@ -129,14 +129,13 @@ export class KnexRoomRepository implements RoomRepository {
   }
 
   async findById(id: string): Promise<RoomRecord | null> {
-    const row = await this.db('rooms').where({ id }).whereNull('closed_at').first()
+    const row = await live(this.db, 'rooms').where({ id }).first()
     return row ? mapRoomRow(row) : null
   }
 
   async findActiveByOwner(ownerId: string): Promise<RoomRecord[]> {
-    const rows = await this.db('rooms')
+    const rows = await live(this.db, 'rooms')
       .where({ owner_id: ownerId })
-      .whereNull('closed_at')
       .orderBy('created_at', 'asc')
       .orderBy('id', 'asc')
     return rows.map(mapRoomRow)
@@ -148,7 +147,7 @@ export class KnexRoomRepository implements RoomRepository {
     dj?: string,
     expectedRevision?: number,
   ): Promise<RoomRecord | null> {
-    let query = this.db('rooms').where({ id }).whereNull('closed_at')
+    let query = live(this.db, 'rooms').where({ id })
     if (expectedRevision !== undefined) {
       query = query.andWhere({ revision: expectedRevision })
     }
@@ -165,9 +164,8 @@ export class KnexRoomRepository implements RoomRepository {
   }
 
   async incrementRevision(id: string): Promise<number | null> {
-    const [row] = await this.db('rooms')
+    const [row] = await live(this.db, 'rooms')
       .where({ id })
-      .whereNull('closed_at')
       .update({
         revision: this.db.raw('revision + 1'),
         updated_at: this.db.fn.now(),
@@ -177,9 +175,8 @@ export class KnexRoomRepository implements RoomRepository {
   }
 
   async rotateGuestKey(id: string, newGuestKey: string): Promise<void> {
-    await this.db('rooms')
+    await live(this.db, 'rooms')
       .where({ id })
-      .whereNull('closed_at')
       .update({
         guest_key: hashRoomKey(newGuestKey),
         updated_at: this.db.fn.now(),
@@ -189,15 +186,12 @@ export class KnexRoomRepository implements RoomRepository {
   async delete(id: string): Promise<boolean> {
     // Closing a room archives it: the row and everything linked to it (songs,
     // chat, covers, invitations, playback events) are kept for analysis.
-    const count = await this.db('rooms')
-      .where({ id })
-      .whereNull('closed_at')
-      .update({ closed_at: this.db.fn.now() })
+    const count = await live(this.db, 'rooms').where({ id }).update({ closed_at: this.db.fn.now() })
     return count > 0
   }
 
   async countActive(): Promise<number> {
-    const [{ count }] = await this.db('rooms').whereNull('closed_at').count()
+    const [{ count }] = await live(this.db, 'rooms').count()
     return Number(count)
   }
 }

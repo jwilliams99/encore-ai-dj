@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import { MAX_LISTENING_TEXT_LENGTH } from '@encore/contracts'
 
 export type ListeningItemRecord = {
@@ -74,7 +75,7 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
       const artist = item.artist.trim().slice(0, MAX_LISTENING_TEXT_LENGTH)
       const itemKey = item.id.trim().slice(0, 128)
       const playedAt = parseValidDate(item.playedAt)
-      await this.db('listening_items')
+      await withDeleted(this.db, 'listening_items')
         .insert({
           id,
           account_id: accountId,
@@ -102,9 +103,8 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
     provider: 'spotify' | 'listenbrainz',
     limit = 50,
   ): Promise<ListeningItemRecord[]> {
-    const rows = await this.db('listening_items')
+    const rows = await live(this.db, 'listening_items')
       .where({ account_id: accountId, provider })
-      .whereNull('deleted_at')
       .orderBy('imported_at', 'desc')
       .orderBy('item_key', 'asc')
       .limit(limit)
@@ -126,9 +126,8 @@ export class KnexListeningItemRepository implements ListeningItemRepository {
     provider: 'spotify' | 'listenbrainz',
   ): Promise<number> {
     // Soft delete: stored recent plays are kept for analysis.
-    return this.db('listening_items')
+    return live(this.db, 'listening_items')
       .where({ account_id: accountId, provider })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 }

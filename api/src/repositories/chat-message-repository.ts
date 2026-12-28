@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted, softDelete } from './live.ts'
 import { type DjChatMessage, MAX_CHAT_MESSAGES_PER_ROOM } from '@encore/contracts'
 import { KnexRoomRepository, type RoomRepository } from './room-repository.ts'
 import { roomAccessId, type InvitationRepository } from './invitation-repository.ts'
@@ -103,13 +104,13 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
 
   async create(message: DjChatMessage): Promise<DjChatMessage> {
     const id = message.id || randomBytes(16).toString('base64url')
-    const existing = await this.db('chat_messages').where({ id }).first()
+    const existing = await withDeleted(this.db, 'chat_messages').where({ id }).first()
     if (existing && existing.deleted_at) {
       // Do not mutate or resurrect soft-deleted message
       return mapChatMessageRow(existing)
     }
     const sanitizedText = redactSecrets(message.text)
-    const [row] = await this.db('chat_messages')
+    const [row] = await withDeleted(this.db, 'chat_messages')
       .insert({
         id,
         room_id: message.roomId,
@@ -130,9 +131,8 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
 
   async findByRoom(roomId: string, options?: ChatReadOptions): Promise<DjChatMessage[]> {
     const order = options?.window === 'oldest' ? 'asc' : 'desc'
-    let query = this.db('chat_messages')
+    let query = live(this.db, 'chat_messages')
       .where({ room_id: roomId })
-      .whereNull('deleted_at')
       .orderBy('created_at', order)
       .orderBy('id', order)
 
@@ -158,9 +158,10 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
   }
 
   async findById(id: string, includeDeleted = false): Promise<DjChatMessage | null> {
-    let query = this.db('chat_messages').where({ id })
-    if (!includeDeleted) query = query.whereNull('deleted_at')
-    const row = await query.first()
+    const rows = includeDeleted
+      ? withDeleted(this.db, 'chat_messages')
+      : live(this.db, 'chat_messages')
+    const row = await rows.where({ id }).first()
     return row ? mapChatMessageRow(row) : null
   }
 
@@ -174,43 +175,39 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
   }
 
   async deleteMessage(messageId: string, accountId: string): Promise<boolean> {
-    const row = await this.db('chat_messages').where({ id: messageId }).first()
+    const row = await withDeleted(this.db, 'chat_messages').where({ id: messageId }).first()
     if (!row) return false
     if (row.sender !== 'human' || String(row.sender_id) !== accountId) {
       const err = new Error('Cannot delete another user message')
       ;(err as Error & { statusCode: number }).statusCode = 403
       throw err
     }
-    await this.db('chat_messages').where({ id: messageId }).update({ deleted_at: this.db.fn.now() })
+    await softDelete(this.db, 'chat_messages', (q) => q.where({ id: messageId }))
     return true
   }
 
   // Every chat delete is a soft delete: messages are kept for analysis.
   async deleteByRoom(roomId: string): Promise<number> {
-    return this.db('chat_messages')
+    return live(this.db, 'chat_messages')
       .where({ room_id: roomId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 
   async deleteByAccountInRoom(roomId: string, accountId: string): Promise<number> {
-    return this.db('chat_messages')
+    return live(this.db, 'chat_messages')
       .where({ room_id: roomId, sender: 'human', sender_id: accountId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.db('chat_messages')
+    return live(this.db, 'chat_messages')
       .where({ sender: 'human', sender_id: accountId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 
   async deleteOlderThan(cutoffMs: number): Promise<number> {
-    return this.db('chat_messages')
+    return live(this.db, 'chat_messages')
       .where('created_at', '<', new Date(cutoffMs))
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 }

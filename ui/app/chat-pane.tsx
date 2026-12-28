@@ -272,7 +272,7 @@ export function ChatPane({
         callApi,
         room,
         { ...track, provider: 'spotify' },
-        { djPick: isHost },
+        { djPick: isHost, origin: 'chat' },
       )
       onPartyUpdated?.(updated)
       onStatus?.(`Added ${named} to Coming up.`)
@@ -290,7 +290,7 @@ export function ChatPane({
   const addAttachedSong = async (track: RoomTrack): Promise<boolean> => {
     const named = `"${track.title}" by ${track.artist}`
     try {
-      const updated = await addRequest(callApi, room, track, { djPick: isHost })
+      const updated = await addRequest(callApi, room, track, { djPick: isHost, origin: 'chat' })
       onPartyUpdated?.(updated)
       onStatus?.(`Added ${named} to Coming up.`)
       return true

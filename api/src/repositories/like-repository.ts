@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import type { LikeEvent } from '@encore/contracts'
 
 // Each account's liked songs, and every like and unlike with everything known
@@ -85,13 +86,12 @@ export class KnexLikeRepository implements LikeRepository {
   async setLiked(accountId: string, song: LikedSong, liked: boolean): Promise<void> {
     if (!liked) {
       // Soft delete: an unlike keeps the row for analysis.
-      await this.knex('track_likes')
+      await live(this.knex, 'track_likes')
         .where({ account_id: accountId, track_id: song.trackId })
-        .whereNull('deleted_at')
         .update({ deleted_at: this.knex.fn.now() })
       return
     }
-    await this.knex('track_likes')
+    await withDeleted(this.knex, 'track_likes')
       .insert({
         id: randomUUID(),
         account_id: accountId,
@@ -108,16 +108,15 @@ export class KnexLikeRepository implements LikeRepository {
   }
 
   async likedTrackIds(accountId: string): Promise<string[]> {
-    const rows: Array<{ track_id: string }> = await this.knex('track_likes')
+    const rows: Array<{ track_id: string }> = await live(this.knex, 'track_likes')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy([...newestFirst])
       .select('track_id')
     return rows.map((row) => row.track_id)
   }
 
   async recordEvent(event: NewLikeEvent): Promise<LikeEvent> {
-    const [row] = await this.knex('like_events')
+    const [row] = await withDeleted(this.knex, 'like_events')
       .insert({
         id: randomUUID(),
         account_id: event.accountId,
@@ -145,18 +144,16 @@ export class KnexLikeRepository implements LikeRepository {
   }
 
   async findEvents(accountId: string, limit: number): Promise<LikeEvent[]> {
-    const rows = await this.knex('like_events')
+    const rows = await live(this.knex, 'like_events')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy([...newestFirst])
       .limit(limit)
     return rows.map(toEvent)
   }
 
   async deleteEvents(accountId: string): Promise<number> {
-    return this.knex('like_events')
+    return live(this.knex, 'like_events')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.knex.fn.now() })
   }
 }
