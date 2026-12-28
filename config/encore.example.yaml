@@ -27,7 +27,7 @@
 
 # chat:
 #   presenceGraceMs: 5000             # departures settle after this window
-#   retentionMs: 86400000             # 24 hours of replayable history
+#   retentionMs: 86400000             # replay the past 24 hours; all chat is kept forever
 #   maxMessagesPerRoom: 100
 
 # dj:
@@ -87,9 +87,10 @@
 # metabrainz:
 #   redirectUri: http://127.0.0.1:3000/api/auth/musicbrainz/callback
 
+# Retention hides older rows (a soft delete); nothing is ever erased.
 # retention:
 #   playlistMs: 2592000000            # 30 days
-#   playbackEventMs: 0                # 0 keeps playback events forever
+#   playbackEventMs: 0                # 0 shows playback events forever
 
 # Per-account limits. Every account currently resolves to defaultTier. A tier
 # named here that is not built in starts from the free tier's values.

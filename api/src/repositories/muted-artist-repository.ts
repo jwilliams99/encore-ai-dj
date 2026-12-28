@@ -61,9 +61,10 @@ export class KnexMutedArtistRepository implements MutedArtistRepository {
         artist_key: key,
         artist_name: artistName.trim(),
         album_art_url: albumArtUrl ?? null,
+        deleted_at: null,
       })
       .onConflict(['account_id', 'artist_key'])
-      .merge(['artist_name', ...(albumArtUrl ? ['album_art_url'] : [])])
+      .merge(['deleted_at', 'artist_name', ...(albumArtUrl ? ['album_art_url'] : [])])
       .returning('*')
     return toRecord(row)
   }
@@ -71,13 +72,15 @@ export class KnexMutedArtistRepository implements MutedArtistRepository {
   async unmuteArtist(accountId: string, key: string): Promise<boolean> {
     const count = await this.knex('muted_artists')
       .where({ account_id: accountId, artist_key: key })
-      .delete()
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.knex.fn.now() })
     return count > 0
   }
 
   async findByAccount(accountId: string): Promise<MutedArtistRecord[]> {
     const rows = await this.knex('muted_artists')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy('created_at', 'desc')
     return rows.map(toRecord)
   }

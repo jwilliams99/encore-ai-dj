@@ -71,20 +71,33 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   }
 
   async replaceForAccount(accountId: string, playlists: NewPlaylist[]): Promise<number> {
-    // Atomic snapshot replacement: the previous sync's playlists and their
-    // track rows are deleted in the same transaction as the new insert.
+    // Atomic snapshot replacement, as soft deletes: the previous sync's
+    // playlists and songs are marked deleted (kept for analysis) in the same
+    // transaction as the new snapshot. A playlist synced again comes back.
     await this.db.transaction(async (trx) => {
-      await trx('spotify_playlists').where({ account_id: accountId }).delete()
+      await trx('spotify_playlists')
+        .where({ account_id: accountId })
+        .whereNull('deleted_at')
+        .update({ deleted_at: trx.fn.now() })
       for (const playlist of playlists) {
-        const playlistId = newId()
-        await trx('spotify_playlists').insert({
-          id: playlistId,
-          account_id: accountId,
-          provider: 'spotify',
-          provider_playlist_id: playlist.providerPlaylistId,
-          name: playlist.name,
-          synced_at: trx.fn.now(),
-        })
+        const [row] = await trx('spotify_playlists')
+          .insert({
+            id: newId(),
+            account_id: accountId,
+            provider: 'spotify',
+            provider_playlist_id: playlist.providerPlaylistId,
+            name: playlist.name,
+            synced_at: trx.fn.now(),
+            deleted_at: null,
+          })
+          .onConflict(['account_id', 'provider_playlist_id'])
+          .merge(['name', 'synced_at', 'deleted_at'])
+          .returning('id')
+        const playlistId = String(row.id)
+        await trx('spotify_playlist_tracks')
+          .where({ playlist_id: playlistId })
+          .whereNull('deleted_at')
+          .update({ deleted_at: trx.fn.now() })
         if (playlist.tracks.length === 0) continue
         await trx('spotify_playlist_tracks').insert(
           playlist.tracks.map((track, position) => ({
@@ -107,6 +120,7 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   async findByAccount(accountId: string): Promise<PlaylistRecord[]> {
     const rows = await this.db('spotify_playlists')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy('name', 'asc')
     if (rows.length === 0) return []
     const trackRows = await this.db('spotify_playlist_tracks')
@@ -114,6 +128,7 @@ export class KnexPlaylistRepository implements PlaylistRepository {
         'playlist_id',
         rows.map((row) => row.id),
       )
+      .whereNull('deleted_at')
       .orderBy('position', 'asc')
     const tracksByPlaylist = new Map<string, PlaylistTrackRecord[]>()
     for (const row of trackRows) {
@@ -133,18 +148,26 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   }
 
   async deleteByProviderId(accountId: string, providerPlaylistId: string): Promise<boolean> {
-    const deleted = await this.db('spotify_playlists')
-      .where({ account_id: accountId, provider_playlist_id: providerPlaylistId })
-      .delete()
+    const deleted = await this.softDelete(
+      this.db('spotify_playlists').where({
+        account_id: accountId,
+        provider_playlist_id: providerPlaylistId,
+      }),
+    )
     return deleted > 0
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.db('spotify_playlists').where({ account_id: accountId }).delete()
+    return this.softDelete(this.db('spotify_playlists').where({ account_id: accountId }))
   }
 
   async deleteOlderThan(cutoffMs: number): Promise<number> {
-    return this.db('spotify_playlists').where('synced_at', '<', new Date(cutoffMs)).delete()
+    return this.softDelete(this.db('spotify_playlists').where('synced_at', '<', new Date(cutoffMs)))
+  }
+
+  // Soft delete: a removed playlist and its songs are kept for analysis.
+  private softDelete(query: Knex.QueryBuilder): Promise<number> {
+    return query.whereNull('deleted_at').update({ deleted_at: this.db.fn.now() })
   }
 }
 

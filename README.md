@@ -19,15 +19,23 @@ This is the **MySubscriptions take-home project**. Phase 1 foundation work is im
 3. Use **Invite friends** to share the room. Guests sign in to chat with everyone and the DJ. They can play available previews on their own devices; only the host can reorder the queue or change the room track.
 4. In **My music**, inspect display-only Spotify recent plays or connect MetaBrainz and opt in to sharing ListenBrainz listens for your Musical DNA. In the room, the host can press **Request suggestion**: like the DJ's automatic queue top-up, it picks only by the current DJ's genre. The AI picker gets the genre and the DJ's persona and nothing else: no chat history, listening data or room history. If that fails, the server searches Spotify in the DJ's genre. The server works out the genre from the room's DJ and never trusts the browser's. If nothing fitting is found, the DJ says so rather than suggesting something outside its genre. Spotify · Recent tracks and Muted use the same list as Coming up: covers, five rows visible (scroll for more) and icon buttons. A recent track has one button that adds it to the queue, or removes it once queued; a muted song or artist has one Unmute button. Covers come with Spotify's recent plays (no extra lookup) and are kept with each mute (migration 0020 backfills earlier mutes from the room's songs).
 
-### Telemetry
+### Telemetry and data retention
 
-Telemetry is kept forever: playback events, mute and unmute events, play history (`track_plays`, `listening_events`) and stored recent plays are never pruned automatically, and closing a party keeps its playback events (their room link is cleared). `retention.playbackEventMs` can set a retention period (0, the default, keeps them forever). Each person can still delete their own data: playback history (`DELETE /api/playback/events`), mute history (`DELETE /api/library/mute-events`), listening history, or the whole account.
+All data is kept forever for later analysis (owner direction, 26 and 28 December 2026). Every delete is a soft delete: the row is marked (`deleted_at`, or `closed_at` for a room) and the app stops showing it, but nothing is erased. That covers:
+
+- Playback events, likes and unlikes, mute and unmute events, play history (`track_plays`, `listening_events`) and stored recent plays.
+- What people delete themselves: playback history (`DELETE /api/playback/events`), like history (`DELETE /api/library/like-events`), mute history (`DELETE /api/library/mute-events`), listening history, their own chat messages, synced playlists, unmuted songs and artists, unliked songs and deleted custom DJs. Liking, muting or syncing the same thing again brings its row back. A deleted DJ's name can be used again.
+- Chat: every message is kept. Reconnecting replays only a recent window (`chat.retentionMs`, 24 hours by default), and older messages are left out of the replay, not removed.
+- Closing a room (**End party**) archives it with everything linked to it: songs, chat, covers, invitations and playback events. Each song that leaves the queue (played, removed, or cleared when the room closes) is copied to `queue_item_history` with the reason.
+- Retention settings only hide rows: `retention.playbackEventMs` (0, the default, never hides playback events) and `retention.playlistMs` (synced playlists older than 30 days).
+
+Expired and signed-out sign-in sessions are still removed, since they are credentials rather than data. Encore has no account deletion yet. Migration 0023 adds the soft-delete columns. Rolling it back is refused while any soft-deleted data exists, so nothing is lost by accident.
 
 ### Returning to a room
 
 Rooms have no four-hour time limit. Signing out does not close your room. Sign in again with the same account to recover the current song, available Spotify artwork and queue. Switching DJs changes the queue and conversation without replacing the current song. If no artwork is available, the player shows a placeholder.
 
-Guest access ends four hours after the invitation is issued, or sooner if the host revokes or replaces it. Sign-in sessions expire separately. Reconnecting restores up to the latest 100 messages from the past 24 hours for the selected DJ. **End party** clears the room, its queues and chat for everyone. **Open my room** lets you start again; it cannot restore deleted data.
+Guest access ends four hours after the invitation is issued, or sooner if the host revokes or replaces it. Sign-in sessions expire separately. Reconnecting restores up to the latest 100 messages from the past 24 hours for the selected DJ. **End party** closes the room, its queues and chat for everyone; the data is archived, not erased (see [Telemetry and data retention](#telemetry-and-data-retention)). **Open my room** starts a new room; it does not reopen a closed one.
 
 A sample/fallback result is clearly labelled separately from a connected model result. Concerts and Merch remain visible `coming_soon` screens and API responses.
 

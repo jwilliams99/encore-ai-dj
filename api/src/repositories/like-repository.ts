@@ -84,9 +84,11 @@ export class KnexLikeRepository implements LikeRepository {
 
   async setLiked(accountId: string, song: LikedSong, liked: boolean): Promise<void> {
     if (!liked) {
+      // Soft delete: an unlike keeps the row for analysis.
       await this.knex('track_likes')
         .where({ account_id: accountId, track_id: song.trackId })
-        .delete()
+        .whereNull('deleted_at')
+        .update({ deleted_at: this.knex.fn.now() })
       return
     }
     await this.knex('track_likes')
@@ -97,14 +99,18 @@ export class KnexLikeRepository implements LikeRepository {
         title: song.title,
         artist: song.artist,
         album_art_url: song.albumArtUrl,
+        created_at: this.knex.fn.now(),
+        deleted_at: null,
       })
       .onConflict(['account_id', 'track_id'])
-      .merge(['title', 'artist', 'album_art_url'])
+      // Liking an unliked song again brings its row back, as the newest like.
+      .merge(['title', 'artist', 'album_art_url', 'created_at', 'deleted_at'])
   }
 
   async likedTrackIds(accountId: string): Promise<string[]> {
     const rows: Array<{ track_id: string }> = await this.knex('track_likes')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy([...newestFirst])
       .select('track_id')
     return rows.map((row) => row.track_id)
@@ -141,13 +147,17 @@ export class KnexLikeRepository implements LikeRepository {
   async findEvents(accountId: string, limit: number): Promise<LikeEvent[]> {
     const rows = await this.knex('like_events')
       .where({ account_id: accountId })
+      .whereNull('deleted_at')
       .orderBy([...newestFirst])
       .limit(limit)
     return rows.map(toEvent)
   }
 
   async deleteEvents(accountId: string): Promise<number> {
-    return this.knex('like_events').where({ account_id: accountId }).delete()
+    return this.knex('like_events')
+      .where({ account_id: accountId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.knex.fn.now() })
   }
 }
 

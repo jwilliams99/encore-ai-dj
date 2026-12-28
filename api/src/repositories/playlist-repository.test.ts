@@ -141,11 +141,14 @@ test('KnexPlaylistRepository replaces, scopes, prunes and cascades synced playli
     assert.equal(refreshed.length, 1)
     assert.equal(refreshed[0].name, 'Renamed Drive')
 
-    // Single-playlist deletion never crosses accounts; track snapshots cascade.
+    // Single-playlist deletion never crosses accounts, and is a soft delete:
+    // the playlist and its song snapshots are kept.
+    const storedTracks = await tableCount(testDb, 'spotify_playlist_tracks')
     assert.equal(await repo.deleteByProviderId(stranger.id, 'pl-night'), false)
     assert.equal(await repo.deleteByProviderId(owner.id, 'pl-night'), true)
+    assert.equal(await repo.deleteByProviderId(owner.id, 'pl-night'), false)
     assert.deepEqual(await repo.findByAccount(owner.id), [])
-    assert.equal(await tableCount(testDb, 'spotify_playlist_tracks'), 0)
+    assert.equal(await tableCount(testDb, 'spotify_playlist_tracks'), storedTracks)
 
     // Retention pruning removes snapshots older than the cutoff.
     await repo.replaceForAccount(owner.id, [nightPlaylist()])
@@ -161,10 +164,26 @@ test('KnexPlaylistRepository replaces, scopes, prunes and cascades synced playli
     assert.equal(await repo.deleteByAccount(owner.id), 1)
     assert.equal((await repo.findByAccount(stranger.id)).length, 1)
 
-    // Account deletion cascades to synced playlists and their track snapshots.
+    // Removing an account row (the app never does) still cascades in the
+    // database to its playlists and their track snapshots; the owner's
+    // soft-deleted playlists are untouched.
+    const ownerPlaylists = await testDb('spotify_playlists').where({ account_id: owner.id })
     await testDb('accounts').where({ id: stranger.id }).delete()
-    assert.equal(await tableCount(testDb, 'spotify_playlists'), 0)
-    assert.equal(await tableCount(testDb, 'spotify_playlist_tracks'), 0)
+    assert.equal(await tableCount(testDb, 'spotify_playlists'), ownerPlaylists.length)
+    assert.equal(
+      Number(
+        (
+          await testDb('spotify_playlist_tracks')
+            .whereNotIn(
+              'playlist_id',
+              ownerPlaylists.map((row) => row.id),
+            )
+            .count('* as n')
+            .first()
+        )?.n,
+      ),
+      0,
+    )
   } finally {
     await testDb.destroy()
     await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)

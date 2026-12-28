@@ -87,9 +87,11 @@ export class KnexRoomTrackRepository implements RoomTrackRepository {
         genre: track.genre ?? null,
         source,
         added_by: addedBy ?? null,
+        deleted_at: null,
       })
       .onConflict(['room_id', 'track_id'])
       .merge([
+        'deleted_at',
         'provider',
         'uri',
         'title',
@@ -108,13 +110,18 @@ export class KnexRoomTrackRepository implements RoomTrackRepository {
   async findByRoom(roomId: string): Promise<RoomTrackRecord[]> {
     const rows = await this.db('room_tracks')
       .where({ room_id: roomId })
+      .whereNull('deleted_at')
       .orderBy('created_at', 'asc')
       .orderBy('track_id', 'asc')
     return rows.map(mapRoomTrackRow)
   }
 
   async deleteByRoom(roomId: string): Promise<number> {
-    return this.db('room_tracks').where({ room_id: roomId }).delete()
+    // Soft delete: a closed room's songs are kept for analysis.
+    return this.db('room_tracks')
+      .where({ room_id: roomId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
   }
 }
 

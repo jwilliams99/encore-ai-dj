@@ -185,8 +185,12 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
     return true
   }
 
+  // Every chat delete is a soft delete: messages are kept for analysis.
   async deleteByRoom(roomId: string): Promise<number> {
-    return this.db('chat_messages').where({ room_id: roomId }).delete()
+    return this.db('chat_messages')
+      .where({ room_id: roomId })
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
   }
 
   async deleteByAccountInRoom(roomId: string, accountId: string): Promise<number> {
@@ -204,7 +208,10 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
   }
 
   async deleteOlderThan(cutoffMs: number): Promise<number> {
-    return this.db('chat_messages').where('created_at', '<', new Date(cutoffMs)).delete()
+    return this.db('chat_messages')
+      .where('created_at', '<', new Date(cutoffMs))
+      .whereNull('deleted_at')
+      .update({ deleted_at: this.db.fn.now() })
   }
 }
 

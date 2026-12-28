@@ -422,9 +422,18 @@ test('KnexChatMessageRepository: scope-leak, retention, deletion and cascade in 
       'Deleting another user message must be rejected with 403',
     )
 
-    // Room-scoped purge (clears all messages including soft-deleted)
-    assert.equal(await repo.deleteByRoom(roomA.id), 2)
+    // Closing the room soft-deletes its live messages; every row is kept.
+    const storedInA = Number(
+      (await testDb('chat_messages').where({ room_id: roomA.id }).count('* as n').first())?.n,
+    )
+    assert.equal(await repo.deleteByRoom(roomA.id), 1)
     assert.deepEqual(await repo.findForMember(roomA.id, hostA.id), [])
+    assert.equal(
+      Number(
+        (await testDb('chat_messages').where({ room_id: roomA.id }).count('* as n').first())?.n,
+      ),
+      storedInA,
+    )
 
     // Room-scoped bulk delete by account (#196)
     await repo.create(
