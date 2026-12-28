@@ -1,4 +1,5 @@
 import type { LookupCache } from '../cache/lookup-cache.ts'
+import type { Logger } from '../logging/index.ts'
 import { SpotifyRateLimitError, spotifyFetch } from './rate-limit.ts'
 import { z } from 'zod'
 import {
@@ -129,6 +130,7 @@ const spotifySearchSchema = z.object({
         album: z
           .object({
             images: z.array(z.object({ url: albumArtUrlSchema }).nullable().catch(null)),
+            album_type: z.string().optional().catch(undefined),
           })
           .nullish()
           .catch(null),
@@ -184,17 +186,40 @@ function recordingScore(track: SearchTrack, title: string, artist: string) {
   return recordingKey(base) === title ? 1 : 0
 }
 
-// The Spotify recording of `title` by `artist`, or null when there is none
-// (or no single clear match). With a cache, a definite answer (found or not
-// found) is remembered; failed requests and rate limits never are.
+// Album editions over singles over compilations (unknown types last).
+const ALBUM_TYPE_PREFERENCE = ['album', 'single', 'compilation']
+
+/**
+ * The one place a version is chosen when Spotify has several of the same
+ * song (explicit and clean, reissues, compilations). It always returns one:
+ * the album edition first, then a single, then a compilation; explicit (as
+ * released) over clean; then Spotify's own order. Every lookup goes through
+ * here, so the + button, the DJ's picks and its running orders agree.
+ */
+export function chooseVersion<T extends Pick<SearchTrack, 'explicit' | 'album'>>(
+  versions: readonly T[],
+): T {
+  const rank = (track: T) => {
+    const type = ALBUM_TYPE_PREFERENCE.indexOf(track.album?.album_type ?? '')
+    return (type === -1 ? ALBUM_TYPE_PREFERENCE.length : type) * 2 + (track.explicit ? 0 : 1)
+  }
+  return versions.reduce((best, track) => (rank(track) < rank(best) ? track : best))
+}
+
+// The Spotify recording of `title` by `artist`, or null when Spotify has no
+// such song. When it has several versions, chooseVersion picks one. With a
+// cache, a definite answer (found or not found) is remembered; failed
+// requests and rate limits never are. With a logger, each answer is traced.
 export async function resolveSpotifyTrack(
   accessToken: string,
   title: string,
   artist: string,
   fetcher: typeof fetch = fetch,
-  options: { lenient?: boolean; cache?: LookupCache } = {},
+  options: { cache?: LookupCache; logger?: Logger } = {},
 ): Promise<ResolvedSpotifyTrack | null> {
-  const key = `encore:v1:track:${options.lenient ? 'lenient' : 'strict'}:${recordingKey(title)}|${recordingKey(artist)}`
+  // v2: one answer per song (v1 kept separate strict and lenient answers,
+  // and strict remembered songs with several versions as missing).
+  const key = `encore:v2:track:${recordingKey(title)}|${recordingKey(artist)}`
   if (options.cache) {
     const cached = await options.cache.get<ResolvedSpotifyTrack | null>(key)
     if (cached.hit) return cached.value
@@ -218,8 +243,10 @@ async function lookupSpotifyTrack(
   title: string,
   artist: string,
   fetcher: typeof fetch,
-  options: { lenient?: boolean },
+  options: { logger?: Logger },
 ): Promise<{ track: ResolvedSpotifyTrack | null; definitive: boolean }> {
+  const trace = (msg: string, fields = {}) =>
+    options.logger?.trace(msg, { title, artist, ...fields })
   const notFound = { track: null, definitive: true }
   const failed = { track: null, definitive: false }
   const search = async (q: string) => {
@@ -252,27 +279,34 @@ async function lookupSpotifyTrack(
     for (const q of [`track:${title} artist:${artist}`, `${title} ${artist}`]) {
       const data = await search(q)
       if (!data) return failed
+      // Every version that is this song by this artist, at the best score.
       let best = 0
-      let ambiguous = false
+      let versions: SearchTrack[] = []
       for (const track of data.tracks.items) {
         const score = recordingScore(track, titleKey, artistKey)
         if (score > best) {
           best = score
-          item = track
-          ambiguous = false
-        } else if (score && score === best && track.id !== item?.id) {
-          const isrc = item?.external_ids?.isrc
-          if (!isrc || track.external_ids?.isrc !== isrc || track.explicit !== item?.explicit) {
-            if (!options.lenient) {
-              ambiguous = true
-            }
-          }
+          versions = [track]
+        } else if (score && score === best && !versions.some((v) => v.id === track.id)) {
+          versions.push(track)
         }
       }
-      if (ambiguous) return notFound
-      if (item) break
+      if (versions.length > 0) {
+        item = chooseVersion(versions)
+        trace('spotify_track_resolved', {
+          track_id: item.id,
+          versions: versions.length,
+          album_type: item.album?.album_type ?? null,
+          explicit: item.explicit ?? null,
+          query: q === `${title} ${artist}` ? 'loose' : 'fielded',
+        })
+        break
+      }
     }
-    if (!item) return notFound
+    if (!item) {
+      trace('spotify_track_not_found')
+      return notFound
+    }
 
     return {
       definitive: true,

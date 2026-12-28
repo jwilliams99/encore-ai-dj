@@ -920,7 +920,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           parsed.data.title,
           parsed.data.artist,
           fetcher,
-          { cache: lookupCache },
+          { cache: lookupCache, logger: log },
         )
         return Response.json({ track })
       } catch (err) {

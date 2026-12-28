@@ -288,8 +288,8 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       const token = await getServerSpotifyToken()
       if (!token) return null
       const resolved = await resolveSpotifyTrack(token, title, artist, fetch, {
-        lenient: true,
         cache: lookupCache,
+        logger: djLog,
       })
       if (!resolved) return null
       return {

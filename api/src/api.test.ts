@@ -1761,6 +1761,45 @@ test('POST /api/spotify/resolve resolves track and artist to Spotify metadata', 
   assert.equal(body.track.uri, 'spotify:track:sp-123')
 })
 
+test("the + button adds a song Spotify has in several versions (blink-182's Dumpweed)", async () => {
+  const version = (id: string, explicit: boolean, isrc: string, albumType: string) => ({
+    id,
+    uri: 'spotify:track:' + id,
+    name: 'Dumpweed',
+    artists: [{ name: 'blink-182' }],
+    explicit,
+    external_ids: { isrc },
+    album: { album_type: albumType, images: [] },
+    duration_ms: 143000,
+  })
+  const stack = setup({
+    handler: async (url) => {
+      if (url.startsWith('https://api.spotify.com/v1/search')) {
+        return json({
+          tracks: {
+            items: [
+              version('compilation', true, 'USMC19959117', 'compilation'),
+              version('album-clean', false, 'USMC19959787', 'album'),
+              version('album-explicit', true, 'USMC19959117', 'album'),
+            ],
+          },
+        })
+      }
+      throw new Error('unexpected url: ' + url)
+    },
+  })
+  const user = await signIn(stack, 'versions-user')
+  const res = await stack.api(
+    makeRequest('/api/spotify/resolve', {
+      method: 'POST',
+      cookie: user.sessionCookie,
+      body: { title: 'Dumpweed', artist: 'blink-182' },
+    }),
+  )
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).track?.id, 'album-explicit')
+})
+
 test('POST /api/spotify/play triggers playback for Premium users or returns 403 fallback for non-Premium', async () => {
   let playBody: unknown
   const stack = setup({
