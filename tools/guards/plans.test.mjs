@@ -82,6 +82,16 @@ test('an Other status must say why', () => {
   assert.deepEqual(codes('docs/ai-planning/p.md', approved + step('🟣 Other')), [
     'other-without-explanation',
   ])
+  // A separator alone is not a reason.
+  for (const status of ['🟪 Other:', '🟪 Other -', '🟪 Other.', '🟪 Other ✅'])
+    assert.deepEqual(
+      codes('docs/ai-planning/p.md', approved + step(status)),
+      ['other-without-explanation'],
+      status,
+    )
+  // A reason with or without a separator is accepted.
+  for (const status of ['🟪 Other: split into two', '🟪 Other — vendor delay', '🟣 Other waiting'])
+    assert.deepEqual(codes('docs/ai-planning/p.md', approved + step(status)), [], status)
 })
 
 test('starting, testing, reviewing or failing a step before approval is work before approval', () => {
