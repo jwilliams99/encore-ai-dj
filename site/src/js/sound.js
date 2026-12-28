@@ -10,7 +10,9 @@ const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
 const MASTER_VOLUME = 0.22
 const TRACK_VOLUME = 0.8
-const VOICE_VOLUME = 1
+// DJ announcements sit 10% above unity so every intro is heard over the mix
+// (owner direction, 28 December 2026).
+const VOICE_VOLUME = 1.1
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
