@@ -61,3 +61,6 @@ Encore-Handoff.md
 
 # Terraform backend settings (R2 endpoint and bucket)
 infra/*.tfbackend
+
+# design-taste-frontend working files
+.taste-skill/
