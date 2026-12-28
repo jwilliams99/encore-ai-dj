@@ -17,6 +17,10 @@ import {
   prunePendingStates,
 } from './oauth.ts'
 import { config } from './config/index.ts'
+import {
+  InMemorySignInEventRepository,
+  type SignInEventRepository,
+} from './repositories/sign-in-event-repository.ts'
 
 export type { Account }
 type Pending = { verifier: string; expires: number }
@@ -68,6 +72,10 @@ export function createAuth(options: {
   sessionRepo?: SessionRepository
   /** Invoked after a Spotify account upsert so callers can seed defaults. */
   onAccountReady?: (account: Account) => Promise<void> | void
+  /** Each successful sign-in is kept as telemetry; sessions are not. */
+  signInEventRepo?: SignInEventRepository
+  /** Telemetry never fails sign-in: a failed write is reported here. */
+  onTelemetryFailure?: (message: string) => void
 }) {
   const {
     clientId,
@@ -76,7 +84,16 @@ export function createAuth(options: {
     fetcher = fetch,
     clock = Date.now,
     onAccountReady,
+    onTelemetryFailure = () => {},
   } = options
+  const signInEventRepo = options.signInEventRepo ?? new InMemorySignInEventRepository()
+  const recordSignIn = async (accountId: string) => {
+    try {
+      await signInEventRepo.record({ accountId, provider: 'spotify' })
+    } catch (err) {
+      onTelemetryFailure((err as Error).message)
+    }
+  }
   const accountRepo = options.accountRepo ?? new InMemoryAccountRepository()
   const sessionRepo = options.sessionRepo ?? new InMemorySessionRepository(accountRepo)
   const notifyAccountReady = async (account: Account) => {
@@ -274,6 +291,7 @@ export function createAuth(options: {
         refresh: token.refresh_token,
         tokenExpires: now + token.expires_in * 1000,
       })
+      await recordSignIn(account.id)
       return redirectResponse('/', [
         cleared,
         sessionCookie(key, Math.floor(config().auth.sessionTtlMs / 1000)),

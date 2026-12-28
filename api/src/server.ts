@@ -41,6 +41,7 @@ import { extractPlaylistPreferenceSignals } from './dj/playlist-evidence.ts'
 import { KnexCoverRepository } from './repositories/cover-repository.ts'
 import { KnexMuteEventRepository } from './repositories/mute-event-repository.ts'
 import { KnexDjEventRepository } from './repositories/dj-event-repository.ts'
+import { KnexSignInEventRepository } from './repositories/sign-in-event-repository.ts'
 import { KnexLikeRepository } from './repositories/like-repository.ts'
 import { resolveDjPersona } from './dj/persona.ts'
 import { createLookupCache } from './cache/lookup-cache.ts'
@@ -98,11 +99,20 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const listeningEventRepo = new KnexListeningEventRepository(db)
 
   const openRouter = { apiKey: settings.secrets.openRouterApiKey, model: settings.dj.model }
+  const authLog = createLogger({
+    service: 'encore-api',
+    env: settings.server.env,
+    component: 'auth',
+    format: settings.server.logFormat,
+    level: settings.server.logLevel,
+  })
   const auth = createAuth({
     clientId: settings.secrets.spotifyClientId,
     redirectUri: settings.spotify.redirectUri,
     accountRepo,
     sessionRepo,
+    signInEventRepo: new KnexSignInEventRepository(db),
+    onTelemetryFailure: (error) => authLog.warn('telemetry_failed', { kind: 'sign-in', error }),
     onAccountReady: async (account) => {
       const created = await ensureInitialCustomDj(
         djRepo,
