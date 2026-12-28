@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { RoomTrack } from '@encore/contracts'
-import { createDjPicker, type PickIdea, type PickRequest } from './picks.ts'
+import { createDjPicker, djVersion, type PickIdea, type PickRequest } from './picks.ts'
 import { normaliseTitle } from './covers.ts'
 import { createConversationalDjEngine } from './conversational.ts'
 import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
@@ -644,4 +644,59 @@ test("a pick that can't wait and finds no batch starts one in the background", a
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.equal(asked, 1)
   assert.equal((await picker.next(request({ wait: false })))?.track.id, 'b182')
+})
+
+test("editing a DJ's style or prompt retires every room's batch for it, even after a restart", async () => {
+  const cache = new MemoryLookupCache()
+  let version = djVersion('Pop punk', 'You are DJ Detention.')
+  let asked = 0
+  const options = {
+    ideas: async () => (asked++, popPunk),
+    fits: async ({ ideas }: { ideas: PickIdea[] }) => ideas.map((_, index) => index),
+    find,
+    cache,
+    version: async () => version,
+  }
+  const picker = createDjPicker(options)
+  await picker.next(request())
+  assert.equal(asked, 1)
+  // Same DJ, same style: a restarted server carries on from the cache.
+  await createDjPicker(options).next(request())
+  assert.equal(asked, 1)
+  // The DJ's style changes: old batches no longer fit, here or after a restart.
+  version = djVersion('Norwegian black metal', 'You are DJ Detention.')
+  await picker.next(request())
+  assert.equal(asked, 2, 'the edited DJ gets a new batch')
+  version = djVersion('Norwegian black metal', 'Cold and grim.')
+  await createDjPicker(options).next(request())
+  assert.equal(asked, 3, 'a new prompt retires the cached batch too')
+  assert.notEqual(djVersion('a', 'b'), djVersion('a', 'c'))
+  assert.equal(djVersion('a', 'b'), djVersion('a', 'b'))
+})
+
+test("a slow batch for the room's previous DJ never replaces the new DJ's batch", async () => {
+  let releaseOld: () => void = () => {}
+  const oldGate = new Promise<void>((resolve) => (releaseOld = resolve))
+  const asked: string[] = []
+  const picker = createDjPicker({
+    ideas: async ({ dj }) => {
+      asked.push(dj)
+      if (dj === 'DJ Old') await oldGate
+      return dj === 'DJ Old'
+        ? [{ title: 'Africa', artist: 'TOTO' }]
+        : [{ title: 'Fat Lip', artist: 'Sum 41' }]
+    },
+    fits: async ({ ideas }) => ideas.map((_, index) => index),
+    find,
+  })
+  picker.warm({ roomId: 'r1', dj: 'DJ Old' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  // The DJ changes while the old batch is still being built.
+  picker.warm({ roomId: 'r1', dj: 'DJ New' })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(asked, ['DJ Old', 'DJ New'], "the new DJ's batch starts at once")
+  releaseOld()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const pick = await picker.next(request({ dj: 'DJ New', wait: false }))
+  assert.equal(pick?.track.id, 'sum')
 })

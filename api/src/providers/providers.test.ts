@@ -618,3 +618,26 @@ test('chooseVersion ranks a missing or unexpected album type after every known t
     'a',
   )
 })
+
+test('an album with no album_type, or one that is not text, ranks as unknown', async () => {
+  // Album present but no album_type: after the known types.
+  assert.equal(
+    chooseVersion([
+      { id: 'bare', explicit: true, album: { images: [] } },
+      { id: 'comp', explicit: false, album: { album_type: 'compilation', images: [] } },
+    ]).id,
+    'comp',
+  )
+  // A non-text album_type from Spotify is read as missing, not as an error.
+  const odd = {
+    ...recording('Song', 'Band', 'odd'),
+    explicit: true,
+    album: { album_type: 42, images: [] },
+  }
+  const single = {
+    ...recording('Song', 'Band', 'single'),
+    explicit: false,
+    album: { album_type: 'single', images: [] },
+  }
+  assert.equal((await lookup('Song', 'Band', odd as never, single as never))?.id, 'single')
+})
