@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { isDjVoicePlaying, playDjVoice, stopDjVoice } from './dj-voice.ts'
+import { DJ_VOICE_GAIN, isDjVoicePlaying, playDjVoice, stopDjVoice } from './dj-voice.ts'
 
 function fakeAudio(options: { fail?: boolean } = {}) {
   const audio = {
@@ -64,4 +64,31 @@ test('a new announcement replaces one still playing', async () => {
   assert.equal(second.played, true)
   assert.deepEqual(ducks, [true, false, true])
   second.onended?.()
+})
+
+test('the DJ voice is boosted 20% before it plays, and still plays if the boost fails', async () => {
+  const ducks: boolean[] = []
+  const audio = fakeAudio()
+  const boosts: Array<[unknown, number, boolean]> = []
+  const played = await playDjVoice('/clip', {
+    ...deps(audio, ducks),
+    boost: async (element, gain) => {
+      boosts.push([element, gain, audio.played])
+    },
+  })
+  assert.equal(played, true)
+  assert.equal(DJ_VOICE_GAIN, 1.2)
+  assert.deepEqual(boosts, [[audio, DJ_VOICE_GAIN, false]], 'boosted once, before playing')
+  stopDjVoice()
+
+  const unboosted = fakeAudio()
+  const stillPlayed = await playDjVoice('/clip', {
+    ...deps(unboosted, ducks),
+    boost: async () => {
+      throw new Error('no audio engine')
+    },
+  })
+  assert.equal(stillPlayed, true)
+  assert.equal(unboosted.played, true)
+  stopDjVoice()
 })
