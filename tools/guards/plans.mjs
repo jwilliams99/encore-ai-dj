@@ -2,15 +2,22 @@
 // hand in docs/ai-planning. Each problem has a stable code so a test can allow
 // a recorded, owner-visible known violation without hiding new ones.
 
+// The statuses the global planning rule allows. Phases: 🔵 Not Started,
+// 🟡 In Progress, 🟢 Complete, 🔴 Failed, 🟣 Other. Steps: ✅ Complete,
+// ❌ Failed, ⏳ In Progress, ⛔ Blocked, ⏸️ On Hold, 🔎 Under Review,
+// 🧪 Testing, 📝 Pending Approval, 🟪 Other. Grouped by what each means here.
 const STATUS = {
   complete: /^(✅|🟢) Complete\b/,
-  progress: /^(⏳|🚧) In Progress\b/,
+  progress: /^((🟡|⏳) In Progress|🔎 Under Review|🧪 Testing)\b/,
+  failed: /^(❌|🔴) Failed\b/,
   pending: /^📝 Pending Approval\b/,
   notStarted: /^🔵 Not Started\b/,
   hold: /^⏸️ On Hold\b/,
   blocked: /^⛔ Blocked\b/,
-  cancelled: /^❌ Cancelled\b/,
+  other: /^(🟣|🟪) Other\b/,
 }
+// Other always needs its reason: "🟪 Other: <why>".
+const OTHER_EXPLAINED = /^(🟣|🟪) Other\s*[:—–-]?\s*\S/
 const STEP_FIELDS = ['Status', 'Implementation action', 'Verification action', 'Evidence']
 const UNSET = /^(_?pending_?|pending\b.*|not completed|tbd|none yet|)$/i
 
@@ -81,16 +88,19 @@ export function lintPlan(path, text) {
     add('missing-approval', 'no "Approved by" and "Approved date" record')
 
   const kinds = statuses(text).map((status) => [status, kindOf(status)])
-  for (const [status, kind] of kinds) if (kind === 'unknown') add('unknown-status', status)
+  for (const [status, kind] of kinds) {
+    if (kind === 'unknown') add('unknown-status', status)
+    if (kind === 'other' && !OTHER_EXPLAINED.test(status)) add('other-without-explanation', status)
+  }
 
-  const started = kinds.some(([, kind]) => kind === 'complete' || kind === 'progress')
+  const started = kinds.some(([, kind]) => ['complete', 'progress', 'failed'].includes(kind))
   if (approver !== undefined && date !== undefined && !isApproved) {
     if (archived) add('archived-unapproved', 'archived, but never approved')
     else if (started)
       add('work-before-approval', 'a step is in progress or complete before approval')
   }
-  if (archived && kinds.some(([, kind]) => !['complete', 'hold', 'cancelled'].includes(kind)))
-    add('archived-unfinished', 'archived with a status that is not complete, on hold or cancelled')
+  if (archived && kinds.some(([, kind]) => !['complete', 'failed', 'hold'].includes(kind)))
+    add('archived-unfinished', 'archived with a status that is not complete, failed or on hold')
 
   const completed = field(text, 'Completed')
   if (!archived && completed !== undefined && !UNSET.test(completed))
