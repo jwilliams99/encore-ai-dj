@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSound } from '../src/js/sound.js'
+import { AUDIO } from '../src/js/audio-manifest.js'
+import { LOUDNESS, LOUDNESS_TARGET_LUFS } from '../src/js/loudness.js'
 
 // Just enough of the browser's audio to see what plays, and in what order.
 const played = []
@@ -41,10 +43,19 @@ class FakeContext {
   destination = {}
   createGain = node
   createAnalyser = node
-  createMediaElementSource = node
+  // Remember which gain each audio element plays through.
+  createMediaElementSource(element) {
+    const source = node()
+    source.connect = (next) => {
+      gainOf.set(element, next)
+      return next
+    }
+    return source
+  }
   async resume() {}
   async suspend() {}
 }
+const gainOf = new Map()
 globalThis.window = { AudioContext: FakeContext }
 const elements = []
 globalThis.Audio = class extends FakeAudio {
@@ -63,6 +74,7 @@ const setup = () => {
   const sound = createSound({
     tracks: { rusty: '/songs/rusty.mp3', vex: '/songs/vex.mp3' },
     intros: { rusty: '/intros/rusty.mp3', vex: '/intros/vex.mp3' },
+    loudness: LOUDNESS,
   })
   const playing = (src) => elements.find((el) => el.src === src && !el.paused)
   return { sound, playing }
@@ -150,4 +162,33 @@ test('a song that ends after the music was stopped does not move the run on', as
   sound.stop()
   elements.find((el) => el.src === '/songs/rusty.mp3').emit('ended')
   assert.deepEqual(finished, [])
+})
+
+// Loudness a file reaches through its gain, in LUFS.
+const heardAt = (lufs, gain) => lufs + 20 * Math.log10(gain)
+
+test('each DJ is as loud as their song (owner direction, 28 December 2026)', async () => {
+  const { sound, playing } = setup()
+  for (const dj of [rusty, vex]) {
+    await (dj === rusty ? sound.start(dj) : sound.setDj(dj))
+    const intro = playing(`/intros/${dj.id}.mp3`)
+    const voice = heardAt(LOUDNESS.intros[dj.id], gainOf.get(intro).gain.value)
+    await finishIntro(playing, `/intros/${dj.id}.mp3`)
+    const song = playing(`/songs/${dj.id}.mp3`)
+    const music = heardAt(LOUDNESS.songs[dj.id], gainOf.get(song).gain.value)
+    assert.ok(
+      Math.abs(voice - LOUDNESS_TARGET_LUFS) < 0.1,
+      `${dj.id}'s voice at ${voice.toFixed(1)} LUFS`,
+    )
+    assert.ok(
+      Math.abs(music - LOUDNESS_TARGET_LUFS) < 0.1,
+      `${dj.id}'s song at ${music.toFixed(1)} LUFS`,
+    )
+  }
+})
+
+test('every intro and song has a loudness measurement', () => {
+  for (const kind of ['intros', 'songs'])
+    for (const id of Object.keys(AUDIO[kind]))
+      assert.equal(typeof LOUDNESS[kind][id], 'number', `${kind}/${id} is measured`)
 })
