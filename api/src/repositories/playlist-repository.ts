@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted, softDelete } from './live.ts'
 
 // MU0d: synced Spotify playlists are per-account display-and-seed snapshots.
 // A re-sync replaces the account's snapshot wholesale, so stale provider data
@@ -75,12 +76,11 @@ export class KnexPlaylistRepository implements PlaylistRepository {
     // playlists and songs are marked deleted (kept for analysis) in the same
     // transaction as the new snapshot. A playlist synced again comes back.
     await this.db.transaction(async (trx) => {
-      await trx('spotify_playlists')
+      await live(trx, 'spotify_playlists')
         .where({ account_id: accountId })
-        .whereNull('deleted_at')
         .update({ deleted_at: trx.fn.now() })
       for (const playlist of playlists) {
-        const [row] = await trx('spotify_playlists')
+        const [row] = await withDeleted(trx, 'spotify_playlists')
           .insert({
             id: newId(),
             account_id: accountId,
@@ -94,12 +94,11 @@ export class KnexPlaylistRepository implements PlaylistRepository {
           .merge(['name', 'synced_at', 'deleted_at'])
           .returning('id')
         const playlistId = String(row.id)
-        await trx('spotify_playlist_tracks')
+        await live(trx, 'spotify_playlist_tracks')
           .where({ playlist_id: playlistId })
-          .whereNull('deleted_at')
           .update({ deleted_at: trx.fn.now() })
         if (playlist.tracks.length === 0) continue
-        await trx('spotify_playlist_tracks').insert(
+        await withDeleted(trx, 'spotify_playlist_tracks').insert(
           playlist.tracks.map((track, position) => ({
             id: newId(),
             playlist_id: playlistId,
@@ -118,17 +117,15 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   }
 
   async findByAccount(accountId: string): Promise<PlaylistRecord[]> {
-    const rows = await this.db('spotify_playlists')
+    const rows = await live(this.db, 'spotify_playlists')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy('name', 'asc')
     if (rows.length === 0) return []
-    const trackRows = await this.db('spotify_playlist_tracks')
+    const trackRows = await live(this.db, 'spotify_playlist_tracks')
       .whereIn(
         'playlist_id',
         rows.map((row) => row.id),
       )
-      .whereNull('deleted_at')
       .orderBy('position', 'asc')
     const tracksByPlaylist = new Map<string, PlaylistTrackRecord[]>()
     for (const row of trackRows) {
@@ -148,8 +145,8 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   }
 
   async deleteByProviderId(accountId: string, providerPlaylistId: string): Promise<boolean> {
-    const deleted = await this.softDelete(
-      this.db('spotify_playlists').where({
+    const deleted = await softDelete(this.db, 'spotify_playlists', (q) =>
+      q.where({
         account_id: accountId,
         provider_playlist_id: providerPlaylistId,
       }),
@@ -158,16 +155,13 @@ export class KnexPlaylistRepository implements PlaylistRepository {
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.softDelete(this.db('spotify_playlists').where({ account_id: accountId }))
+    return softDelete(this.db, 'spotify_playlists', (q) => q.where({ account_id: accountId }))
   }
 
   async deleteOlderThan(cutoffMs: number): Promise<number> {
-    return this.softDelete(this.db('spotify_playlists').where('synced_at', '<', new Date(cutoffMs)))
-  }
-
-  // Soft delete: a removed playlist and its songs are kept for analysis.
-  private softDelete(query: Knex.QueryBuilder): Promise<number> {
-    return query.whereNull('deleted_at').update({ deleted_at: this.db.fn.now() })
+    return softDelete(this.db, 'spotify_playlists', (q) =>
+      q.where('synced_at', '<', new Date(cutoffMs)),
+    )
   }
 }
 

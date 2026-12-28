@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted, softDelete } from './live.ts'
 import type { PlaybackActorClass, PlaybackEventKind } from '@encore/contracts'
 
 export type PlaybackEventRecord = {
@@ -49,7 +50,7 @@ export class KnexPlaybackEventRepository implements PlaybackEventRepository {
   }
 
   async recordEvent(event: NewPlaybackEvent): Promise<PlaybackEventRecord> {
-    const [row] = await this.db('playback_events')
+    const [row] = await withDeleted(this.db, 'playback_events')
       .insert({
         id: randomBytes(16).toString('base64url'),
         room_id: event.roomId ?? null,
@@ -64,29 +65,25 @@ export class KnexPlaybackEventRepository implements PlaybackEventRepository {
   }
 
   async findByAccount(accountId: string, limit = 100): Promise<PlaybackEventRecord[]> {
-    const rows = await this.db('playback_events')
+    const rows = await live(this.db, 'playback_events')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy('created_at', 'desc')
       .limit(limit)
     return rows.map(mapPlaybackEventRow)
   }
 
   async deleteByAccount(accountId: string): Promise<number> {
-    return this.softDelete(this.db('playback_events').where({ account_id: accountId }))
+    return softDelete(this.db, 'playback_events', (q) => q.where({ account_id: accountId }))
   }
 
   async deleteByRoom(roomId: string): Promise<number> {
-    return this.softDelete(this.db('playback_events').where({ room_id: roomId }))
+    return softDelete(this.db, 'playback_events', (q) => q.where({ room_id: roomId }))
   }
 
   async deleteOlderThan(cutoffMs: number): Promise<number> {
-    return this.softDelete(this.db('playback_events').where('created_at', '<', new Date(cutoffMs)))
-  }
-
-  // Soft delete: telemetry is kept for analysis; the app stops returning it.
-  private softDelete(query: Knex.QueryBuilder): Promise<number> {
-    return query.whereNull('deleted_at').update({ deleted_at: this.db.fn.now() })
+    return softDelete(this.db, 'playback_events', (q) =>
+      q.where('created_at', '<', new Date(cutoffMs)),
+    )
   }
 }
 

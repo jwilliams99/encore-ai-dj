@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import type { RoomTrack } from '@encore/contracts'
 
 export type RoomTrackSource = 'seed' | 'host' | 'request'
@@ -72,7 +73,7 @@ export class KnexRoomTrackRepository implements RoomTrackRepository {
     addedBy?: string | null,
   ): Promise<RoomTrackRecord> {
     const id = randomBytes(16).toString('base64url')
-    const [row] = await this.db('room_tracks')
+    const [row] = await withDeleted(this.db, 'room_tracks')
       .insert({
         id,
         room_id: roomId,
@@ -108,9 +109,8 @@ export class KnexRoomTrackRepository implements RoomTrackRepository {
   }
 
   async findByRoom(roomId: string): Promise<RoomTrackRecord[]> {
-    const rows = await this.db('room_tracks')
+    const rows = await live(this.db, 'room_tracks')
       .where({ room_id: roomId })
-      .whereNull('deleted_at')
       .orderBy('created_at', 'asc')
       .orderBy('track_id', 'asc')
     return rows.map(mapRoomTrackRow)
@@ -118,9 +118,8 @@ export class KnexRoomTrackRepository implements RoomTrackRepository {
 
   async deleteByRoom(roomId: string): Promise<number> {
     // Soft delete: a closed room's songs are kept for analysis.
-    return this.db('room_tracks')
+    return live(this.db, 'room_tracks')
       .where({ room_id: roomId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 }

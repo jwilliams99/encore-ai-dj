@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 import { artistKey } from '../dj/blocklist.ts'
 
 export type MutedArtistRecord = {
@@ -54,7 +55,7 @@ export class KnexMutedArtistRepository implements MutedArtistRepository {
     const key = artistKey(artistName)
     if (!key) throw new Error('Artist name required')
     // Atomic upsert: concurrent mutes of the same artist leave one row.
-    const [row] = await this.knex('muted_artists')
+    const [row] = await withDeleted(this.knex, 'muted_artists')
       .insert({
         id: randomUUID(),
         account_id: accountId,
@@ -70,17 +71,15 @@ export class KnexMutedArtistRepository implements MutedArtistRepository {
   }
 
   async unmuteArtist(accountId: string, key: string): Promise<boolean> {
-    const count = await this.knex('muted_artists')
+    const count = await live(this.knex, 'muted_artists')
       .where({ account_id: accountId, artist_key: key })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.knex.fn.now() })
     return count > 0
   }
 
   async findByAccount(accountId: string): Promise<MutedArtistRecord[]> {
-    const rows = await this.knex('muted_artists')
+    const rows = await live(this.knex, 'muted_artists')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .orderBy('created_at', 'desc')
     return rows.map(toRecord)
   }

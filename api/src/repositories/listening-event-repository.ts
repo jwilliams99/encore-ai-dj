@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 
 export type ListeningEventRecord = {
   id: string
@@ -76,7 +77,7 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
   }
 
   async recordEvent(event: NewListeningEvent): Promise<ListeningEventRecord> {
-    const [row] = await this.db('listening_events')
+    const [row] = await withDeleted(this.db, 'listening_events')
       .insert(rowFromEvent(event))
       .onConflict(['account_id', 'provider', 'event_key'])
       // A play imported again after its history was deleted comes back, as a
@@ -86,7 +87,7 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
       .returning('*')
     if (row) return mapListeningEventRow(row)
 
-    const existing = await this.db('listening_events')
+    const existing = await withDeleted(this.db, 'listening_events')
       .where({
         account_id: event.accountId,
         provider: event.provider,
@@ -101,7 +102,7 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
 
   async recordEvents(events: NewListeningEvent[]): Promise<number> {
     if (events.length === 0) return 0
-    const rows = await this.db('listening_events')
+    const rows = await withDeleted(this.db, 'listening_events')
       .insert(events.map(rowFromEvent))
       .onConflict(['account_id', 'provider', 'event_key'])
       // A play imported again after its history was deleted comes back, as a
@@ -119,9 +120,8 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
     endUtc: Date,
   ): Promise<ListeningEventRecord[]> {
     // Half-open interval [startUtc, endUtc).
-    const rows = await this.db('listening_events')
+    const rows = await live(this.db, 'listening_events')
       .where({ account_id: accountId, provider })
-      .whereNull('deleted_at')
       .andWhere('played_at', '>=', startUtc)
       .andWhere('played_at', '<', endUtc)
       .orderBy('played_at', 'asc')
@@ -131,9 +131,8 @@ export class KnexListeningEventRepository implements ListeningEventRepository {
 
   async deleteByAccount(accountId: string): Promise<number> {
     // Soft delete: listening history is kept for analysis.
-    return this.db('listening_events')
+    return live(this.db, 'listening_events')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.db.fn.now() })
   }
 }

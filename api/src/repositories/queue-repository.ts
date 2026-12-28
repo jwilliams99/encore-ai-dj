@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live } from './live.ts'
 import { moveRequest } from '@encore/contracts'
 import type { RoomRepository } from './room-repository.ts'
 
@@ -137,11 +138,7 @@ export class KnexQueueRepository implements QueueRepository {
   ): Promise<AddTrackResult> {
     return this.db.transaction(async (trx) => {
       // Lock room row FOR UPDATE to serialise concurrent queue mutations
-      const room = await trx('rooms')
-        .where({ id: roomId })
-        .whereNull('closed_at')
-        .forUpdate()
-        .first()
+      const room = await live(trx, 'rooms').where({ id: roomId }).forUpdate().first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -200,7 +197,7 @@ export class KnexQueueRepository implements QueueRepository {
       }
 
       // Atomically bump room revision
-      const [updated] = await trx('rooms')
+      const [updated] = await live(trx, 'rooms')
         .where({ id: roomId })
         .update({
           revision: trx.raw('revision + 1'),
@@ -229,11 +226,7 @@ export class KnexQueueRepository implements QueueRepository {
     { addedBy, revision }: RemovalOptions = {},
   ): Promise<{ removed: boolean; revision: number; requests: string[] }> {
     return this.db.transaction(async (trx) => {
-      const room = await trx('rooms')
-        .where({ id: roomId })
-        .whereNull('closed_at')
-        .forUpdate()
-        .first()
+      const room = await live(trx, 'rooms').where({ id: roomId }).forUpdate().first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -248,7 +241,7 @@ export class KnexQueueRepository implements QueueRepository {
         return { removed: false, revision: currentRevision, requests }
       }
 
-      const [updated] = await trx('rooms')
+      const [updated] = await live(trx, 'rooms')
         .where({ id: roomId })
         .update({
           revision: trx.raw('revision + 1'),
@@ -269,11 +262,7 @@ export class KnexQueueRepository implements QueueRepository {
     dj?: string,
   ): Promise<{ moved: boolean; revision: number; requests: string[] }> {
     return this.db.transaction(async (trx) => {
-      const room = await trx('rooms')
-        .where({ id: roomId })
-        .whereNull('closed_at')
-        .forUpdate()
-        .first()
+      const room = await live(trx, 'rooms').where({ id: roomId }).forUpdate().first()
       if (!room) throw new Error('Room not found')
 
       const currentRevision = Number(room.revision)
@@ -300,7 +289,7 @@ export class KnexQueueRepository implements QueueRepository {
         }
       }
 
-      const [updated] = await trx('rooms')
+      const [updated] = await live(trx, 'rooms')
         .where({ id: roomId })
         .update({
           revision: trx.raw('revision + 1'),

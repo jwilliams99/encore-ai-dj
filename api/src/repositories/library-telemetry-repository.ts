@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Knex } from 'knex'
+import { live, withDeleted } from './live.ts'
 
 export type LikedSongRecord = {
   id: string
@@ -333,7 +334,7 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
     albumArtUrl?: string | null
   }): Promise<MutedTrackRecord> {
     const id = randomUUID()
-    const [record] = await this.knex('muted_tracks')
+    const [record] = await withDeleted(this.knex, 'muted_tracks')
       .insert({
         id,
         account_id: data.accountId,
@@ -373,18 +374,16 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
 
   async unmuteTrack(accountId: string, trackId: string): Promise<boolean> {
     // Soft delete: the row is kept for analysis.
-    const count = await this.knex('muted_tracks')
+    const count = await live(this.knex, 'muted_tracks')
       .where({ account_id: accountId, track_id: trackId })
-      .whereNull('deleted_at')
       .update({ deleted_at: this.knex.fn.now() })
     return count > 0
   }
 
   async findActiveMuted(accountId: string, now = Date.now()): Promise<MutedTrackRecord[]> {
     const nowDate = new Date(now)
-    const rows = await this.knex('muted_tracks')
+    const rows = await live(this.knex, 'muted_tracks')
       .where({ account_id: accountId })
-      .whereNull('deleted_at')
       .andWhere((builder) => {
         builder.whereNull('expires_at').orWhere('expires_at', '>', nowDate)
       })
@@ -404,9 +403,8 @@ export class KnexMutedTrackRepository implements MutedTrackRepository {
 
   async isMuted(accountId: string, trackId: string, now = Date.now()): Promise<boolean> {
     const nowDate = new Date(now)
-    const [row] = await this.knex('muted_tracks')
+    const [row] = await live(this.knex, 'muted_tracks')
       .where({ account_id: accountId, track_id: trackId })
-      .whereNull('deleted_at')
       .andWhere((builder) => {
         builder.whereNull('expires_at').orWhere('expires_at', '>', nowDate)
       })
