@@ -13,9 +13,11 @@ import type { Logger } from '../logging/index.ts'
  * can be queued. One batch fills several queue slots.
  *
  * Batches live in memory per room and DJ, and in the shared cache when one
- * is given, so a restart carries on with the batch instead of asking again.
- * A room can warm its batch ahead of the first pick (on opening, or when its
- * DJ changes), so that pick need not wait on the AI.
+ * is given (dj.batchTtlMs, 14 days by default), so a restart or a return
+ * visit carries on with the batch instead of asking again. A room can warm
+ * its batch ahead of the first pick (on opening, or when its DJ changes).
+ * A pick that can't wait never sits behind the AI: while a batch is being
+ * built it returns at once, and the room falls back to its genre.
  */
 
 export type PickIdea = { title: string; artist: string; genre?: string; reason?: string }
@@ -32,6 +34,12 @@ export type PickRequest = {
   ownerId?: string
   // Song ids that must not be picked: current, queued, played.
   excluded: ReadonlySet<string>
+  // The same songs by title and artist, so an idea the room already has is
+  // skipped before it costs a Spotify lookup.
+  inRoom?: ReadonlyArray<{ title: string; artist: string }>
+  // False: never wait for a batch the AI is still building; return null at
+  // once (starting the batch if none is on its way). Default true.
+  wait?: boolean
   // False for songs the DJ must never pick (the host's mute list).
   allowed?: (track: RoomTrack) => boolean
   // Aborted when the requester has stopped waiting (it timed out): the pick
@@ -55,7 +63,8 @@ export type DjPickerDeps = {
 }
 
 const MAX_ROOMS = MAX_TOTAL_ACTIVE_ROOMS * 2
-const BATCH_TTL_MS = 30 * 60 * 1000
+// How long a room's batch is kept: config dj.batchTtlMs.
+const batchTtlMs = () => config().dj.batchTtlMs
 // After a batch yields nothing, wait before asking the AI again.
 const EMPTY_BACKOFF_MS = 60 * 1000
 // With this few ideas left, the next batch is fetched in the background, so
@@ -69,6 +78,8 @@ type RoomState = {
   busy?: Promise<null>
   // The background top-up in flight, if any.
   topUp?: Promise<void>
+  // The batch the AI is building for this room, if any.
+  building?: Promise<Batch | null>
   // DJs whose batches this room saved in the cache, so reset clears them all.
   cachedDjs?: Set<string>
 }
@@ -146,13 +157,13 @@ export function createDjPicker(deps: DjPickerDeps) {
   const cacheKey = (roomId: string, dj: string) =>
     `encore:v2:dj-batch:${roomId}:${encodeURIComponent(dj)}`
   const isFresh = (batch: Batch | undefined, dj: string, now: number): batch is Batch =>
-    !!batch && batch.dj === dj && now - batch.at < BATCH_TTL_MS && batch.ideas.length > 0
-  // Save what is left of the batch for the rest of its 30 minutes.
+    !!batch && batch.dj === dj && now - batch.at < batchTtlMs() && batch.ideas.length > 0
+  // Save what is left of the batch for the rest of its lifetime.
   const save = async (roomId: string, batch: Batch) => {
     if (!deps.cache) return
     const state = roomState(roomId)
     ;(state.cachedDjs ??= new Set()).add(batch.dj)
-    const ttlMs = Math.max(1, BATCH_TTL_MS - (clock() - batch.at))
+    const ttlMs = Math.max(1, batchTtlMs() - (clock() - batch.at))
     await deps.cache.set(cacheKey(roomId, batch.dj), batch, ttlMs).catch(() => undefined)
   }
   const load = async (roomId: string, dj: string): Promise<Batch | undefined> => {
@@ -207,8 +218,39 @@ export function createDjPicker(deps: DjPickerDeps) {
     await deps.cache?.set(seedKey(input.ownerId, input.dj), null, 1).catch(() => undefined)
   }
 
-  // The room's fresh batch for the DJ: from memory, the cache, its seed, or the AI.
+  // Ask the AI for the room's batch, once at a time per room. It runs
+  // outside the room's pick queue, so picks that can't wait never sit behind it.
+  const build = (state: RoomState, request: PickRequest): Promise<Batch | null> => {
+    if (state.building) return state.building
+    const job = refill(request)
+      .catch((err: unknown) => {
+        trace('dj_batch_empty', request, {
+          reason: 'error',
+          error: (err as Error)?.message ?? String(err),
+        })
+        return [] as PickIdea[]
+      })
+      .then(async (ideas) => {
+        state.batch = { dj: request.dj, ideas, at: clock() }
+        if (ideas.length === 0) {
+          state.emptyAt = clock()
+          return null
+        }
+        state.emptyAt = undefined
+        await save(request.roomId, state.batch)
+        return state.batch
+      })
+      .finally(() => {
+        state.building = undefined
+      })
+    state.building = job
+    return job
+  }
+
+  // The room's fresh batch for the DJ: from memory, the cache, its seed, or
+  // the AI. With wait false, a batch still to come from the AI gives null now.
   const ensureBatch = async (state: RoomState, request: PickRequest): Promise<Batch | null> => {
+    const wait = request.wait !== false
     const now = clock()
     if (!isFresh(state.batch, request.dj, now)) {
       const stored = await load(request.roomId, request.dj)
@@ -221,12 +263,18 @@ export function createDjPicker(deps: DjPickerDeps) {
           })
       }
     }
-    // Run dry while a top-up is on its way: wait for it, not a second AI call.
-    if (!isFresh(state.batch, request.dj, now) && state.topUp) {
-      await state.topUp
+    if (isFresh(state.batch, request.dj, now)) return state.batch
+    // Run dry while a top-up or build is on its way: wait for it (or, when
+    // the pick can't wait, give up now), not a second AI call.
+    const coming = state.topUp ?? state.building
+    if (coming) {
+      if (!wait) {
+        trace('dj_batch_not_ready', request)
+        return null
+      }
+      await coming
       if (isFresh(state.batch, request.dj, clock())) return state.batch
     }
-    if (isFresh(state.batch, request.dj, now)) return state.batch
     if (state.emptyAt !== undefined && now - state.emptyAt < EMPTY_BACKOFF_MS) {
       trace('dj_batch_backoff', request, { retry_in_ms: EMPTY_BACKOFF_MS - (now - state.emptyAt) })
       return null
@@ -243,23 +291,17 @@ export function createDjPicker(deps: DjPickerDeps) {
         return state.batch
       }
     }
-    const ideas = await refill(request).catch((err: unknown) => {
-      trace('dj_batch_empty', request, {
-        reason: 'error',
-        error: (err as Error)?.message ?? String(err),
-      })
-      return []
-    })
-    state.batch = { dj: request.dj, ideas, at: clock() }
-    if (ideas.length === 0) {
-      state.emptyAt = clock()
+    const building = build(state, request)
+    if (!wait) {
+      trace('dj_batch_not_ready', request)
       return null
     }
-    state.emptyAt = undefined
-    await save(request.roomId, state.batch)
-    return state.batch
+    return building
   }
 
+  const sameSong = (song: { title: string; artist: string }, idea: PickIdea) =>
+    normaliseTitle(song.title) === normaliseTitle(idea.title) &&
+    creditIncludes(song.artist, idea.artist)
   const ideaKey = (idea: PickIdea) => `${normaliseTitle(idea.title)}|${idea.artist.toLowerCase()}`
   // Fetch the next ideas in the background and add them to the end of the
   // batch, skipping any already waiting. One top-up per room at a time.
@@ -304,6 +346,15 @@ export function createDjPicker(deps: DjPickerDeps) {
         return null
       }
       const idea = batch.ideas.shift() as PickIdea
+      // Already played or queued here: skip it without asking Spotify.
+      if (request.inRoom?.some((song) => sameSong(song, idea))) {
+        trace('dj_batch_idea_skipped', request, {
+          title: idea.title,
+          artist: idea.artist,
+          reason: 'in_room',
+        })
+        continue
+      }
       let lookupFailed = false
       const track = await deps.find(idea.title, idea.artist).catch(() => {
         lookupFailed = true
@@ -382,9 +433,10 @@ export function createDjPicker(deps: DjPickerDeps) {
   const warm = (input: { roomId: string; dj: string; ownerId?: string }): void => {
     const state = roomState(input.roomId)
     trace('dj_batch_warm_started', input)
-    void queue(state, () => ensureBatch(state, { ...input, excluded: new Set() })).catch(
-      () => undefined,
-    )
+    // Starts the build without holding the room's pick queue while it runs.
+    void queue(state, () =>
+      ensureBatch(state, { ...input, excluded: new Set(), wait: false }),
+    ).catch(() => undefined)
   }
 
   /** Forget a room's batch (its DJ or style changed). */

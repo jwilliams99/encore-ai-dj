@@ -362,7 +362,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   // A proactive pick (the queue top-up and Request suggestion) knows only the
   // current DJ: the AI picker with the DJ's genre and persona, then a Spotify
   // search in the DJ's genre. No chat history, listening taste or room
-  // history; the host's mute list and songs already played are skipped.
+  // history reaches the AI; the host's mute list and songs already played are
+  // skipped (by title and artist before any Spotify lookup). It never waits
+  // for a batch the AI is still building: the genre search fills in.
   const proactivePick = async (
     room: RoomRecord,
     req: Request,
@@ -395,8 +397,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
             dj: room.dj,
             ownerId: room.ownerId,
             excluded,
+            inRoom: records.map(({ title, artist }) => ({ title, artist })),
             allowed,
             signal,
+            wait: false,
           }),
         blocklist,
         log,
@@ -481,8 +485,26 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       (await entitlementsFor(accountId)).maxCustomDjs,
     )
     initialDjSeededAccounts.add(accountId)
-    // A new account's first DJ (its first room's host) gets its songs ready.
-    if (created[0]) void options.picker?.seed({ ownerId: accountId, dj: created[0] })
+    void backfillSeeds(accountId, created)
+  }
+  // Every DJ of the account gets a starter batch (seed skips DJs that have
+  // one), the first straight away and the rest dj.seedBackfillGapMs apart, so
+  // they never use up the account's AI budget for chat. Once per account
+  // while the server runs.
+  const backfillSeeds = async (accountId: string, created: string[]) => {
+    const picker = options.picker
+    if (!picker) return
+    const names = created.length
+      ? created
+      : (await djRepo.listByAccount(accountId).catch(() => [])).map((dj) => dj.name)
+    for (const [index, dj] of names.entries()) {
+      if (index > 0) {
+        const gapMs = config().dj.seedBackfillGapMs
+        // unref: a pending gap never keeps the process alive.
+        await new Promise((resolve) => setTimeout(resolve, gapMs).unref?.())
+      }
+      await picker.seed({ ownerId: accountId, dj }).catch(() => undefined)
+    }
   }
   const playerTokenBuckets = options.playerTokenBuckets ?? new Map<string, PlayerTokenBucket>()
   const pendingRecommendations =

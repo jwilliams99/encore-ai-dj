@@ -9,6 +9,7 @@ import { createLogger, createMemorySink } from '../logging/index.ts'
 afterEach(resetSpotifyRateLimitForTesting)
 import { MAX_SYNCED_PLAYLISTS, MAX_TRACKS_PER_PLAYLIST } from '@encore/contracts'
 import {
+  chooseVersion,
   isPlayableRoomTrack,
   listenbrainzRecent,
   providerPolicy,
@@ -567,4 +568,53 @@ test('a song with versions is found, not remembered as missing, and the choice i
     .map((line) => JSON.parse(line))
     .find((r) => r.msg === 'spotify_track_not_found')
   assert.equal(missing?.title, 'Mental Misery')
+})
+
+test('a named-song search asks for providers.trackSearchLimit results, so every version is seen', async () => {
+  const urls: string[] = []
+  await resolveSpotifyTrack('token', 'Dumpweed', 'blink-182', (async (url: RequestInfo | URL) => {
+    urls.push(String(url))
+    return json({ tracks: { items: dumpweed } })
+  }) as typeof fetch)
+  assert.equal(new URL(urls[0]).searchParams.get('limit'), '10')
+})
+
+test('a cache hit is traced, so the log shows the Spotify calls the cache saved', async () => {
+  const cache = new MemoryLookupCache()
+  const sink = createMemorySink()
+  const logger = createLogger({ service: 'encore-api', env: 'test', sink, level: 'trace' })
+  const fetcher = (async () => json({ tracks: { items: dumpweed } })) as typeof fetch
+  await resolveSpotifyTrack('token', 'Dumpweed', 'blink-182', fetcher, { cache, logger })
+  await resolveSpotifyTrack('token', 'Dumpweed', 'blink-182', fetcher, { cache, logger })
+  const hits = sink.lines
+    .map((line) => JSON.parse(line))
+    .filter((record) => record.msg === 'spotify_track_cached')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].found, true)
+})
+
+test('chooseVersion ranks a missing or unexpected album type after every known type', () => {
+  const version = (id: string, albumType: string | undefined, explicit: boolean) => ({
+    id,
+    explicit,
+    album: albumType === undefined ? undefined : { album_type: albumType, images: [] },
+  })
+  // A known type wins over an unknown one, even when the unknown is explicit.
+  assert.equal(
+    chooseVersion([version('odd', 'appears_on', true), version('single', 'single', false)]).id,
+    'single',
+  )
+  assert.equal(
+    chooseVersion([version('none', undefined, true), version('comp', 'compilation', false)]).id,
+    'comp',
+  )
+  // Among unknown types: explicit first, then Spotify's order.
+  assert.equal(
+    chooseVersion([version('a', undefined, false), version('b', 'appears_on', true)]).id,
+    'b',
+  )
+  assert.equal(
+    chooseVersion([version('a', undefined, true), version('b', undefined, true)]).id,
+    'a',
+  )
 })

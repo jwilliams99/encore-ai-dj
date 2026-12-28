@@ -102,11 +102,14 @@ Secrets and database settings come from the environment only; the server refuses
 Logs are JSON lines (`LOG_FORMAT=pretty` for readable ones). `LOG_LEVEL` sets the least severe level written: `trace`, `debug` (the default), `info`, `warn` or `error`. With `LOG_LEVEL=trace` the AI DJ logs every step:
 
 - each AI call (`dj_ai_call`): what it was for, the model, how long it took and how it ended (`ok`, `http_error`, `over_budget` and so on);
-- each batch of song ideas: built, empty, reused from the cache, or backing off;
-- why an idea was passed over (not on Spotify, already played, muted, a different song);
+- each batch of song ideas: built, empty, reused from the cache, not ready yet, or backing off;
+- why an idea was passed over (already in the room, which costs no Spotify lookup; not on Spotify; muted; a different song);
+- each Spotify song lookup: answered from the cache (`spotify_track_cached`), found with the version chosen (`spotify_track_resolved`), or not found (`spotify_track_not_found`);
 - for every proactive pick and suggestion, where the song came from and how long each step took.
 
-The AI DJ's song ideas come in batches, kept in the lookup cache (Redis in compose) per room and DJ for 30 minutes, so restarts and DJ switches reuse them. Creating or editing a DJ (and a new account's first DJ) builds that DJ's first batch straight away and keeps it for 14 days (`dj.seedTtlMs`), so a room starting with the DJ doesn't wait on the AI. A batch tops itself up in the background when two ideas are left.
+The AI DJ's song ideas come in batches, kept in the lookup cache (Redis in compose) per room and DJ for 14 days (`dj.batchTtlMs`), so restarts, return visits and DJ switches reuse them. Picks skip what the room has played, queued or muted, so an old batch never repeats a song, and an idea the room already has is skipped by title and artist before it costs a Spotify lookup. Creating or editing a DJ builds that DJ's first batch straight away and keeps it for 14 days (`dj.seedTtlMs`), so a room starting with the DJ doesn't wait on the AI; an account's existing DJs get one too, one at a time (`dj.seedBackfillGapMs` apart) so they don't use up its AI budget for chat. A queue top-up never waits for a batch the AI is still building: the genre search fills the slot and the DJ's own picks take over once the batch is ready. A batch tops itself up in the background when two ideas are left.
+
+Spotify answers are cached too: a found song for 90 days (`cache.trackTtlMs`; a track id never changes), "not found" for a day (`cache.notFoundTtlMs`, in case Spotify adds it) and a genre search page for a day (`cache.genreTtlMs`). A named-song search asks for up to 10 versions in one call (`providers.trackSearchLimit`).
 
 `dj.queueDepth` (default 5, at most 20; `ENCORE_DJ_QUEUE_DEPTH`) sets how many songs the DJ keeps queued behind people's requests.
 

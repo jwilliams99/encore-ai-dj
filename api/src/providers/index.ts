@@ -222,7 +222,16 @@ export async function resolveSpotifyTrack(
   const key = `encore:v2:track:${recordingKey(title)}|${recordingKey(artist)}`
   if (options.cache) {
     const cached = await options.cache.get<ResolvedSpotifyTrack | null>(key)
-    if (cached.hit) return cached.value
+    if (cached.hit) {
+      // A Spotify call saved: the trace shows how often the cache answers.
+      options.logger?.trace('spotify_track_cached', {
+        title,
+        artist,
+        found: cached.value !== null,
+        ...(cached.value ? { track_id: cached.value.id } : {}),
+      })
+      return cached.value
+    }
   }
   const { track, definitive } = await lookupSpotifyTrack(
     accessToken,
@@ -252,7 +261,7 @@ async function lookupSpotifyTrack(
   const search = async (q: string) => {
     const query = encodeURIComponent(q)
     const response = await spotifyFetch(
-      `${spotifyApi()}/v1/search?q=${query}&type=track&limit=5`,
+      `${spotifyApi()}/v1/search?q=${query}&type=track&limit=${config().providers.trackSearchLimit}`,
       {
         headers: { authorization: `Bearer ${accessToken}` },
         signal: AbortSignal.timeout(providerTimeoutMs()),

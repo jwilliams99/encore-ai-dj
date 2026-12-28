@@ -51,6 +51,10 @@ test('titles and credits compare without remaster, version or featured-artist no
   assert.equal(normaliseTitle('Blank Space (Taylor’s Version)'), 'blank space')
   assert.ok(creditIncludes('A Day to Remember, Kelly Clarkson', 'a day to remember'))
   assert.ok(creditIncludes('The Afterhours', 'Afterhours'))
+  // A band whose name has "&" in it is still that band.
+  assert.ok(creditIncludes('Between You & Me', 'Between You & Me'))
+  assert.ok(creditIncludes('Between You & Me, Guest', 'between you & me'))
+  assert.ok(creditIncludes('Artist & Guest', 'Artist'))
   assert.ok(!creditIncludes('A Day to Remember', 'Kelly Clarkson'))
 })
 

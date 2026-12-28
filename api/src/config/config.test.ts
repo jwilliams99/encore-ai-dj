@@ -372,3 +372,21 @@ test('the genre search page cannot exceed what Spotify accepts', () => {
     issues.join('; '),
   )
 })
+
+test('cached Spotify answers and DJ batches are kept long, to save Spotify calls', () => {
+  const day = 24 * 60 * 60 * 1000
+  const { cache, dj, providers } = load().config
+  assert.equal(cache.trackTtlMs, 90 * day, 'a Spotify track id never changes')
+  assert.equal(cache.notFoundTtlMs, day, 'Spotify may add a missing song')
+  assert.equal(cache.genreTtlMs, day)
+  assert.equal(dj.batchTtlMs, 14 * day)
+  assert.equal(dj.seedBackfillGapMs, 60 * 1000)
+  // A named-song search sees every version Spotify allows in one call.
+  assert.equal(providers.trackSearchLimit, SPOTIFY_SEARCH_MAX_LIMIT)
+  const issues = issuesOf(() => load({}, 'providers:\n  trackSearchLimit: 20\n'))
+  assert.ok(
+    issues.some((issue) => issue.includes('providers.trackSearchLimit')),
+    issues.join('; '),
+  )
+  assert.equal(load({ ENCORE_DJ_BATCH_TTL_MS: '5000' }).config.dj.batchTtlMs, 5000)
+})

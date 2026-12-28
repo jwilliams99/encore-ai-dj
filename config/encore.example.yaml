@@ -38,6 +38,8 @@
 #   pickTimeoutMs: 7000               # a DJ pick waits this long for the AI before the genre search
 #   pitchTimeoutMs: 2500              # a suggestion waits this long for the DJ's line on why, then uses a plain line
 #   seedTtlMs: 1209600000             # a DJ's first batch, built when it is created or edited, waits this long (14 days) for a room
+#   batchTtlMs: 1209600000            # a room's batch of DJ song ideas is kept this long (14 days); picks skip what the room already had
+#   seedBackfillGapMs: 60000          # starter batches for an account's existing DJs are built this far apart, to spare its AI budget
 #   queueDepth: 5                     # songs the DJ keeps queued behind requests, 1 to 20
 #   commentaryIntervalMs: 600000      # at most one spoken chat comment per 10 minutes; 0 turns it off
 #   coverIntervalMinutes: 30          # default cover-suggestion interval per DJ: 0 (off), 15, 30 or 60
@@ -65,14 +67,15 @@
 #   spotifyAccountsBase: https://accounts.spotify.com
 #   listenBrainzApiBase: https://api.listenbrainz.org
 #   genrePageSize: 10                 # songs per Spotify genre search (Spotify allows at most 10)
+#   trackSearchLimit: 10              # versions of a named song seen in one search (Spotify allows at most 10)
 #   spotifyDefaultRetryAfterMs: 30000 # pause after a Spotify 429 without Retry-After
 
 # Spotify lookup cache: Redis when redisUrl is set, otherwise in memory.
 # cache:
 #   redisUrl: ''                      # or REDIS_URL (compose sets redis://redis:6379)
-#   trackTtlMs: 604800000             # a found song, 7 days
+#   trackTtlMs: 7776000000            # a found song, 90 days (a Spotify track id never changes)
 #   notFoundTtlMs: 86400000           # "not found", 1 day
-#   genreTtlMs: 21600000              # a genre page, 6 hours
+#   genreTtlMs: 86400000              # a genre page, 1 day
 #   memoryMaxEntries: 5000            # in-memory cache size (no Redis)
 #   redisConnectTimeoutMs: 2000
 #   redisReconnectStepMs: 500
