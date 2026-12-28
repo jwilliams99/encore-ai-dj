@@ -2,9 +2,11 @@
 # Every branch push is preceded by a clean `npm run check` (format, lint,
 # typecheck, duplication, tests including tools/guards, and both builds).
 # Remote branch deletions and tag pushes skip it (tools/guards/pre-push.mjs).
+# Only the explicit skip code skips; any failure of the decision runs the check.
 # The API tests need PostgreSQL: set POSTGRES_DB to a scratch database when
 # the shared catalogue differs from this tree's migrations.
-if ! node tools/guards/pre-push.mjs; then
+node tools/guards/pre-push.mjs
+if [ $? -eq 78 ]; then
   exit 0
 fi
 echo "pre-push: npm run check"

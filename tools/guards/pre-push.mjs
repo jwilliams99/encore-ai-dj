@@ -7,6 +7,8 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const DELETED = /^0+$/
+// Anything else, a crash included, means run the check: the gate fails closed.
+export const SKIP_EXIT_CODE = 78
 
 export function needsCheck(stdin) {
   return stdin
@@ -18,5 +20,5 @@ export function needsCheck(stdin) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exit(needsCheck(readFileSync(0, 'utf8')) ? 0 : 1)
+  process.exit(needsCheck(readFileSync(0, 'utf8')) ? 0 : SKIP_EXIT_CODE)
 }
