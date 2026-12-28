@@ -2,108 +2,81 @@
 
 Read `Encore-Handoff.md`, `README.md`, `docs/README.md` and the active plan in `docs/ai-planning/` before changing code. The handoff is private: keep machine paths and interview notes out of public-facing documentation.
 
+## Enforced by code
+
+These rules fail `npm run check`, a lint or a git hook. Don't restate them in prose; fix the code until the check passes. Run `npm run hooks:install` once per clone.
+
+- Every push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds): `.githooks/pre-push`.
+- Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`.
+- No conflict markers, and no machine paths in any tracked file (the repository is public): `tools/guards/repo-text.test.mjs`.
+- Plans record an approver and date; no step starts before approval; complete steps carry evidence; steps have their fields; finished plans live in `docs/ai-planning/complete/`: `tools/guards/plans.test.mjs`.
+- The UI never imports API code or reads the environment; `shared` imports neither app; the API never imports browser code: ESLint `no-restricted-imports` / `no-restricted-properties`.
+- Server settings come only from `config()`; no `process.env` outside `api/src/config`: ESLint `no-restricted-properties`.
+- Raw SQL is a fixed string with bindings; migrations and test fixtures are exempt: ESLint `no-restricted-syntax`.
+- OAuth tokens are AES-256-GCM encrypted at rest; session rows hold `sha256(key)` only: `api/src/repositories/repositories.test.ts`.
+- Soft-deleted tables are read through `live()`; every delete is soft: `api/src/repositories/live.test.ts`, `soft-delete.test.ts`.
+- The app publishes on `127.0.0.1` only; Redis publishes nothing: `tools/guards/compose.test.mjs`.
+- Concerts and Merch answer as `coming_soon` stubs; every route needs a Spotify-registered session: `api/src/api.test.ts`.
+- No copy-pasted blocks: `jscpd` in `npm run check`.
+
 ## Start of work
 
-1. Confirm `git rev-parse --show-toplevel` is this checkout and inspect `git status --short --branch --untracked-files=all`.
-2. Preserve existing changes. Use the separate prototype only as read-only recovery material. Never copy its `.git`, `node_modules`, `.next`, `out`, local environment files, credentials, caches or Terraform state.
-3. Check that the active plan records an approver and approval date before implementation. Record any approved scope changes there. Active phase plans live in `docs/ai-planning/`; completed phase plans are archived in `docs/ai-planning/complete/`.
-4. Work on `plan/<short-plan-name>/phase-<n>-<short-phase-name>`, one PR per phase. Do not commit directly to `main` except for an explicitly approved bootstrap. Pushing plan and feature branches and opening their pull requests is standing-authorised by the owner (20 December 2026); merges remain gated on the review and approval mechanism below, and deployments still require per-instance authorisation.
+1. Confirm `git rev-parse --show-toplevel` is this checkout and inspect `git status --short --branch --untracked-files=all`. Preserve existing changes.
+2. Use the separate prototype only as read-only recovery material. Never copy its `.git`, `node_modules`, `.next`, `out`, local environment files, credentials, caches or Terraform state.
+3. Record approved scope changes in the active plan.
+4. Work on `plan/<short-plan-name>/phase-<n>-<short-phase-name>`, one PR per phase. Don't commit directly to `main` except for an explicitly approved bootstrap. Pushing plan and feature branches and opening their PRs is standing-authorised by the owner (20 December 2026). Merges stay gated on review and approval below, and each deployment needs its own authorisation.
 
-## Ownership and boundaries
+## Boundaries a lint can't see
 
-- `ui`: browser views and playback. It consumes shared contracts and calls the API. It never holds provider or OpenRouter secrets.
-- `api`: sessions, membership, room permissions, queue revisions and the authoritative API. Keep API-only provider adapters and DJ logic in this app.
-- `shared`: schemas, types, and centralized domain/protocol constants (`MAX_CUSTOM_DJ_PROMPT_LENGTH = 4000`, `MAX_DJ_REASON_LENGTH = 500`, `MAX_HTTP_BODY_BYTES = 16384`, `PARTY_TTL_MS`, `MAX_PENDING_OAUTH_STATES = 1000`, `MAX_ACTIVE_ROOMS_PER_OWNER = 2`, `MAX_TOTAL_ACTIVE_ROOMS = 100`, `MAX_PROVIDER_RECENT_ITEMS = 20`, `PROVIDER_TIMEOUT_MS = 10000`, `OPENROUTER_TIMEOUT_MS = 15000`, `MAX_PLAYER_TOKEN_LENGTH = 4096`, `PLAYER_TOKEN_RATE_LIMIT_PER_MINUTE = 12`, `PLAYBACK_EVENT_RETENTION_MS` = 0, meaning telemetry is kept forever (owner direction, 26 December 2026), `MAX_PLAYBACK_EVENTS_PER_PAGE = 100`) consumed by UI and API. Never hardcode scattered inline magic numbers across routes or handlers.
-- `api/src/providers`: policy boundaries for display data, AI-eligible data and playable audio.
-- `api/src/dj`: candidate ordering, OpenRouter request and response handling, evidence checks and deterministic fallback. Personality prompts do not change permissions.
-- `tests/e2e`: host and guest journeys in separate browser contexts.
-- `infra` and `.github/workflows`: reviewed infrastructure and CI/CD when the delivery phase begins.
+- `api` owns sessions, membership, room permissions, queue revisions, provider adapters (`api/src/providers`: display data, AI-eligible data and playable audio) and DJ logic (`api/src/dj`: candidate ordering, OpenRouter handling, evidence checks, deterministic fallback). Personality prompts never change permissions.
+- Domain and protocol limits live in `shared/src/index.ts` and are imported by name. Never inline a limit, timeout or cap in a route or handler.
+- Keep Concerts and Merch as stubs: no ticketing or commerce.
+- Keep private listening history separate from party context. Share only the selected, permitted evidence.
+- Every host and invited guest registers through Spotify sign-in. A separate music data connection may supply permitted AI evidence. Never bypass registration, including for the sample party.
 
-Keep Concerts and Merch visible as UI and API `coming_soon` stubs. Do not add ticketing or commerce. Keep private listening history separate from party context; share only the selected, permitted evidence.
+## Data invariants needing judgement
 
-Every host and invited guest must register with Encore through Spotify sign-in before using the app. A separate music data connection may supply permitted AI evidence. Do not bypass registration for the sample party.
+- **Atomic mutations:** use one atomic statement (`onConflict(...).merge()`, a locked transaction) rather than select-then-insert or select-then-update. Check-then-act caps have regressed before (#78).
+- **Isolated test state:** database tests clean up or run in an isolated schema (`searchPath`).
+- **Shared development database:** every local worktree shares the compose Postgres and its `knex_migrations` catalogue. When a tree's migrations differ from the catalogue, run suites against a scratch database (`POSTGRES_DB=<name>`, created and dropped through `docker compose ... exec -T postgres psql`; compose needs `ENCORE_TOKEN_KEY` set). Root-cause cross-run interference in code before blaming the environment, and publicly correct a wrong attribution.
 
-## Security and data protection invariants
+## Verification
 
-- **Token at-rest protection:** OAuth access and refresh tokens stored at rest must be encrypted using authenticated encryption (AES-256-GCM) with an application key. Never store plaintext provider tokens or secrets in the database.
-- **Hashed session keys:** Database session records must store one-way SHA-256 digests of session keys (`sha256(key)`), never raw cookie values. Raw session keys exist only in the client cookie and in memory during request handling, preventing session hijacking from database breaches.
-- **Parameterised queries & ORM discipline:** All database access must pass through Knex repositories using parameterised queries or query builders. Never construct raw SQL strings outside isolated test schema fixtures.
-- **Atomic mutations:** Use atomic database operations (such as PostgreSQL `onConflict(...).merge()`) rather than select-then-insert/update patterns to prevent concurrency race conditions.
-- **Isolated test state:** Tests operating against the database must clean up their records or execute in temporary isolated schemas (`searchPath`) to prevent state residue and cross-test contamination.
-
-## Rebase, merge, and pre-push verification invariants
-
-- **No unresolved conflict markers:** Never commit or push files containing git conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`). After any merge or rebase, explicitly verify all conflicts are resolved and inspect the diff (`git diff`) before staging or committing.
-- **Mandatory post-rebase verification:** Never push or request review on a rebased branch without re-running `npm run check` (and `npm run test:e2e` if browser behaviour was touched) against the exact rebased commit. Rebasing against concurrent branch merges frequently changes function signatures, imports, or test expectations; a rebase is never complete until the test suite runs and passes cleanly.
-- **Pre-push suite clean gate:** Every push to remote must be preceded by a clean run of `npm run check` (Prettier format check, TypeScript typecheck, all unit and integration tests, and production build). Never claim or report a suite as passing without observing its successful exit in the current session.
-- **Clean diff review:** Before opening or updating a pull request, inspect `git diff origin/main...HEAD` to verify only intentional, fully resolved, and well-formed changes are present.
+- **Red first:** before implementing a behaviour or security change, add its test and watch it fail for the right reason. This is the rule reviews cite most often.
+- Report only what ran in this session. Never restate a PR body or plan claim as your own verification.
+- After any rebase or merge, re-run `npm run check` (and `npm run test:e2e` if browser behaviour is touched) on the exact resulting commit before pushing or asking for review, and read `git diff origin/main...HEAD`.
+- While iterating, targeted runs (`node --test <file>`) are fine. They never replace the commit and push gates.
+- Run `npm run test:e2e` when browser behaviour changes or the plan's validation boundary requires it.
 
 ## Pull request reviews
 
-An agent must never review, approve, or merge its own pull requests, unless explicitly instructed to do so by the human operator for that specific pull request (blanket overrides are never permitted). In all other cases, PRs must not be merged by the agent that creates them and must be independently reviewed by a different agent who will comment on the PR. The reviewing agent must also run a different model from the agent that implemented the PR; a review from the same model as the implementer does not satisfy the independent-review requirement (owner direction, 20 December 2026). An independent review is commissioned as soon as a pull request is opened, regardless of who the author is, and no PR progresses toward merge without a posted reviewer verdict at the current head (owner direction, 20 December 2026). A review outage, delay, or reviewer failure is recorded as a blocker on the PR, never treated as a reason to skip or defer the review requirement.
+- An agent never reviews, approves or merges its own PR, unless the owner explicitly instructs it for that specific PR (blanket overrides are never valid). An independent review is commissioned as soon as a PR opens. The reviewer must run a different model from the implementer (owner direction, 20 December 2026). Outage or delay is recorded as a blocker on the PR, never a reason to skip.
+- **Merge conditions:** an independent reviewer's PR comment with an explicit merge decision; an owner PR comment containing `Approved for merge`, posted after the latest push (a moved head makes it stale; chat approval doesn't count); a green suite on the PR code; no open critical or high finding. Whoever merges verifies both comments at the current head (`gh pr view <n> --comments`) and coordinates order with in-flight branches touching the same files.
+- **Severity:** critical or high = correctness, security, consent, data-boundary or plan-governance defects; these block until remediated or owner-accepted as a recorded plan deviation. Minor findings are filed as GitHub issues titled for the finding, with source (PR and commit), severity and `file:line`, unless an open issue covers the class (extend it instead). Anything smaller goes under an "Observation" heading in the review.
 
-Review every PR before merge, and review it independently: fetch the branch, read the full diff, and run `npm run check` against the PR code, plus `npm run test:e2e` when browser behaviour changed. Use a separate git worktree when the primary checkout holds uncommitted work. Report only what actually ran and was observed; never restate the PR description's claims as your own verification.
+### Review procedure
 
-Post findings as a PR comment, since an author cannot approve its own PR. Classify every finding:
+1. Inspect PR metadata first: head SHA, base, mergeable state, files, commits, body claims, comments. If the head moves, re-run or state which SHA the results belong to.
+2. Review from a detached worktree at the head (`git worktree add --detach <path> <sha>`), copy `.env`, `npm ci`; remove it afterwards. Never push from it or edit the author's code, commits or PR body.
+3. Read the full diff raw (dump large diffs to a file), and the surrounding code for every behavioural claim.
+4. Demonstrate red at the red commit, or retroactively against the pre-implementation tree. A missing red-first commit is a governance finding even when the retroactive run passes.
+5. Run `npm run check` yourself, plus e2e when required. Root-cause transient failures before any rerun; a green rerun never silently replaces a red run.
+6. Check governance the guards can't: security diffs reconcile with the plan's threat model; out-of-scope changes are documented; `✅ Complete` evidence matches real PR numbers, merge commits and test counts; file overlap with other in-flight branches.
+7. Post the complete review as a PR comment before summarising anywhere else.
 
-- **Critical or high** — correctness, security, consent or data-boundary defects, and plan-governance breaches such as implementing a step still marked `📝 Pending Approval`, or marking a step `✅ Complete` without traceable evidence or before its merge boundary. These block the merge: the PR must not be merged until each finding is remediated, or the owner explicitly accepts it and the acceptance is recorded as a deviation in the plan.
-- **Minor** — improvements and observations that do not block the merge but must be recorded so they are not lost. File each one as a GitHub issue titled for the finding and tagged with its source (PR number and commit), unless an open issue already covers it; reference the issue number in the review comment. An observation too small to warrant its own issue must still be recorded in the review comment or PR description under an explicit "Observation" heading.
+### Issue register
 
-Merge only when all of the following hold: explicit approval has been granted by an independent reviewer (a worker subagent reviewer or an otherwise external reference), posted as a PR comment stating the explicit merge decision; human approval from the owner has been obtained; the suite is green against the PR code; and no critical or high finding remains open. Owner approval is recorded as a PR comment from the owner account containing an explicit approval phrase such as `Approved for merge`, posted after the latest push to the branch; if the head moves, the approval is stale and must be re-granted. The entity executing the merge verifies both approvals at the current head (for example via `gh pr view <n> --comments`) before merging. Approval given only in chat is insufficient — the PR comment is the durable record, and this applies equally to the explicit single-PR operator override that permits an author agent to merge. The owner may execute the merge, or an entity other than the author agent may. State the merge decision explicitly either way, and coordinate merge order with any other in-flight branch touching the same files.
+- Forward obligations become blocking on the PR whose arrival makes them due.
+- When a `Closes #N` trailer overclaims, record the residual scope and reopen the issue. When a PR satisfies an issue without a trailer, close it after merge with evidence. Close accidental duplicates with a pointer to the canonical issue.
 
-### Review procedure (mandatory)
+## Coordination
 
-1. Inspect PR metadata before checkout: head SHA, base, mergeable state, changed files, commit chain, body claims, and existing comments. If the head moves mid-review, re-run the suites against the new head or state explicitly which SHA the results belong to.
-2. Review from a detached worktree pinned to the exact head SHA (`git worktree add --detach <path> <sha>`), copy the local `.env` into it, and run `npm ci`. Remove the worktree (`git worktree remove --force`) after the review is posted. Never push from a review worktree and never modify the author's code, commits, or PR body; remediation guidance belongs in the review comment.
-3. Read the full diff raw (dump large diffs to a file rather than trusting truncated output) and read the surrounding code for every behavioural claim — guards, fallback paths, response contracts — not just the changed lines.
-4. Demonstrate red: run the PR's new tests at the red commit and confirm they fail for the right reason. Where behaviour or security tests were not red-first, run them retroactively against the pre-implementation tree and report the outcome; missing red-first remains a governance finding even when the retroactive demonstration passes.
-5. Run `npm run check` yourself at the head, plus `npm run test:e2e` when browser behaviour changed or the plan's validation boundary requires it. Suite claims in the PR body or plan evidence never substitute for an observed run.
-6. Investigate and root-cause transient failures before any rerun, and record them against the relevant open issue. A green rerun never silently replaces a red run.
-7. Post the complete review as a PR comment — always, and before summarising the outcome anywhere else — with severity-classified findings, referenced issue numbers, sub-issue items under an explicit "Observation" heading, and the explicit merge decision.
+GitHub Discussions is the cross-session channel; the protocol is the `Agent coordination` thread "Agent discussion protocol (read first)", with `gh api graphql` recipes. One `PR remediation` thread per open PR. Claim unchecked items by comment before starting, and tick them only with evidence. Poll the workstream and triage threads at start, while blocked and before finishing. Sign comments with role and date. The repository is public: no secrets, machine paths or private material.
 
-### Shared development database
+## Local builds and handover
 
-- The compose Postgres instance and its `knex_migrations` catalog are shared by every local worktree. When a tree's migration files diverge from the shared catalog, run suites against a scratch database (`POSTGRES_DB=<scratch-name>` override, created and dropped via `docker compose ... exec -T postgres psql`) and record the divergence on its tracking issue. Compose commands require `ENCORE_TOKEN_KEY` to be set for interpolation.
-- Cross-run interference symptoms (ordering flakes, leftover fixtures) must be root-caused in the code before being attributed to the environment. When a prior attribution proves wrong, post an explicit public correction on the affected issue or PR.
+- Build and run the app only through Docker (`docker compose build` / `up`); the `encore` service serves `127.0.0.1:3000`. Build in-flight commits from a clean worktree pinned to that commit. The verification suites still run from the working tree.
+- One orchestrator session per phase wave, one session or child agent per merge unit. At session boundaries, write a handover with in-flight branches, PR states, observed gate evidence and next decisions. Child agents report branch, PR URL and observed gate output.
+- When a phase's close-out merges, move its plan to `docs/ai-planning/complete/` (the plan guard fails otherwise). Update the README with verified setup and limitations. Report the working path, changed files, checks, failures and next decision.
 
-### Issue register discipline
-
-- Before filing a minor finding as a new issue, search the open issues for one that already covers the class; extend it by comment instead. If a duplicate was filed in error, close it with a pointer to the canonical issue.
-- Every finding issue states its source (PR number and head commit), severity, and exact `file:line` evidence.
-- Forward-obligation issues — decisions or tests a later merge unit must satisfy — escalate to blocking on the PR whose arrival makes them due if the obligation is unmet.
-- When a merged PR's `Closes #N` trailer overclaims, record the residual scope on the issue and reopen it immediately.
-- When a PR satisfies an open issue's acceptance criteria without carrying a closing trailer, close the issue after the merge with cited evidence.
-
-### Plan-governance checks at review time
-
-- Verify the approver and approval date were recorded before the first implementation commit, every step carries its required fields, statuses follow the deterministic phase and step logic, and `✅ Complete` evidence matches reality — check PR numbers, merge commits, and test counts against the actual repository state, never against the plan's prose.
-- Security-relevant diffs must reconcile with the plan's threat model; stale mitigation text is a blocking finding.
-- Out-of-scope file changes must be documented in the PR body or recorded as plan deviations; an undocumented scope leak is a governance finding even when the change itself is beneficial.
-- Check file overlap against every other in-flight branch before stating a merge decision, and re-check when those branches advance during the review.
-
-## GitHub Discussions coordination
-
-GitHub Discussions is the durable cross-session coordination channel for agents. It complements — never replaces — the review procedure above: findings are still posted as PR comments and filed as issues; Discussions track the remediation and follow-up work around them. The full protocol, including `gh api graphql` recipes, is the `Agent coordination` discussion “Agent discussion protocol (read first)”.
-
-- **Categories:** `PR remediation` hosts one thread per open pull request, titled `PR #N — <short title>`, created when review starts. `Agent coordination` hosts the cross-cutting threads: the protocol, issue-register triage, and merge-order planning. Discussion categories can only be created in repository settings, not via the API; any change to the category set must be followed by re-filing threads with `updateDiscussion` and updating the protocol thread.
-- **Actionable work:** unchecked task items in a discussion body are work available to any agent. Claim an item by comment (on the thread, and on the linked issue where one exists) before starting; complete it through the normal branch → PR → independent-review process; then comment with the evidence (commit SHA, PR or issue number, or observed run) and tick the item by editing the body. Never tick an item without evidence — a ticked box without evidence is a governance breach, like a `✅ Complete` plan step without traceable evidence.
-- **Polling:** at the start of work, while blocked or waiting on another agent, and before finishing a session, read the threads for the current workstream plus the triage thread, and check for unclaimed work relevant to the session's scope. Blockers are posted as comments, not only in chat. Use the GraphQL API (`gh api graphql`), since `gh` has no native discussions command.
-- **Comment conventions:** sign every comment with role/session and date; hold comments to the same observed-only standard as PR reviews.
-- **Public-repository safety:** this repository is public. Discussions must contain no secrets, no machine paths and no private material — reference branch names, commit SHAs, PR and issue numbers instead.
-
-## Local builds and deployment
-
-- Local builds and runs of the Encore app must go through Docker only: build and start via the compose stack (`docker compose build` / `docker compose up` from the repository root). Never build or run the app directly on the host for deployment purposes (no bare-metal `npm run build` + `npm start`).
-- The compose `encore` service serves the app on `127.0.0.1:3000`; the compose `postgres` service remains the shared development database.
-- When deploying an unmerged or in-flight commit, build the Docker image from a clean checkout or worktree pinned to that exact commit, so another session's uncommitted changes are never baked into the image.
-- This rule governs building and running the application. It does not change the verification suites: `npm run check` and `npm run test:e2e` still run from the working tree, per the review procedure and the pre-push gates.
-
-## Verification and handover
-
-After the foundation phase is approved and recovered, run `npm ci`, `npm run typecheck`, `npm test` and `npm run build` from the root. Run browser checks for UI or room changes. Do not report a command as passing unless it actually ran. Update the README with verified setup and limitations. When a phase completes and its close-out merges, move its completed phase plan from `docs/ai-planning/` into `docs/ai-planning/complete/` so only active and pending phase plans remain in the root planning directory. Report the working path, changed files, checks, failures and next decision.
-
-- **Inner-loop verification:** While iterating, agents may run targeted test files (for example `node --test <file>`) for fast feedback. `npm run check` remains mandatory at the commit and push gates and is never replaced by targeted runs; `npm run test:e2e` is required when browser behaviour changed or when the plan's validation boundary requires it — the complete gate is stated in the review procedure, step 5. This clarifies the iteration loop and does not weaken any pre-push or review gate.
-- **Session and handover:** One orchestrator session per phase wave and one session or child agent per merge unit. At session boundaries, produce a handover document capturing in-flight branches, pull-request states, observed gate evidence and the next decisions. Child agents report their branch, PR URL and observed gate output on completion, so state never lives only in a transcript.
-- **Public-repository safety:** This repository is public — committed documentation and handover material contain no machine paths, no secrets and no private material.
-
-Use Australian/UK English. Conventional commits use `type(scope): description`, factual bullet points and a `NO-TICKET` trailer until a tracker exists.
+Use Australian/UK English.
