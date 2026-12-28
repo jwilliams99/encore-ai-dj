@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createAuth } from './auth.ts'
+import { InMemorySignInEventRepository } from './repositories/sign-in-event-repository.ts'
 import { json } from './test-utils.ts'
 
 const base = 'https://app.example'
@@ -518,4 +519,60 @@ test('session response exposes only id and name, never spotifyId', async () => {
   // Data minimisation: the client-facing payload must not leak the provider identifier
   assert.equal('spotifyId' in info.user, false)
   assert.deepEqual(Object.keys(info.user).sort(), ['id', 'name'])
+})
+
+function signInFetcher() {
+  return (async (input: RequestInfo | URL) => {
+    if (String(input) === 'https://accounts.spotify.com/api/token')
+      return json({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 3600 })
+    if (String(input) === 'https://api.spotify.com/v1/me')
+      return json({ id: 'spotify-user-1', display_name: 'Alex' })
+    throw new Error('unexpected URL ' + String(input))
+  }) as typeof fetch
+}
+
+test('a successful sign-in is kept as telemetry; a refused one is not', async () => {
+  const signIns = new InMemorySignInEventRepository()
+  const auth = createAuth({
+    clientId: 'client-1',
+    redirectUri: base + '/api/auth/spotify/callback',
+    fetcher: signInFetcher(),
+    clock: () => 1000,
+    signInEventRepo: signIns,
+  })
+  const denied = await start(auth)
+  await handle(auth, callbackRequest(denied.state, denied.stateCookie, 'error=access_denied'))
+  assert.equal((await signIns.all()).length, 0, 'a denied sign-in records nothing')
+
+  const { state, stateCookie } = await start(auth)
+  const callback = await handle(auth, callbackRequest(state, stateCookie))
+  const account = await auth.current(
+    new Request(base + '/api/x', { headers: { cookie: cookies(callback, 'encore_session')! } }),
+  )
+  const events = await signIns.all()
+  assert.equal(events.length, 1)
+  assert.equal(events[0].accountId, account?.id)
+  assert.equal(events[0].provider, 'spotify')
+})
+
+test('a failing telemetry store never blocks sign-in', async () => {
+  const warnings: string[] = []
+  const auth = createAuth({
+    clientId: 'client-1',
+    redirectUri: base + '/api/auth/spotify/callback',
+    fetcher: signInFetcher(),
+    clock: () => 1000,
+    signInEventRepo: {
+      record: async () => {
+        throw new Error('telemetry store down')
+      },
+      all: async () => [],
+    },
+    onTelemetryFailure: (message) => warnings.push(message),
+  })
+  const { state, stateCookie } = await start(auth)
+  const callback = await handle(auth, callbackRequest(state, stateCookie))
+  assert.equal(callback.headers.get('location'), '/')
+  assert.ok(cookies(callback, 'encore_session'))
+  assert.deepEqual(warnings, ['telemetry store down'])
 })

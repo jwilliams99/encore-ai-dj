@@ -21,7 +21,7 @@ This is the **MySubscriptions take-home project**. Phase 1 foundation work is im
 
 ### Telemetry and data retention
 
-All data is kept forever for later analysis (owner direction, 26 and 28 December 2026). Every delete is a soft delete: the row is marked (`deleted_at`, or `closed_at` for a room) and the app stops showing it, but nothing is erased. That covers:
+User-generated data, telemetry and chat logs are kept forever for later analysis (owner direction, 26 and 28 December 2026). Their deletes are soft: the row is marked (`deleted_at`, or `closed_at` for a room) and the app stops showing it, but nothing is erased. Sessions are the exception: they are credentials (encrypted Spotify tokens), so signing out or expiry removes them, and each successful sign-in is kept as telemetry in `sign_in_events` (migration 0025: the account, provider and time, with no key or token). A guard test fails on any other hard delete. Soft deletes cover:
 
 - Playback events, likes and unlikes, mute and unmute events, play history (`track_plays`, `listening_events`) and stored recent plays.
 - What people delete themselves: playback history (`DELETE /api/playback/events`), like history (`DELETE /api/library/like-events`), mute history (`DELETE /api/library/mute-events`), listening history, their own chat messages, synced playlists, unmuted songs and artists, unliked songs and deleted custom DJs. Liking, muting or syncing the same thing again brings its row back. A deleted DJ's name can be used again.

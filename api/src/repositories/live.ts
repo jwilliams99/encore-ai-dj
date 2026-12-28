@@ -1,8 +1,9 @@
 import type { Knex } from 'knex'
 
-// Every delete is a soft delete (owner direction, 28 December 2026): a deleted
-// row is marked and kept for analysis. These are the tables, each with the
-// column that marks it.
+// User-generated data, telemetry and chat logs are only soft-deleted (owner
+// direction, 28 December 2026): a deleted row is marked and kept for analysis.
+// Sessions are credentials, the deliberate exception (hard-delete.test.ts).
+// These are the tables, each with the column that marks it.
 export const SOFT_DELETE_COLUMNS = {
   chat_messages: 'deleted_at',
   custom_djs: 'deleted_at',
@@ -16,6 +17,7 @@ export const SOFT_DELETE_COLUMNS = {
   playback_events: 'deleted_at',
   room_tracks: 'deleted_at',
   rooms: 'closed_at',
+  sign_in_events: 'deleted_at',
   spotify_playlist_tracks: 'deleted_at',
   spotify_playlists: 'deleted_at',
   track_likes: 'deleted_at',

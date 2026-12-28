@@ -7,14 +7,14 @@ Read `Encore-Handoff.md`, `README.md`, `docs/README.md` and the active plan in `
 These rules fail `npm run check`, a lint or a git hook. Don't restate them in prose; fix the code until the check passes. Run `npm run hooks:install` once per clone.
 
 - Every branch push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds); deletions and tag pushes skip it: `.githooks/pre-push`, `tools/guards/pre-push.mjs`.
-- Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`.
+- Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`. Bodies are factual bullet points (not checked).
 - No conflict markers, and no machine paths in any tracked file (the repository is public): `tools/guards/repo-text.test.mjs`.
 - Plans record an approver and date; no step starts before approval; complete steps carry evidence; steps have their fields; finished plans live in `docs/ai-planning/complete/`: `tools/guards/plans.test.mjs`.
 - The UI never imports API code or reads the environment; `shared` imports neither app; the API never imports browser code: ESLint `no-restricted-imports` / `no-restricted-properties`.
 - Server settings come only from `config()`; no `process.env` outside `api/src/config`: ESLint `no-restricted-properties`.
 - Raw SQL is a fixed string with bindings; migrations and test fixtures are exempt: ESLint `no-restricted-syntax`.
-- OAuth tokens are AES-256-GCM encrypted at rest; session rows hold `sha256(key)` only: `api/src/repositories/repositories.test.ts`.
-- Soft-deleted tables are read through `live()`; every delete is soft: `api/src/repositories/live.test.ts`, `soft-delete.test.ts`.
+- OAuth tokens are AES-256-GCM encrypted at rest and session rows hold `sha256(key)` only, as tested for the session repository: `api/src/repositories/repositories.test.ts`. New credential storage needs its own test.
+- User-generated data, telemetry and chat logs are kept forever: deletes are soft, and soft-deleted tables are read through `live()`. Sessions are credentials, not data: sign-out and expiry remove them, and each sign-in is kept as telemetry (`sign_in_events`). Any other hard delete fails: `api/src/repositories/hard-delete.test.ts`, `live.test.ts`, `soft-delete.test.ts`.
 - The app publishes on `127.0.0.1` only; Redis publishes nothing: `tools/guards/compose.test.mjs`.
 - Concerts and Merch answer as `coming_soon` stubs; every route needs a Spotify-registered session: `api/src/api.test.ts`.
 - No copy-pasted blocks: `jscpd` in `npm run check`.
@@ -52,7 +52,7 @@ These rules fail `npm run check`, a lint or a git hook. Don't restate them in pr
 
 - An agent never reviews, approves or merges its own PR, unless the owner explicitly instructs it for that specific PR (blanket overrides are never valid). An independent review is commissioned as soon as a PR opens. The reviewer must run a different model from the implementer (owner direction, 20 December 2026). Outage or delay is recorded as a blocker on the PR, never a reason to skip.
 - **Merge conditions:** an independent reviewer's PR comment with an explicit merge decision; an owner PR comment containing `Approved for merge`, posted after the latest push (a moved head makes it stale; chat approval doesn't count); a green suite on the PR code; no open critical or high finding. Whoever merges verifies both comments at the current head (`gh pr view <n> --comments`) and coordinates order with in-flight branches touching the same files.
-- **Severity:** critical or high = correctness, security, consent, data-boundary or plan-governance defects; these block until remediated or owner-accepted as a recorded plan deviation. Minor findings are filed as GitHub issues titled for the finding, with source (PR and commit), severity and `file:line`, unless an open issue covers the class (extend it instead). Anything smaller goes under an "Observation" heading in the review.
+- **Severity:** critical or high = correctness, security, consent, data-boundary or plan-governance defects; these block until remediated or owner-accepted as a recorded plan deviation. Named examples: implementing a step still marked `📝 Pending Approval`, or marking it `✅ Complete` before its merge; stale mitigation text in the plan's threat model after a security change. Minor findings are filed as GitHub issues titled for the finding, with source (PR and commit), severity and `file:line`, unless an open issue covers the class (extend it instead). Anything smaller goes under an "Observation" heading in the review.
 
 ### Review procedure
 
@@ -61,7 +61,7 @@ These rules fail `npm run check`, a lint or a git hook. Don't restate them in pr
 3. Read the full diff raw (dump large diffs to a file), and the surrounding code for every behavioural claim.
 4. Demonstrate red at the red commit, or retroactively against the pre-implementation tree. A missing red-first commit is a governance finding even when the retroactive run passes.
 5. Run `npm run check` yourself, plus e2e when required. Root-cause transient failures before any rerun; a green rerun never silently replaces a red run.
-6. Check governance the guards can't: security diffs reconcile with the plan's threat model; out-of-scope changes are documented; `✅ Complete` evidence matches real PR numbers, merge commits and test counts; file overlap with other in-flight branches.
+6. Check governance the guards can't: security diffs reconcile with the plan's threat model; out-of-scope changes are documented (an undocumented one is a finding even when the change is beneficial); `✅ Complete` evidence matches real PR numbers, merge commits and test counts; file overlap with other in-flight branches.
 7. Post the complete review as a PR comment before summarising anywhere else.
 
 ### Issue register

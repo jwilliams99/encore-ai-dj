@@ -1561,6 +1561,7 @@ test('migration 0023 makes deletes soft: the DJ ceiling counts live DJs and roll
     await testDb('custom_djs').insert({ ...dj(21), name: 'DJ 1' })
     await assert.rejects(testDb('custom_djs').insert(dj(22)), /custom DJs per account/)
     // Rolling back would lose the soft-deleted DJ, so it is refused.
+    await testDb.migrate.down({ name: '0025_sign_in_events.ts' })
     await testDb.migrate.down({ name: '0024_host_telemetry.ts' })
     await assert.rejects(testDb.migrate.down(), /export it before rolling back soft deletes/)
     assert.equal(await testDb.schema.hasColumn('custom_djs', 'deleted_at'), true)
@@ -1572,6 +1573,34 @@ test('migration 0023 makes deletes soft: the DJ ceiling counts live DJs and roll
     assert.equal(await testDb.schema.hasTable('queue_item_history'), false)
     await testDb('custom_djs').insert(dj(1))
     await assert.rejects(testDb('custom_djs').insert({ ...dj(2), name: 'DJ 1' }), /unique/)
+  } finally {
+    await testDb.destroy()
+    await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
+    await closeDb()
+  }
+})
+
+test('migration 0025 keeps sign-ins: rollback refuses once any is recorded', async () => {
+  const db = getDb()
+  const schemaName = 'm0025_test_' + Date.now()
+  await db.raw(`CREATE SCHEMA IF NOT EXISTS "${schemaName}"`)
+  const testDb = createDb({ ...createDbConfig(), searchPath: [schemaName] })
+  try {
+    await testDb.migrate.latest()
+    await testDb.migrate.down({ name: '0025_sign_in_events.ts' })
+    await testDb.migrate.latest()
+    const [account] = await testDb('accounts')
+      .insert({ id: 'acc-0025', spotify_id: 'sp-0025', name: 'Signer' })
+      .returning('id')
+    await testDb('sign_in_events').insert({
+      id: 'si-1',
+      account_id: account.id,
+      provider: 'spotify',
+    })
+    await assert.rejects(
+      testDb.migrate.down({ name: '0025_sign_in_events.ts' }),
+      /Sign-in telemetry is kept for analysis/,
+    )
   } finally {
     await testDb.destroy()
     await db.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
