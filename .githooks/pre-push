@@ -1,0 +1,7 @@
+#!/bin/sh
+# Every push is preceded by a clean `npm run check` (format, lint, typecheck,
+# duplication, tests including tools/guards, and both builds). The API tests
+# need PostgreSQL: set POSTGRES_DB to a scratch database when the shared
+# catalogue differs from this tree's migrations.
+echo "pre-push: npm run check"
+exec npm run check
