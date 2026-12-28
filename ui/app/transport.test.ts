@@ -59,16 +59,25 @@ test('playback telemetry selects the open room without sending a host key or a b
     return Response.json({}, { status: 201 })
   }) as typeof fetch
 
-  const recorded = await emitPlaybackEvent('host-room', 'pause', 'sp-red-1', fetcher)
+  const recorded = await emitPlaybackEvent(
+    'host-room',
+    { kind: 'pause', trackId: 'sp-red-1', positionMs: 61000, durationMs: 200000 },
+    fetcher,
+  )
   assert.equal(recorded, true)
   assert.equal(url, PLAYBACK_EVENTS_PATH + '?room=host-room')
   assert.equal(method, 'POST')
   assert.equal(contentType, 'application/json')
   assert.equal(authorization, '')
   assert.equal(hostKey, '')
-  // The MU0e input contract is strict: only kind and trackId travel from the
-  // client in the body. The server verifies membership and derives the actor.
-  assert.deepEqual(JSON.parse(body), { kind: 'pause', trackId: 'sp-red-1' })
+  // Only what the player knows travels from the client: the server verifies
+  // membership and derives the actor, the DJ, its style and the song's source.
+  assert.deepEqual(JSON.parse(body), {
+    kind: 'pause',
+    trackId: 'sp-red-1',
+    positionMs: 61000,
+    durationMs: 200000,
+  })
 })
 
 test('guest playback uses the admitted room, not the owner default or a saved invitation', async () => {
@@ -83,7 +92,11 @@ test('guest playback uses the admitted room, not the owner default or a saved in
     return Response.json({}, { status: 201 })
   }) as typeof fetch
 
-  const recorded = await emitPlaybackEvent('invited&room', 'skip', 'sp-sun-1', fetcher)
+  const recorded = await emitPlaybackEvent(
+    'invited&room',
+    { kind: 'skip', trackId: 'sp-sun-1' },
+    fetcher,
+  )
   assert.equal(recorded, true)
   assert.equal(url, PLAYBACK_EVENTS_PATH + '?room=invited%26room')
   assert.equal(authorization, null)
@@ -93,12 +106,18 @@ test('guest playback uses the admitted room, not the owner default or a saved in
 test('emitPlaybackEvent never throws and reports failures honestly', async () => {
   const serverError = (async () =>
     Response.json({ error: 'boom' }, { status: 500 })) as typeof fetch
-  assert.equal(await emitPlaybackEvent('room', 'play', 't-1', serverError), false)
+  assert.equal(
+    await emitPlaybackEvent('room', { kind: 'play', trackId: 't-1' }, serverError),
+    false,
+  )
 
   const networkFailure = (async () => {
     throw new Error('offline')
   }) as typeof fetch
-  assert.equal(await emitPlaybackEvent('room', 'volume', 't-1', networkFailure), false)
+  assert.equal(
+    await emitPlaybackEvent('room', { kind: 'volume', trackId: 't-1' }, networkFailure),
+    false,
+  )
 })
 
 test('togglePauseResume pauses playing audio and emits the pause event', async () => {

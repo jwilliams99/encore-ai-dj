@@ -121,10 +121,16 @@ async function createRoom(api: Api, body: unknown = { dj: 'Rusty', current: real
 const emitEvent = (api: Api, body: unknown, token?: string) =>
   api(request('/api/party/playback/events', { method: 'POST', body, token }))
 
+// Opening and closing a room are telemetry too (covered in api.test.ts);
+// these tests count only the actions they make themselves.
+const roomLifecycle = new Set(['room-start', 'room-resume', 'room-close'])
+
 async function ownEvents(api: Api): Promise<PlaybackEventView[]> {
   const response = await api(request('/api/playback/events'))
   assert.equal(response.status, 200)
-  return ((await response.json()) as { events: PlaybackEventView[] }).events
+  return ((await response.json()) as { events: PlaybackEventView[] }).events.filter(
+    (event) => !roomLifecycle.has(event.kind),
+  )
 }
 
 test('playback telemetry records events with server-derived actor class for host and guest', async () => {

@@ -1,4 +1,4 @@
-import type { Party, PlaybackEventKind, RoomTrack } from '@encore/contracts'
+import type { Party, PlaybackEventInput, RoomTrack, TelemetryOrigin } from '@encore/contracts'
 
 // MU0c: room-player transport manipulation and its actor-attributed telemetry.
 // The MU0e input contract is strict — only the kind and the track reference
@@ -17,17 +17,19 @@ export type RoomApiCall = <T>(path: string, roomId: string, body?: object) => Pr
 export type QueueTarget = Pick<Party, 'id' | 'dj' | 'revision'>
 
 // djPick: the DJ's suggestion, queued as nobody's request (host only).
+// origin: where in the app the song was added from (telemetry only).
 export async function addRequest(
   call: RoomApiCall,
   room: QueueTarget,
   track: RoomTrack,
-  options: { djPick?: boolean } = {},
+  options: { djPick?: boolean; origin?: TelemetryOrigin } = {},
 ) {
   const add = (revision: number) =>
     call<Party>('party/requests', room.id, {
       track,
       revision,
       ...(options.djPick ? { djPick: true } : {}),
+      ...(options.origin ? { origin: options.origin } : {}),
     })
   try {
     return await add(room.revision)
@@ -52,18 +54,19 @@ export type TransportHandle = {
 }
 
 // Fire-and-forget telemetry: a failed emission must never break playback, so
-// failures are reported, not thrown.
+// failures are reported, not thrown. The browser sends only what the player
+// knows (positions, volume, controls used outside Encore); the server adds the
+// DJ, style and the song's source.
 export async function emitPlaybackEvent(
   roomId: string,
-  kind: PlaybackEventKind,
-  trackId: string,
+  event: PlaybackEventInput,
   fetcher: typeof fetch = fetch,
 ): Promise<boolean> {
   try {
     const response = await fetcher(roomPath(PLAYBACK_EVENTS_PATH, roomId), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ kind, trackId }),
+      body: JSON.stringify(event),
     })
     return response.ok
   } catch {

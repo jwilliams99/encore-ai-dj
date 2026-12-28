@@ -4,6 +4,10 @@ import {
   type MuteEventRepository,
 } from './repositories/mute-event-repository.ts'
 import { InMemoryLikeRepository, type LikeRepository } from './repositories/like-repository.ts'
+import {
+  InMemoryDjEventRepository,
+  type DjEventRepository,
+} from './repositories/dj-event-repository.ts'
 import { MemoryLookupCache, type LookupCache } from './cache/lookup-cache.ts'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
@@ -46,6 +50,8 @@ import {
   type Evidence,
   type MusicalDna,
   type PlaybackActorClass,
+  telemetryOrigins,
+  MAX_TELEMETRY_VALUE_LENGTH,
   type PlaybackFailureReason,
   type PlayFailureResponse,
   type Recommendation,
@@ -122,6 +128,7 @@ import {
 } from './repositories/library-telemetry-repository.ts'
 import {
   type PlaybackEventRepository,
+  type NewPlaybackEvent,
   InMemoryPlaybackEventRepository,
 } from './repositories/playback-event-repository.ts'
 import {
@@ -139,7 +146,7 @@ import {
 import type { Auth } from './auth.ts'
 import type { SongPackager } from './dj/song-packages.ts'
 import type { CoverScout } from './dj/covers.ts'
-import type { DjPicker } from './dj/picks.ts'
+import { djVersion, type DjPicker } from './dj/picks.ts'
 import { isTrustedOrigin } from './auth.ts'
 import { prunePendingStates } from './oauth.ts'
 
@@ -175,6 +182,7 @@ export type ApiOptions = {
   // Remembers Spotify lookups (Redis in Docker; in memory otherwise).
   lookupCache?: LookupCache
   playbackEventRepo?: PlaybackEventRepository
+  djEventRepo?: DjEventRepository
   playlistRepo?: PlaylistRepository
   chatMessageRepo?: ChatMessageRepository
   listeningEventRepo?: ListeningEventRepository
@@ -469,6 +477,92 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     }
   }
   const playbackEventRepo = options.playbackEventRepo ?? new InMemoryPlaybackEventRepository()
+  const djEventRepo = options.djEventRepo ?? new InMemoryDjEventRepository()
+  // Host telemetry (owner direction, 28 December 2026). The room's DJ and
+  // style come from the server, never the browser. A failed recording is
+  // logged and never breaks the action it describes.
+  const recordRoomEvent = async (
+    room: RoomRecord,
+    accountId: string,
+    actorClass: PlaybackActorClass,
+    event: Omit<NewPlaybackEvent, 'roomId' | 'accountId' | 'actorClass' | 'dj' | 'djStyle'>,
+  ) => {
+    try {
+      await playbackEventRepo.recordEvent({
+        roomId: room.id,
+        accountId,
+        actorClass,
+        dj: room.dj,
+        djStyle: (await djStyleFor(room.ownerId, room.dj)) || null,
+        ...event,
+      })
+    } catch (err) {
+      log.warn('telemetry_failed', { kind: event.kind, error: (err as Error).message })
+    }
+  }
+  // Account events outside a room (playlist syncs and removals in My music).
+  const recordAccountEvent = async (
+    accountId: string,
+    event: Omit<NewPlaybackEvent, 'accountId' | 'actorClass' | 'trackId'>,
+  ) => {
+    try {
+      await playbackEventRepo.recordEvent({
+        roomId: null,
+        accountId,
+        actorClass: 'host',
+        trackId: null,
+        origin: 'my-music',
+        ...event,
+      })
+    } catch (err) {
+      log.warn('telemetry_failed', { kind: event.kind, error: (err as Error).message })
+    }
+  }
+  // Where in the app an unmute was done, from its query string.
+  const telemetryOriginParam = (url: URL) => {
+    const origin = url.searchParams.get('origin')
+    return (telemetryOrigins as readonly string[]).includes(origin ?? '') ? origin : null
+  }
+  // Where a song in the room came from (seed, host, request), for telemetry.
+  const roomTrackSource = async (roomId: string, trackId: string | null | undefined) =>
+    trackId
+      ? ((await roomTrackRepo.findByRoom(roomId)).find((track) => track.id === trackId)?.source ??
+        null)
+      : null
+  // A mute's room context: only for the room's own host, so nobody can tag a
+  // room they do not own.
+  const muteContext = async (accountId: string, roomId?: string | null) => {
+    const room = roomId ? await roomRepo.findById(roomId) : null
+    if (!room || room.ownerId !== accountId) return { roomId: null, dj: null, djStyle: null }
+    return {
+      roomId: room.id,
+      dj: room.dj,
+      djStyle: (await djStyleFor(room.ownerId, room.dj)) || null,
+    }
+  }
+  // A suggestion still waiting when another suggestion or song replaces it was
+  // ignored.
+  const ignorePendingSuggestion = async (
+    room: RoomRecord,
+    accountId: string,
+    actorClass: PlaybackActorClass,
+    nowMs: number,
+    keepTrackId?: string,
+  ) => {
+    const pending = pendingRecommendations.get(room.id)
+    if (!pending || pending.trackId === keepTrackId) return
+    // A suggestion waiting in Coming up was taken up, not ignored: it stays
+    // pending so playing it later still counts as accepting it.
+    if ((await queueRepo.getRequests(room.id, room.dj)).includes(pending.trackId)) return
+    pendingRecommendations.delete(room.id)
+    if (pending.expires <= nowMs) return
+    await recordRoomEvent(room, accountId, actorClass, {
+      trackId: pending.trackId,
+      kind: 'suggestion-ignored',
+      trackSource: 'dj',
+      origin: 'suggestion',
+    })
+  }
   const playlistRepo = options.playlistRepo ?? new InMemoryPlaylistRepository()
   const chatMessageRepo =
     options.chatMessageRepo ?? new InMemoryChatMessageRepository(roomRepo, invitationRepo)
@@ -873,6 +967,19 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const { maxCustomDjs } = await entitlementsFor(account.id)
         try {
           const dj = await djRepo.create(account.id, parsed.data, { maxDjs: maxCustomDjs })
+          await djEventRepo.record({
+            accountId: account.id,
+            djId: dj.id,
+            djName: dj.name,
+            action: 'create',
+            changed: [],
+            styleBefore: null,
+            styleAfter: dj.style,
+            versionBefore: null,
+            versionAfter: djVersion(dj.style, dj.prompt ?? undefined),
+            coverIntervalBefore: null,
+            coverIntervalAfter: dj.coverIntervalMinutes ?? null,
+          })
           // Have the new DJ's first songs ready before any room asks.
           void options.picker?.seed({ ownerId: account.id, dj: dj.name })
           return Response.json(dj, { status: 201 })
@@ -902,8 +1009,29 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           return error(400, 'Invalid DJ update')
         }
         try {
+          const before = await djRepo.findById(id, account.id)
           const updated = await djRepo.update(id, account.id, parsed.data)
           if (!updated) return missing()
+          if (before) {
+            const fields = ['name', 'style', 'prompt', 'coverIntervalMinutes'] as const
+            const changed = fields.filter(
+              (field) => (before[field] ?? null) !== (updated[field] ?? null),
+            )
+            if (changed.length)
+              await djEventRepo.record({
+                accountId: account.id,
+                djId: updated.id,
+                djName: updated.name,
+                action: 'edit',
+                changed: [...changed],
+                styleBefore: before.style,
+                styleAfter: updated.style,
+                versionBefore: djVersion(before.style, before.prompt ?? undefined),
+                versionAfter: djVersion(updated.style, updated.prompt ?? undefined),
+                coverIntervalBefore: before.coverIntervalMinutes ?? null,
+                coverIntervalAfter: updated.coverIntervalMinutes ?? null,
+              })
+          }
           // New style, prompt or name: its seeded songs no longer fit.
           const { name, style, prompt } = parsed.data
           if (name !== undefined || style !== undefined || prompt !== undefined) {
@@ -925,8 +1053,23 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         }
       }
       if (id && req.method === 'DELETE') {
+        const before = await djRepo.findById(id, account.id)
         const deleted = await djRepo.delete(id, account.id)
         if (!deleted) return missing()
+        if (before)
+          await djEventRepo.record({
+            accountId: account.id,
+            djId: before.id,
+            djName: before.name,
+            action: 'delete',
+            changed: [],
+            styleBefore: before.style,
+            styleAfter: null,
+            versionBefore: djVersion(before.style, before.prompt ?? undefined),
+            versionAfter: null,
+            coverIntervalBefore: before.coverIntervalMinutes ?? null,
+            coverIntervalAfter: null,
+          })
         return Response.json({ deleted: true })
       }
     }
@@ -1078,6 +1221,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           target: 'song',
           trackId: parsed.data.trackId,
           artistKey: null,
+          ...(await muteContext(account.id, parsed.data.roomId)),
+          title: parsed.data.title,
+          artist: parsed.data.artist,
+          origin: parsed.data.origin ?? null,
         })
         await removeMutedDjPicks(account.id, now)
         return Response.json(muted, { status: 201 })
@@ -1130,6 +1277,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           target: 'artist',
           trackId: null,
           artistKey: muted.artistKey,
+          ...(await muteContext(account.id, parsed.data.roomId)),
+          artist: muted.artistName,
+          origin: parsed.data.origin ?? null,
         })
         await removeMutedDjPicks(account.id, now)
         return Response.json(muted, { status: 201 })
@@ -1137,6 +1287,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (path.startsWith('/api/library/muted-artists/') && req.method === 'DELETE') {
         const key = decodeURIComponent(path.slice('/api/library/muted-artists/'.length))
         if (!key) return error(400, 'Artist required')
+        const artistName = (await mutedArtistRepo.findByAccount(account.id)).find(
+          (artist) => artist.artistKey === key,
+        )?.artistName
         const unmuted = await mutedArtistRepo.unmuteArtist(account.id, key)
         if (unmuted)
           await muteEventRepo.record({
@@ -1145,12 +1298,18 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
             target: 'artist',
             trackId: null,
             artistKey: key,
+            ...(await muteContext(account.id, url.searchParams.get('room'))),
+            artist: artistName ?? null,
+            origin: telemetryOriginParam(url),
           })
         return Response.json({ unmuted })
       }
       if (path.startsWith('/api/library/muted/') && req.method === 'DELETE') {
         const trackId = decodeURIComponent(path.slice('/api/library/muted/'.length))
         if (!trackId) return error(400, 'Track ID required')
+        const song = (await mutedTrackRepo.findActiveMuted(account.id, now)).find(
+          (muted) => muted.trackId === trackId,
+        )
         const unmuted = await mutedTrackRepo.unmuteTrack(account.id, trackId)
         if (unmuted)
           await muteEventRepo.record({
@@ -1159,6 +1318,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
             target: 'song',
             trackId,
             artistKey: null,
+            ...(await muteContext(account.id, url.searchParams.get('room'))),
+            title: song?.title ?? null,
+            artist: song?.artist ?? null,
+            origin: telemetryOriginParam(url),
           })
         return Response.json({ unmuted })
       }
@@ -1171,6 +1334,13 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         try {
           const playlists = await spotifyPlaylists(accessToken, fetcher)
           const synced = await playlistRepo.replaceForAccount(account.id, playlists)
+          await recordAccountEvent(account.id, {
+            kind: 'playlist-sync',
+            valueAfter: `${synced} playlists, ${playlists.reduce(
+              (songs, playlist) => songs + playlist.tracks.length,
+              0,
+            )} songs`,
+          })
           return Response.json(playlistSyncResponseSchema.parse({ synced }))
         } catch (err) {
           // Sessions granted before the playlist-read-private expansion get an
@@ -1211,6 +1381,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       }
       if (path === '/api/library/playlists' && req.method === 'DELETE') {
         const deleted = await playlistRepo.deleteByAccount(account.id)
+        if (deleted)
+          await recordAccountEvent(account.id, {
+            kind: 'playlist-remove',
+            valueBefore: 'all',
+            valueAfter: `${deleted} playlists`,
+          })
         return Response.json(playlistDeleteResponseSchema.parse({ deleted }))
       }
       if (path.startsWith('/api/library/playlists/') && req.method === 'DELETE') {
@@ -1218,6 +1394,11 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         if (!providerPlaylistId) return error(400, 'Playlist ID required')
         const deleted = await playlistRepo.deleteByProviderId(account.id, providerPlaylistId)
         if (!deleted) return missing()
+        await recordAccountEvent(account.id, {
+          kind: 'playlist-remove',
+          valueBefore: providerPlaylistId.slice(0, MAX_TELEMETRY_VALUE_LENGTH),
+          valueAfter: '1 playlists',
+        })
         return Response.json({ deleted: true })
       }
       return missing()
@@ -1310,6 +1491,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       try {
         const guest = token()
         const host = token()
+        const resumed = reuseLatest
+          ? (await roomRepo.findActiveByOwner(account.id)).at(-1)
+          : undefined
         const created = await roomRepo.create(
           {
             ownerId: account.id,
@@ -1326,9 +1510,21 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         )
         // Have the DJ's song ideas ready before the first pick asks for them.
         options.picker?.warm({ roomId: created.id, dj: created.dj, ownerId: account.id })
-        if (reuseLatest) return Response.json(await partyState(created))
+        if (reuseLatest) {
+          if (resumed?.id === created.id)
+            await recordRoomEvent(created, account.id, 'host', {
+              trackId: created.currentTrack,
+              kind: 'room-resume',
+            })
+          return Response.json(await partyState(created))
+        }
         if (parsed.data.current) {
           await roomTrackRepo.upsert(created.id, parsed.data.current, 'seed', account.id)
+          await recordRoomEvent(created, account.id, 'host', {
+            trackId: parsed.data.current.id,
+            kind: 'room-start',
+            trackSource: 'seed',
+          })
         }
         await invitationRepo.createInvitation(
           created.id,
@@ -1373,12 +1569,18 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       const parsed = playbackEventInputSchema.safeParse(await readJson(req))
       if (!parsed.success) return error(400, 'Invalid playback event')
       await prunePlaybackEvents(now)
+      // The browser reports what only the player knows (positions, volume,
+      // controls used outside Encore); the server adds the DJ, style and source.
+      const { trackId = null, ...reported } = parsed.data
       const record = await playbackEventRepo.recordEvent({
         roomId: room.id,
         accountId: account.id,
         actorClass,
-        trackId: parsed.data.trackId,
-        kind: parsed.data.kind,
+        trackId,
+        dj: room.dj,
+        djStyle: (await djStyleFor(room.ownerId, room.dj)) || null,
+        trackSource: await roomTrackSource(room.id, trackId),
+        ...reported,
       })
       return Response.json(playbackEventSchema.parse(record), { status: 201 })
     }
@@ -1453,6 +1655,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     }
     if (path === '/api/party' && req.method === 'DELETE') {
       if (!isHost) return error(403, 'Host access required')
+      await recordRoomEvent(room, account.id, actorClass, {
+        trackId: room.currentTrack,
+        kind: 'room-close',
+      })
       // Closing archives the room: every delete here is a soft delete, so the
       // queue (moved to its history), songs, chat and telemetry are kept for
       // analysis while no one can see them any more.
@@ -1532,6 +1738,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return error(409, 'Queue revision conflict')
       }
       const { current, dj, revision } = parsed.data
+      // The song this one replaces, for telemetry; none means the room starts.
+      const previousTrack = room.currentTrack
       if (!current && dj === room.dj) return Response.json(await partyState(room))
       const queuedRequests = current ? await queueRepo.getRequests(room.id, room.dj) : []
       const updated = await roomRepo.updateCurrentTrack(room.id, current?.id, dj, revision)
@@ -1542,12 +1750,19 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return missing()
       }
       if (dj !== room.dj) {
-        pendingRecommendations.delete(room.id)
+        await ignorePendingSuggestion(room, account.id, actorClass, now)
+        await recordRoomEvent(updated, account.id, actorClass, {
+          trackId: null,
+          kind: 'dj-change',
+          valueBefore: room.dj,
+          valueAfter: dj,
+        })
         options.picker?.warm({ roomId: room.id, dj, ownerId: room.ownerId })
       }
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';
       // the room-track entry source stays within its seed/host/request union.
+      await ignorePendingSuggestion(room, account.id, actorClass, now, current.id)
       const acceptedRecommendation = consumePendingRecommendation(room.id, current.id, now)
       const source = acceptedRecommendation
         ? 'recommendation'
@@ -1562,7 +1777,10 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       )
       await queueRepo.popTrack(room.id, current.id, room.dj)
       room = updated
-      await trackPlayRepo.recordPlay(account.id, current.id, source, current.genre ?? 'unknown')
+      await trackPlayRepo.recordPlay(account.id, current.id, source, current.genre ?? 'unknown', {
+        roomId: room.id,
+        dj: room.dj,
+      })
       try {
         const playedAt = new Date(now)
         await listeningEventRepo.recordEvent({
@@ -1577,13 +1795,18 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       } catch {
         // Isolate durable event persistence from party mutations
       }
-      await playbackEventRepo.recordEvent({
-        roomId: room.id,
-        accountId: account.id,
-        actorClass,
+      await recordRoomEvent(room, account.id, actorClass, {
         trackId: current.id,
         kind: acceptedRecommendation ? 'accept' : 'play',
+        trackSource: source,
+        relatedTrackId: previousTrack && previousTrack !== current.id ? previousTrack : null,
       })
+      if (!previousTrack)
+        await recordRoomEvent(room, account.id, actorClass, {
+          trackId: current.id,
+          kind: 'room-start',
+          trackSource: source,
+        })
       // The song is starting: post its prepared announcement, if any.
       try {
         await options.packager?.take({ roomId: room.id, dj: room.dj, trackId: current.id })
@@ -1638,12 +1861,19 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           parsed.data.revision,
           room.dj,
         )
-        await playbackEventRepo.recordEvent({
-          roomId: room.id,
-          accountId: account.id,
-          actorClass,
-          trackId: parsed.data.track.id,
+        const added = parsed.data.track.id
+        // Queueing the waiting suggestion takes it up (see ignorePendingSuggestion).
+        const suggested = pendingRecommendations.get(room.id)?.trackId === added
+        await recordRoomEvent(room, account.id, actorClass, {
+          trackId: added,
           kind: actorClass === 'host' ? 'queue-add' : 'request',
+          origin:
+            parsed.data.origin ??
+            (suggested ? 'suggestion' : parsed.data.djPick ? 'dj-pick' : null),
+          trackSource: parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
+          toIndex: result.requests.indexOf(added),
+          queueLength: result.requests.length,
+          replay: await queueRepo.wasPlayed(room.id, added),
         })
         return Response.json(await partyState({ ...room, revision: result.revision }))
       } catch (err: unknown) {
@@ -1658,6 +1888,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (!trackId || (parsed.data.trackId && trackId !== parsed.data.trackId)) {
         return error(400, 'Track ID required')
       }
+      const queuedBefore = await queueRepo.getRequests(room.id, room.dj)
+      const djPicks = await queueRepo.getDjPicks(room.id, room.dj)
       let result
       try {
         result = await queueRepo.removeTrack(room.id, trackId, room.dj, {
@@ -1668,12 +1900,13 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return queueError(err)
       }
       if (result.removed) {
-        await playbackEventRepo.recordEvent({
-          roomId: room.id,
-          accountId: account.id,
-          actorClass,
+        await recordRoomEvent(room, account.id, actorClass, {
           trackId,
-          kind: 'skip-suggestion',
+          kind: 'queue-remove',
+          origin: 'queue',
+          trackSource: djPicks.includes(trackId) ? 'dj' : 'request',
+          fromIndex: queuedBefore.indexOf(trackId),
+          queueLength: queuedBefore.length,
         })
       }
       return Response.json(await partyState({ ...room, revision: result.revision }))
@@ -1686,6 +1919,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       const parsed = moveRequestSchema.safeParse(await readJson(req))
       if (!parsed.success) return error(400, 'Invalid queue move')
       const { beforeTrackId, revision } = parsed.data
+      const queuedBefore = await queueRepo.getRequests(room.id, room.dj)
       let result
       try {
         result = await queueRepo.moveTrack(
@@ -1699,12 +1933,13 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return queueError(err)
       }
       if (result.moved) {
-        await playbackEventRepo.recordEvent({
-          roomId: room.id,
-          accountId: account.id,
-          actorClass,
+        await recordRoomEvent(room, account.id, actorClass, {
           trackId,
           kind: 'queue-move',
+          origin: 'queue',
+          fromIndex: queuedBefore.indexOf(trackId),
+          toIndex: result.requests.indexOf(trackId),
+          queueLength: result.requests.length,
         })
       }
       return Response.json(await partyState({ ...room, revision: result.revision }))
@@ -1722,6 +1957,14 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return error(502, 'The DJ could not reach Spotify. Try again shortly.')
       }
       const pick = result.pick
+      // A new suggestion replaces any still waiting; that one was ignored.
+      await ignorePendingSuggestion(room, account.id, actorClass, now)
+      await recordRoomEvent(room, account.id, actorClass, {
+        trackId: pick?.track.id ?? null,
+        kind: 'suggestion-requested',
+        origin: 'suggestion',
+        trackSource: pick ? 'dj' : null,
+      })
       if (!pick) {
         // Nothing fitting: the DJ says so rather than reaching outside its genre.
         return Response.json({

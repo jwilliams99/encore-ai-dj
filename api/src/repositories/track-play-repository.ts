@@ -15,12 +15,16 @@ export type GenreAggregation = {
   count: number
 }
 
+export type PlayContext = { roomId: string | null; dj: string | null }
+
 export interface TrackPlayRepository {
   recordPlay(
     accountId: string,
     trackId: string,
     source: 'host' | 'request' | 'recommendation',
     genre: string,
+    // The room and DJ the play happened under (migration 0024).
+    context?: PlayContext,
   ): Promise<TrackPlayRecord>
   findByAccount(accountId: string, limit?: number): Promise<TrackPlayRecord[]>
   getTopGenresByAccount(accountId: string, limit?: number): Promise<GenreAggregation[]>
@@ -38,6 +42,7 @@ export class KnexTrackPlayRepository implements TrackPlayRepository {
     trackId: string,
     source: 'host' | 'request' | 'recommendation',
     genre: string,
+    context?: PlayContext,
   ): Promise<TrackPlayRecord> {
     const id = randomBytes(16).toString('base64url')
     const [row] = await this.db('track_plays')
@@ -47,6 +52,8 @@ export class KnexTrackPlayRepository implements TrackPlayRepository {
         track_id: trackId,
         source,
         genre,
+        room_id: context?.roomId ?? null,
+        dj: context?.dj ?? null,
       })
       .returning(['id', 'account_id', 'track_id', 'source', 'genre', 'played_at'])
 

@@ -3,22 +3,67 @@ import type { Knex } from 'knex'
 import { live, withDeleted, softDelete } from './live.ts'
 import type { PlaybackActorClass, PlaybackEventKind } from '@encore/contracts'
 
-export type PlaybackEventRecord = {
+// Host telemetry context (migration 0024): where in the song, the queue and
+// the app, the song's source, before and after values, the related song, and
+// the room's DJ and style. Null when not known or not relevant.
+export type PlaybackEventContext = {
+  positionMs: number | null
+  durationMs: number | null
+  fromIndex: number | null
+  toIndex: number | null
+  queueLength: number | null
+  trackSource: string | null
+  origin: string | null
+  valueBefore: string | null
+  valueAfter: string | null
+  relatedTrackId: string | null
+  dj: string | null
+  djStyle: string | null
+  replay: boolean | null
+}
+
+export type PlaybackEventRecord = PlaybackEventContext & {
   id: string
   roomId: string | null
   accountId: string
   actorClass: PlaybackActorClass
-  trackId: string
+  // Null for room events with no song (a DJ change, closing the room).
+  trackId: string | null
   kind: PlaybackEventKind
   createdAt: string
 }
 
-export type NewPlaybackEvent = {
+export type NewPlaybackEvent = Partial<PlaybackEventContext> & {
   roomId?: string | null
   accountId: string
   actorClass: PlaybackActorClass
-  trackId: string
+  trackId: string | null
   kind: PlaybackEventKind
+}
+
+const CONTEXT_COLUMNS = {
+  positionMs: 'position_ms',
+  durationMs: 'duration_ms',
+  fromIndex: 'from_index',
+  toIndex: 'to_index',
+  queueLength: 'queue_length',
+  trackSource: 'track_source',
+  origin: 'origin',
+  valueBefore: 'value_before',
+  valueAfter: 'value_after',
+  relatedTrackId: 'related_track_id',
+  dj: 'dj',
+  djStyle: 'dj_style',
+  replay: 'replay',
+} as const satisfies Record<keyof PlaybackEventContext, string>
+
+function contextOf(event: Partial<PlaybackEventContext>): PlaybackEventContext {
+  return Object.fromEntries(
+    Object.keys(CONTEXT_COLUMNS).map((key) => [
+      key,
+      event[key as keyof PlaybackEventContext] ?? null,
+    ]),
+  ) as PlaybackEventContext
 }
 
 export interface PlaybackEventRepository {
@@ -35,8 +80,11 @@ function mapPlaybackEventRow(row: Record<string, unknown>): PlaybackEventRecord 
     roomId: row.room_id == null ? null : String(row.room_id),
     accountId: String(row.account_id),
     actorClass: row.actor_class as PlaybackActorClass,
-    trackId: String(row.track_id),
+    trackId: row.track_id == null ? null : String(row.track_id),
     kind: row.kind as PlaybackEventKind,
+    ...(Object.fromEntries(
+      Object.entries(CONTEXT_COLUMNS).map(([key, column]) => [key, row[column] ?? null]),
+    ) as PlaybackEventContext),
     createdAt:
       row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
   }
@@ -58,6 +106,12 @@ export class KnexPlaybackEventRepository implements PlaybackEventRepository {
         actor_class: event.actorClass,
         track_id: event.trackId,
         kind: event.kind,
+        ...Object.fromEntries(
+          Object.entries(contextOf(event)).map(([key, value]) => [
+            CONTEXT_COLUMNS[key as keyof PlaybackEventContext],
+            value,
+          ]),
+        ),
         created_at: this.db.fn.now(),
       })
       .returning('*')
@@ -98,6 +152,7 @@ export class InMemoryPlaybackEventRepository implements PlaybackEventRepository 
       actorClass: event.actorClass,
       trackId: event.trackId,
       kind: event.kind,
+      ...contextOf(event),
       createdAt: new Date().toISOString(),
     }
     this.events.push(record)

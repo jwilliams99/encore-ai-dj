@@ -26,7 +26,9 @@ import {
   type MutedArtist,
   type MutedTrack,
   type LikeSource,
-  type PlaybackEventKind,
+  type PlaybackEventInput,
+  type TelemetryOrigin,
+  MAX_TELEMETRY_POSITION_MS,
   DJ_VOICE_DUCK_RATIO,
   SPOTIFY_LIMIT_TICK_MS,
 } from '@encore/contracts'
@@ -59,6 +61,7 @@ import {
   rotation,
 } from './continuity'
 import { PLAYBACK_POLL_MS, trackObserver, transportLabel } from './completion'
+import { externalControl, type PlayerSnapshot } from './external'
 import { ChatPane } from './chat-pane'
 import { DEFAULT_HERO_TINT, sampleHeroTint } from './tint'
 import {
@@ -302,22 +305,63 @@ export default function Home() {
   // MU0b: the host's in-browser Web Playback SDK device, when one is connected.
   const spotifyDeviceId = useRef<string | null>(null)
   const [needsReconsent, setNeedsReconsent] = useState(false)
-  // Volume drags are coalesced into one telemetry event per manipulation.
+  // Volume drags are coalesced into one telemetry event per manipulation,
+  // with the level before the drag and after it.
+  const volumeBefore = useRef<number | null>(null)
   const volumeTelemetry = useRef(
     createDebouncedEmitter(() => {
       const room = partyRef.current
       const trackId = lastPlayedTrackId.current
+      const before = volumeBefore.current
+      volumeBefore.current = null
       if (!room || !trackId) return
-      void emitPlaybackEvent(room.id, 'volume', trackId)
+      void emitPlaybackEvent(room.id, {
+        kind: 'volume',
+        trackId,
+        origin: 'player',
+        ...(before === null ? {} : { valueBefore: String(before) }),
+        valueAfter: String(volumeRef.current),
+      })
     }, VOLUME_TELEMETRY_DEBOUNCE_MS),
   ).current
-  // MU0e telemetry: the UI reports only the manipulation kind and the track
-  // reference; the acting account and actor class are derived server-side.
-  function emitManipulation(kind: PlaybackEventKind, trackId?: string) {
+  // What Encore itself last asked the player to do, so a pause or resume made
+  // outside Encore (the Spotify app, media keys) can be told apart.
+  const expectedPaused = useRef<boolean | null>(null)
+  // Host telemetry: the UI reports what only the player knows (positions,
+  // volume, controls used outside Encore); the acting account, actor class,
+  // DJ, style and the song's source are derived server-side.
+  type PlayerReport = Omit<PlaybackEventInput, 'kind' | 'trackId'>
+  function emitManipulation(
+    kind: PlaybackEventInput['kind'],
+    trackId?: string | null,
+    report: PlayerReport = {},
+  ) {
     const room = partyRef.current
-    const target = trackId ?? lastPlayedTrackId.current ?? room?.currentTrack?.id
-    if (!room || !target) return
-    void emitPlaybackEvent(room.id, kind, target)
+    const target = trackId ?? lastPlayedTrackId.current ?? room?.currentTrack?.id ?? null
+    if (!room || (!target && kind !== 'voice-toggle')) return
+    void emitPlaybackEvent(room.id, { kind, trackId: target, ...report })
+  }
+  const telemetryMs = (ms: number) =>
+    Math.max(0, Math.min(MAX_TELEMETRY_POSITION_MS, Math.round(ms)))
+  // Where the playing song is: the Spotify player's own state, otherwise an
+  // estimate from when the song started on this device.
+  async function playerPosition(): Promise<PlayerReport> {
+    if (!playbackRef.current) return {}
+    const state = (await playerHandleRef.current?.getCurrentState?.().catch(() => null)) as
+      | { position?: unknown; duration?: unknown }
+      | null
+      | undefined
+    if (state && typeof state.position === 'number') {
+      return {
+        positionMs: telemetryMs(state.position),
+        ...(typeof state.duration === 'number' ? { durationMs: telemetryMs(state.duration) } : {}),
+      }
+    }
+    const duration = partyRef.current?.currentTrack?.durationMs
+    return {
+      positionMs: telemetryMs(performance.now() - trackStartedAt.current),
+      ...(duration ? { durationMs: telemetryMs(duration) } : {}),
+    }
   }
   const [rotationStatus, setRotationStatus] = useState('')
   // True while the DJ is searching for a song to top up the queue (host only).
@@ -677,6 +721,7 @@ export default function Home() {
           track,
           revision: room.revision,
           djPick: true,
+          origin: 'dj-pick',
         })
         if (active() && applyRoom(queued)) cursors.current.set(preferenceKey, pick)
         return
@@ -770,6 +815,9 @@ export default function Home() {
         !next ||
         (!alreadyPlayingUri && next.id !== room.requests[0])
       ) {
+        // The song ended with nothing left in Coming up.
+        if (!next && room.id === roomId && room.current === trackId)
+          emitManipulation('queue-empty', trackId, { origin: 'player' })
         stopPlayback()
         setPlaybackStatus('Playback finished. Check the queue.')
         return
@@ -830,6 +878,11 @@ export default function Home() {
     const finish = (alreadyPlayingUri?: string) => {
       if (completed || playbackRef.current !== result) return
       completed = true
+      // The song played to its end.
+      emitManipulation('complete', trackId, {
+        origin: 'player',
+        ...(track.durationMs ? { durationMs: telemetryMs(track.durationMs) } : {}),
+      })
       void advance(result, trackId, alreadyPlayingUri)
     }
     result.onEnded?.(() => finish())
@@ -841,13 +894,49 @@ export default function Home() {
         finish,
         trace: (entry) => tracePlayback({ track: track.uri, ...entry }),
       })
+      // The last state seen, to spot controls used outside Encore.
+      let lastSnapshot: PlayerSnapshot | null = null
       const checkState = (state: unknown, via: 'event' | 'poll' = 'event') => {
         const s = state as {
+          paused?: unknown
+          position?: unknown
+          duration?: unknown
           track_window?: {
             current_track?: { uri?: string; album?: { images?: Array<{ url?: string }> } }
           }
         } | null
         const currentUri = s?.track_window?.current_track?.uri
+        if (
+          currentUri &&
+          typeof s?.paused === 'boolean' &&
+          typeof s.position === 'number' &&
+          typeof s.duration === 'number'
+        ) {
+          const snapshot: PlayerSnapshot = {
+            uri: currentUri,
+            paused: s.paused,
+            positionMs: s.position,
+            durationMs: s.duration,
+            at: performance.now(),
+          }
+          const control = externalControl(lastSnapshot, snapshot, {
+            paused: expectedPaused.current,
+          })
+          if (control) {
+            const { kind, positionMs } = control
+            emitManipulation(kind, trackId, {
+              origin: 'spotify-app',
+              positionMs: telemetryMs(positionMs),
+              durationMs: telemetryMs(snapshot.durationMs),
+              ...(control.kind === 'external-seek'
+                ? { valueBefore: control.valueBefore, valueAfter: control.valueAfter }
+                : {}),
+              ...(control.kind === 'external-skip' ? { relatedTrackId: control.relatedUri } : {}),
+            })
+          }
+          if (expectedPaused.current === snapshot.paused) expectedPaused.current = null
+          lastSnapshot = snapshot
+        }
         const art = s?.track_window?.current_track?.album?.images?.[0]?.url
         if (
           currentUri &&
@@ -938,7 +1027,7 @@ export default function Home() {
 
   async function togglePlayPause() {
     if (!currentTrack) {
-      if (playerTrack) await change(playerTrack, true)
+      if (playerTrack) await change(playerTrack, true, 'player')
       else await startWithDjPick()
       return
     }
@@ -948,9 +1037,13 @@ export default function Home() {
       else await playTrack(currentTrack)
       return
     }
+    const position = await playerPosition()
+    expectedPaused.current = !paused
     const nextPaused = await togglePauseResume(playbackRef.current, paused, (kind) =>
-      emitManipulation(kind),
+      emitManipulation(kind, undefined, { ...position, origin: 'player' }),
     )
+    // A control that failed changed nothing, so nothing is expected from it.
+    if (nextPaused === null || nextPaused === paused) expectedPaused.current = null
     if (nextPaused === null) {
       tell('This playback session cannot be controlled.')
       return
@@ -959,9 +1052,16 @@ export default function Home() {
   }
 
   function stopTransport() {
+    // Where the song was stopped is read first; the event follows the stop.
+    const trackId = lastPlayedTrackId.current
+    const position = playing && trackId ? playerPosition() : null
     invalidateInFlightQueueTransition()
     stopPlayback()
     setPlaybackStatus('')
+    if (trackId && position)
+      void position.then((report) =>
+        emitManipulation('stop', trackId, { ...report, origin: 'player' }),
+      )
   }
 
   // The DJ's prepared voice clip plays over the music, which is lowered while
@@ -986,6 +1086,7 @@ export default function Home() {
   }
 
   function onVolumeChange(percent: number) {
+    if (volumeBefore.current === null) volumeBefore.current = volumeRef.current
     setVolume(percent)
     void applyTransportVolume(playbackRef.current, percent).then((applied) => {
       if (applied) volumeTelemetry.schedule()
@@ -994,15 +1095,25 @@ export default function Home() {
 
   // Guest skip is honest and local-only: only the host can move the room on.
   function skipLocalPlayback() {
+    const trackId = lastPlayedTrackId.current
+    const position = playerPosition()
     invalidateInFlightQueueTransition()
-    emitManipulation('skip')
+    void position.then((report) =>
+      emitManipulation('skip', trackId, { ...report, origin: 'player' }),
+    )
     stopPlayback()
     setPlaybackStatus('')
     tell('Skipped on your device. Only the host can change the room track.')
   }
 
   // Next, opening songs and confirmed recommendations share the same revision check.
-  async function setCurrent(room: Party, track: RoomTrack) {
+  async function setCurrent(
+    room: Party,
+    track: RoomTrack,
+    skipped: { report: Promise<PlayerReport>; origin?: TelemetryOrigin } = {
+      report: Promise.resolve({}),
+    },
+  ) {
     const updated = await call<Party>('party/current', room.id, {
       current: track,
       dj: room.dj,
@@ -1010,17 +1121,27 @@ export default function Home() {
     })
     if (updated.current !== track.id || !updated.currentTrack || !applyRoom(updated))
       throw new Error('Room changed')
-    if (room.current && room.current !== track.id) emitManipulation('skip', room.current)
+    const replaced = room.current
+    if (replaced && replaced !== track.id)
+      void skipped.report.then((report) =>
+        emitManipulation('skip', replaced, {
+          ...report,
+          relatedTrackId: track.id,
+          ...(skipped.origin ? { origin: skipped.origin } : {}),
+        }),
+      )
     return updated.currentTrack
   }
 
-  async function change(track: RoomTrack, start = playing) {
+  async function change(track: RoomTrack, start = playing, origin?: TelemetryOrigin) {
     if (guest || !party || partyRef.current?.id !== party.id) return false
+    // Where the replaced song had got to, read before it stops.
+    const report = playing ? playerPosition() : Promise.resolve({})
     const generation = ++queueGeneration.current
     cancelAnnouncement()
     setIsAnnouncing(false)
     try {
-      const accepted = await setCurrent(party, track)
+      const accepted = await setCurrent(party, track, { report, origin })
       if (generation !== queueGeneration.current) return false
       setAnnouncement(null)
       if (start) await playTrack(accepted, false)
@@ -1150,7 +1271,7 @@ export default function Home() {
       return false
     }
   }
-  const muteSong = (track: RoomTrack) =>
+  const muteSong = (track: RoomTrack, origin: TelemetryOrigin) =>
     mute(
       'library/muted',
       {
@@ -1158,6 +1279,8 @@ export default function Home() {
         title: track.title,
         artist: track.artist,
         ...(track.albumArtUrl ? { albumArtUrl: track.albumArtUrl } : {}),
+        ...(partyRef.current ? { roomId: partyRef.current.id } : {}),
+        origin,
       },
       `Muted ${track.title}. The DJ won't pick it again.`,
     )
@@ -1166,20 +1289,22 @@ export default function Home() {
   async function muteCurrent() {
     const track = partyRef.current?.currentTrack
     if (!track || guest) return
-    if (!(await muteSong(track))) return
+    if (!(await muteSong(track, 'player'))) return
     const upNext = nextTrack(partyRef.current?.requestTracks ?? [])
-    if (upNext) await change(upNext)
+    if (upNext) await change(upNext, playing, 'player')
     else stopTransport()
     // Moving on shows "Starting playback…"; say what was muted once more, so
     // the confirmation is the message left showing.
     tell(`Muted ${track.title}. The DJ won't pick it again.`)
   }
-  const muteArtist = (track: RoomTrack) =>
+  const muteArtist = (track: RoomTrack, origin: TelemetryOrigin) =>
     mute(
       'library/muted-artists',
       {
         artist: primaryArtist(track.artist),
         ...(track.albumArtUrl ? { albumArtUrl: track.albumArtUrl } : {}),
+        ...(partyRef.current ? { roomId: partyRef.current.id } : {}),
+        origin,
       },
       `Muted ${primaryArtist(track.artist)}. The DJ won't pick their songs again.`,
     )
@@ -1218,7 +1343,9 @@ export default function Home() {
   }
   async function unmute(path: string, done: string) {
     try {
-      await call(path, undefined, undefined, 'DELETE')
+      const room = partyRef.current
+      const where = `origin=my-music${room ? `&room=${encodeURIComponent(room.id)}` : ''}`
+      await call(`${path}?${where}`, undefined, undefined, 'DELETE')
       tell(done)
       await loadMuted()
     } catch (err: unknown) {
@@ -1277,7 +1404,7 @@ export default function Home() {
         return
       }
       cursors.current.set(preferenceKey, pick)
-      if (await change(track, true)) tell('')
+      if (await change(track, true, 'dj-pick')) tell('')
     } catch {
       tell('Your DJ could not start the party. Please try again.')
     } finally {
@@ -1302,7 +1429,7 @@ export default function Home() {
     try {
       const track = await resolveTrack(item.title, item.artist)
       if (!track || partyRef.current?.id !== party.id) return
-      const updated = await addRequest(call, party, track)
+      const updated = await addRequest(call, party, track, { origin: 'recent-tracks' })
       if (applyRoom(updated)) tell(`Queued ${track.title} by ${track.artist}.`)
     } catch (err: unknown) {
       tell((err as Error).message || 'Could not queue track. Check your invitation.')
@@ -1350,7 +1477,10 @@ export default function Home() {
     const room = partyRef.current
     if (!room || guest || !rec.track || room.dj !== rec.dj) return false
     try {
-      const updated = await addRequest(call, room, rec.track, { djPick: true })
+      const updated = await addRequest(call, room, rec.track, {
+        djPick: true,
+        origin: 'suggestion',
+      })
       if (!applyRoom(updated)) return false
       tell(`${rec.dj} added ${rec.track.title} to Coming up.`)
       return true
@@ -2241,6 +2371,11 @@ export default function Home() {
                   onClick={() => {
                     const nextVoice = !voiceEnabled
                     setVoiceEnabled(nextVoice)
+                    emitManipulation('voice-toggle', undefined, {
+                      origin: 'player',
+                      valueBefore: voiceEnabled ? 'on' : 'off',
+                      valueAfter: nextVoice ? 'on' : 'off',
+                    })
                     if (!nextVoice) {
                       cancelAnnouncement()
                       // Silence the DJ immediately and bring the music back up.
@@ -2361,7 +2496,11 @@ export default function Home() {
                     </button>
                   )}
                   {!guest && (
-                    <button className="next" disabled={!next} onClick={() => next && change(next)}>
+                    <button
+                      className="next"
+                      disabled={!next}
+                      onClick={() => next && change(next, playing, 'player')}
+                    >
                       Next ↠
                     </button>
                   )}
@@ -2495,7 +2634,7 @@ export default function Home() {
                   }}
                   onDragEnd={() => setDraggedIndex(null)}
                   // Clicking a queued song (its cover included) plays it straight away.
-                  onClick={() => !guest && change(track, true)}
+                  onClick={() => !guest && change(track, true, 'queue')}
                   lead={
                     !guest && (
                       <i
@@ -2528,14 +2667,14 @@ export default function Home() {
                         <IconButton
                           label={`Mute ${track.title}`}
                           tip="Mute song"
-                          onClick={() => void muteSong(track)}
+                          onClick={() => void muteSong(track, 'queue')}
                         >
                           {icons.muteSong}
                         </IconButton>
                         <IconButton
                           label={`Mute ${primaryArtist(track.artist)}`}
                           tip="Mute artist"
-                          onClick={() => void muteArtist(track)}
+                          onClick={() => void muteArtist(track, 'queue')}
                         >
                           {icons.muteArtist}
                         </IconButton>
@@ -2559,7 +2698,7 @@ export default function Home() {
                           className="play-icon"
                           label="Play now"
                           tip="Play now"
-                          onClick={() => void change(track, true)}
+                          onClick={() => void change(track, true, 'queue')}
                         >
                           {icons.play}
                         </IconButton>

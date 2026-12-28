@@ -29,6 +29,16 @@ All data is kept forever for later analysis (owner direction, 26 and 28 December
 - Closing a room (**End party**) archives it with everything linked to it: songs, chat, covers, invitations and playback events. Each song that leaves the queue (played, removed, or cleared when the room closes) is copied to `queue_item_history` with the reason.
 - Retention settings only hide rows: `retention.playbackEventMs` (0, the default, never hides playback events) and `retention.playlistMs` (synced playlists older than 30 days).
 
+Host telemetry records how hosts handle music, to build each room's musical fingerprint later. Migration 0024 adds it. Every playback event carries the room's DJ and style, the song's source (DJ pick, host, guest request or opening seed) and, where it applies:
+
+- where in the song it happened, and the song's length (pause, resume, stop, skip, complete);
+- queue positions (add, move, remove), the queue length and whether the song was played before in the room;
+- the value before and after (volume, DJ voice, DJ switch);
+- the song that replaced a skipped one;
+- where in the app the action came from (player, queue, recent tracks, chat, suggestion, DJ pick, my music).
+
+Encore also records when a room starts, resumes or closes, when a suggestion is requested or ignored, and when the queue runs out, and each playlist sync or removal. Pausing, resuming, seeking or skipping in the Spotify app, or with media keys, is recorded as an outside control. Mute events note the room, DJ, style and song. Played songs note the room and DJ. Creating, editing or deleting a custom DJ is kept in `dj_events`, with the fields that changed. The browser reports only what the player knows. The server works out the rest and refuses server-only event kinds from the browser.
+
 Expired and signed-out sign-in sessions are still removed, since they are credentials rather than data. Encore has no account deletion yet. Migration 0023 adds the soft-delete columns. Rolling it back is refused while any soft-deleted data exists, so nothing is lost by accident.
 
 ### Returning to a room

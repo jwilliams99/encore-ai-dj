@@ -1,6 +1,10 @@
 import { createLogger, createMemorySink, type Logger } from './logging/index.ts'
 import { resetSpotifyRateLimitForTesting } from './providers/rate-limit.ts'
 import { test } from 'node:test'
+import {
+  InMemoryDjEventRepository,
+  type DjEventRepository,
+} from './repositories/dj-event-repository.ts'
 import assert from 'node:assert/strict'
 import { MAX_CUSTOM_DJS_PER_ACCOUNT, SPOTIFY_SEARCH_MAX_LIMIT, presetDjs } from '@encore/contracts'
 import { resetConfigForTesting, setConfigForTesting } from './config/index.ts'
@@ -50,6 +54,7 @@ function setup(
     picker?: DjPicker
     pitch?: SuggestionPitch
     logger?: Logger
+    djEventRepo?: DjEventRepository
   } = {},
 ) {
   let now = 0
@@ -116,6 +121,7 @@ function setup(
     picker: options.picker,
     pitch: options.pitch,
     listeningEventRepo,
+    djEventRepo: options.djEventRepo,
   })
   return {
     api,
@@ -1278,7 +1284,17 @@ test('only the host can switch DJ without playing or losing the first request', 
   assert.deepEqual(await change('Rusty', 3), { ...(await queued.json()), revision: 4 })
   const events = async () =>
     (await (await stack.api(makeRequest('/api/playback/events', { cookie }))).json()).events
-  assert.deepEqual(await events(), [])
+  // Switching DJs plays nothing, but each switch is host telemetry (newest first).
+  assert.deepEqual(
+    (await events()).map((event: { kind: string; valueAfter: string }) => [
+      event.kind,
+      event.valueAfter,
+    ]),
+    [
+      ['dj-change', 'Rusty'],
+      ['dj-change', 'Gigi'],
+    ],
+  )
   const suggestion = await (await post('recommendation', {})).json()
   assert.equal(suggestion.track.id, 'sp-gen-1')
   const first = await post('current', { dj: 'Rusty', current: suggestion.track, revision: 4 })
@@ -1296,7 +1312,7 @@ test('only the host can switch DJ without playing or losing the first request', 
   })
   assert.deepEqual(
     (await events()).map((event: { kind: string }) => event.kind),
-    ['accept'],
+    ['dj-change', 'room-start', 'accept', 'suggestion-requested', 'dj-change', 'dj-change'],
   )
   const recovered = await stack.api(makeRequest('/api/party', invite))
   assert.equal((await recovered.json()).id, room.id)
@@ -2426,13 +2442,13 @@ test('guests can withdraw only their own queue entries and only at a matching re
   const { events } = await (await stack.api(makeRequest('/api/playback/events', { cookie }))).json()
   assert.deepEqual(
     events
-      .filter((event: { kind: string }) => event.kind === 'skip-suggestion')
+      .filter((event: { kind: string }) => event.kind === 'queue-remove')
       .map((event: { trackId: string }) => event.trackId),
     ['sp-night-1'],
   )
 })
 
-test('DELETE /api/party/requests/:trackId removes track from queue and emits skip-suggestion telemetry', async () => {
+test('DELETE /api/party/requests/:trackId removes track from queue and emits queue-remove telemetry', async () => {
   const stack = setup()
   const host = await signIn(stack, 'delete-host')
   const room = await createRoom(stack, host.sessionCookie)
@@ -2480,7 +2496,7 @@ test('DELETE /api/party/requests/:trackId removes track from queue and emits ski
   const events = (
     (await telemetryRes.json()) as { events: Array<{ kind: string; trackId: string }> }
   ).events
-  assert.ok(events.some((e) => e.kind === 'skip-suggestion' && e.trackId === 'sp-sun-1'))
+  assert.ok(events.some((e) => e.kind === 'queue-remove' && e.trackId === 'sp-sun-1'))
 })
 
 test('queue and chat are scoped to active DJ persona', async () => {
@@ -4223,4 +4239,234 @@ test('a failed DJ pick logs why, with the Spotify status, and no token', async (
   assert.equal(failure.spotify_status, 400)
   assert.equal(failure.spotify_message, 'Invalid limit')
   assert.ok(!sink.lines.join('\n').includes('at-pick-log-host'), 'no access token in the logs')
+})
+
+// Host telemetry (owner direction, 28 December 2026): every host action is
+// recorded with its song, queue, app and DJ context, derived on the server.
+test('host telemetry records every server-side host action with its context', async () => {
+  const offers = [
+    muteTrack('sp-offer-1', 'Offer One', 'Offer Band'),
+    muteTrack('sp-offer-2', 'Offer Two', 'Offer Band'),
+  ]
+  let offer = 0
+  const picker: DjPicker = {
+    next: async () => ({ track: offers[offer++ % offers.length], reason: 'Fits.' }),
+    warm: () => {},
+    reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
+  }
+  const djEventRepo = new InMemoryDjEventRepository()
+  const stack = setup({ picker, djEventRepo })
+  const host = await signIn(stack, 'telemetry-host')
+  const guest = await signIn(stack, 'telemetry-guest')
+  const cookie = host.sessionCookie
+  type Event = Record<string, unknown> & { kind: string }
+  const events = async (who = cookie): Promise<Event[]> =>
+    (await (await stack.api(makeRequest('/api/playback/events', { cookie: who }))).json()).events
+  const latest = async (kind: string, who = cookie) =>
+    (await events(who)).find((event) => event.kind === kind)
+
+  // Custom DJ create, edit and delete: what changed, never the prompt text.
+  const created = await (
+    await stack.api(
+      makeRequest('/api/djs', {
+        method: 'POST',
+        cookie,
+        body: { name: 'Nyx', style: 'Metalcore', prompt: 'Heavy and fast.' },
+      }),
+    )
+  ).json()
+  await stack.api(
+    makeRequest(`/api/djs/${created.id}`, {
+      method: 'PUT',
+      cookie,
+      body: { style: 'Black metal', prompt: 'Cold and raw.' },
+    }),
+  )
+  await stack.api(makeRequest(`/api/djs/${created.id}`, { method: 'DELETE', cookie }))
+  const djEvents = (await djEventRepo.findByAccount(host.account.id, 10)).reverse()
+  const nyx = djEvents.filter((event) => event.djId === created.id)
+  assert.deepEqual(
+    nyx.map((event) => event.action),
+    ['create', 'edit', 'delete'],
+  )
+  assert.deepEqual(nyx[1].changed.sort(), ['prompt', 'style'])
+  assert.deepEqual([nyx[1].styleBefore, nyx[1].styleAfter], ['Metalcore', 'Black metal'])
+  assert.ok(nyx[1].versionBefore && nyx[1].versionAfter)
+  assert.notEqual(nyx[1].versionBefore, nyx[1].versionAfter)
+  assert.doesNotMatch(JSON.stringify(djEvents), /Heavy and fast|Cold and raw/)
+
+  // Opening a room with a song starts it; opening it again resumes it.
+  const room = await createRoom(stack, cookie, { dj: 'Rusty', current: realTrack() })
+  const start = await latest('room-start')
+  assert.equal(start?.trackId, 'sp-red-1')
+  assert.equal(start?.trackSource, 'seed')
+  assert.deepEqual([start?.dj, start?.djStyle], ['Rusty', 'rock'])
+  await stack.api(makeRequest('/api/party', { method: 'PUT', cookie }))
+  assert.ok(await latest('room-resume'))
+
+  const post = (path: string, body: unknown, who = cookie) =>
+    stack.api(makeRequest(path, { method: 'POST', cookie: who, token: room.guest, body }))
+  // Adds: where from, where it landed, the queue length and its source.
+  await post('/api/party/requests', { track: sunTrack(), origin: 'recent-tracks' })
+  const add = await latest('queue-add')
+  assert.deepEqual(
+    [add?.trackId, add?.origin, add?.toIndex, add?.queueLength, add?.replay, add?.trackSource],
+    ['sp-sun-1', 'recent-tracks', 0, 1, false, 'host'],
+  )
+  await post('/api/party/requests', { track: nightTrack(), djPick: true })
+  const pick = await latest('queue-add')
+  assert.deepEqual(
+    [pick?.trackId, pick?.origin, pick?.trackSource],
+    ['sp-night-1', 'dj-pick', 'dj'],
+  )
+  // A guest's request is theirs, not the host's.
+  await post(
+    '/api/party/requests',
+    { track: realTrack({ id: 'sp-guest-1', uri: 'spotify:track:spguest1' }) },
+    guest.sessionCookie,
+  )
+  const request = await latest('request', guest.sessionCookie)
+  assert.deepEqual([request?.actorClass, request?.trackSource], ['guest', 'request'])
+  assert.equal(
+    (await events()).some((event) => event.trackId === 'sp-guest-1'),
+    false,
+  )
+
+  // Reorder: from and to positions and the queue length.
+  let party = await (
+    await stack.api(makeRequest('/api/party', { cookie, token: room.guest }))
+  ).json()
+  const order = party.requests as string[]
+  const last = order[order.length - 1]
+  await post(`/api/party/requests/${last}/move`, {
+    beforeTrackId: order[0],
+    revision: party.revision,
+  })
+  const move = await latest('queue-move')
+  assert.deepEqual(
+    [move?.fromIndex, move?.toIndex, move?.queueLength],
+    [order.length - 1, 0, order.length],
+  )
+
+  // Remove: its own kind (no longer recorded as a dismissed suggestion).
+  party = await (await stack.api(makeRequest('/api/party', { cookie, token: room.guest }))).json()
+  const removed = party.requests[1] as string
+  await stack.api(
+    makeRequest(`/api/party/requests/${removed}`, { method: 'DELETE', cookie, token: room.guest }),
+  )
+  const remove = await latest('queue-remove')
+  assert.deepEqual(
+    [remove?.trackId, remove?.fromIndex, remove?.queueLength],
+    [removed, 1, party.requests.length],
+  )
+  assert.equal(await latest('skip-suggestion'), undefined)
+
+  // Playing a queued song: what it replaced and its source.
+  party = await (await stack.api(makeRequest('/api/party', { cookie, token: room.guest }))).json()
+  const next = party.requestTracks[0]
+  await post('/api/party/current', { current: next, dj: 'Rusty', revision: party.revision })
+  const play = await latest('play')
+  assert.deepEqual([play?.trackId, play?.relatedTrackId], [next.id, 'sp-red-1'])
+  // Adding it again later is a replay.
+  await post('/api/party/requests', { track: next, origin: 'recent-tracks' })
+  assert.equal((await latest('queue-add'))?.replay, true)
+
+  // Suggestions: each one offered, and one replaced without being added.
+  await post('/api/party/recommendation', {})
+  await post('/api/party/recommendation', {})
+  const offered = (await events()).filter((event) => event.kind === 'suggestion-requested')
+  assert.deepEqual(offered.map((event) => event.trackId).sort(), ['sp-offer-1', 'sp-offer-2'])
+  assert.equal((await latest('suggestion-ignored'))?.trackId, 'sp-offer-1')
+
+  // Changing the room's DJ: before and after.
+  party = await (await stack.api(makeRequest('/api/party', { cookie, token: room.guest }))).json()
+  await post('/api/party/current', { dj: 'Gigi', revision: party.revision })
+  const change = await latest('dj-change')
+  assert.deepEqual(
+    [change?.trackId, change?.valueBefore, change?.valueAfter],
+    [null, 'Rusty', 'Gigi'],
+  )
+
+  // Mutes from the room carry the room, its DJ and the song; a guest's never
+  // carry the host's room.
+  await stack.api(
+    makeRequest('/api/library/muted', {
+      method: 'POST',
+      cookie,
+      body: {
+        trackId: 'sp-sun-1',
+        title: 'Sun',
+        artist: 'Band',
+        roomId: party.id,
+        origin: 'queue',
+      },
+    }),
+  )
+  await stack.api(
+    makeRequest('/api/library/muted-artists', {
+      method: 'POST',
+      cookie: guest.sessionCookie,
+      body: { artist: 'Band', roomId: party.id, origin: 'player' },
+    }),
+  )
+  const muteEvents = async (who: string) =>
+    (await (await stack.api(makeRequest('/api/library/mute-events', { cookie: who }))).json())
+      .events
+  const [mute] = await muteEvents(cookie)
+  assert.deepEqual(
+    [mute.roomId, mute.dj, mute.djStyle, mute.title, mute.artist, mute.origin],
+    [party.id, 'Gigi', 'pop', 'Sun', 'Band', 'queue'],
+  )
+  const [guestMute] = await muteEvents(guest.sessionCookie)
+  assert.deepEqual([guestMute.roomId, guestMute.dj, guestMute.origin], [null, null, 'player'])
+
+  // Closing the room.
+  await stack.api(makeRequest('/api/party', { method: 'DELETE', cookie, token: room.guest }))
+  const close = await latest('room-close')
+  assert.equal(close?.roomId, party.id)
+})
+
+test('the browser reports only player-side telemetry, and the server adds the context', async () => {
+  const stack = setup()
+  const host = await signIn(stack, 'player-telemetry-host')
+  const room = await createRoom(stack, host.sessionCookie, { dj: 'Rusty', current: realTrack() })
+  const send = (body: unknown) =>
+    stack.api(
+      makeRequest('/api/party/playback/events', {
+        method: 'POST',
+        cookie: host.sessionCookie,
+        token: room.guest,
+        body,
+      }),
+    )
+  const skip = await send({
+    kind: 'skip',
+    trackId: 'sp-red-1',
+    positionMs: 42000,
+    durationMs: 200000,
+    relatedTrackId: 'sp-sun-1',
+    origin: 'player',
+  })
+  assert.equal(skip.status, 201)
+  const recorded = await skip.json()
+  assert.deepEqual(
+    [recorded.positionMs, recorded.durationMs, recorded.relatedTrackId, recorded.origin],
+    [42000, 200000, 'sp-sun-1', 'player'],
+  )
+  assert.deepEqual([recorded.dj, recorded.djStyle, recorded.trackSource], ['Rusty', 'rock', 'seed'])
+  const volume = await (
+    await send({ kind: 'volume', trackId: 'sp-red-1', valueBefore: '80', valueAfter: '35' })
+  ).json()
+  assert.deepEqual([volume.valueBefore, volume.valueAfter], ['80', '35'])
+  const voice = await send({ kind: 'voice-toggle', valueAfter: 'off' })
+  assert.equal(voice.status, 201)
+  assert.equal((await voice.json()).trackId, null)
+  for (const kind of ['stop', 'complete', 'queue-empty', 'external-pause', 'external-seek'])
+    assert.equal((await send({ kind, trackId: 'sp-red-1', positionMs: 1000 })).status, 201, kind)
+  // Kinds the server records itself cannot be sent from the browser.
+  for (const kind of ['queue-add', 'room-close', 'dj-change', 'suggestion-requested'])
+    assert.equal((await send({ kind, trackId: 'sp-red-1' })).status, 400, kind)
+  assert.equal((await send({ kind: 'skip', trackId: 'sp-red-1', positionMs: -1 })).status, 400)
 })
