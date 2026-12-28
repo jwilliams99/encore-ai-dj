@@ -10,8 +10,18 @@ type AudioLike = {
   onerror: ((event: Event | string) => unknown) | null
 }
 
+// The DJ's voice plays 20% louder than the clip itself (owner direction,
+// 28 December 2026). An audio element can't go past full volume, so the boost
+// runs through a Web Audio gain in the browser.
+export const DJ_VOICE_GAIN = 1.2
+// How long to wait for the browser to start its audio engine before playing
+// the clip at its normal level instead.
+export const DJ_VOICE_BOOST_WAIT_MS = 250
+
 export type DjVoiceOptions = {
   duck: (lowered: boolean) => void
+  // Routes the clip through a gain; the clip plays unboosted if this fails.
+  boost?: (audio: AudioLike, gain: number) => Promise<void>
   fetcher?: typeof fetch
   createAudio?: (url: string) => AudioLike
   createUrl?: (blob: Blob) => string
@@ -19,6 +29,31 @@ export type DjVoiceOptions = {
 }
 
 let current: { audio: AudioLike; finish: () => void } | null = null
+let context: AudioContext | null = null
+
+// Connects the clip to a gain on the page's audio engine. Skipped (so the clip
+// plays at its own level) when the engine is unavailable or not yet allowed to
+// run: a clip routed into a stopped engine would be silent.
+async function webAudioBoost(audio: AudioLike, gain: number): Promise<void> {
+  const Engine =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Engine) return
+  context ??= new Engine()
+  const engine = context
+  if (engine.state !== 'running')
+    await Promise.race([
+      engine.resume().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, DJ_VOICE_BOOST_WAIT_MS)),
+    ])
+  if (engine.state !== 'running') return
+  const level = engine.createGain()
+  level.gain.value = gain
+  engine
+    .createMediaElementSource(audio as unknown as HTMLMediaElement)
+    .connect(level)
+    .connect(engine.destination)
+}
 
 export function isDjVoicePlaying(): boolean {
   return current !== null
@@ -63,6 +98,9 @@ export async function playDjVoice(src: string, options: DjVoiceOptions): Promise
   audio.onended = finish
   audio.onerror = finish
   options.duck(true)
+  await (options.boost ?? webAudioBoost)(audio, DJ_VOICE_GAIN).catch(() => {})
+  // Stopped or replaced while the boost was set up.
+  if (current?.audio !== audio) return false
   try {
     await audio.play()
     return true
