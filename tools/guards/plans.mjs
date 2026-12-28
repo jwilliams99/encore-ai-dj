@@ -17,7 +17,8 @@ const STATUS = {
   other: /^(🟣|🟪) Other\b/,
 }
 // Other always needs its reason: "🟪 Other: <why>".
-const OTHER_EXPLAINED = /^(🟣|🟪) Other\s*[:—–-]?\s*\S/
+// The reason must contain a word: a separator alone is not one.
+const OTHER_EXPLAINED = /^(🟣|🟪) Other(\s*[:—–-])?\s+[\p{L}\p{N}]/u
 const STEP_FIELDS = ['Status', 'Implementation action', 'Verification action', 'Evidence']
 const UNSET = /^(_?pending_?|pending\b.*|not completed|tbd|none yet|)$/i
 
