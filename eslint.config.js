@@ -41,6 +41,94 @@ export default tseslint.config(
     },
   },
   {
+    // Workspace boundaries: the browser app consumes shared contracts and calls
+    // the API over HTTP; it never imports API code (and so never its secrets).
+    files: ['ui/**/*.{ts,tsx,js,mjs}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/api/src/**', '@encore/api', '@encore/api/*'],
+              message: 'The UI talks to the API over HTTP only.',
+            },
+          ],
+        },
+      ],
+      // The UI is a static bundle: anything it reads from the environment ships
+      // to every browser. Provider and OpenRouter secrets stay in the API.
+      'no-restricted-properties': [
+        'error',
+        { object: 'process', property: 'env', message: 'The UI never reads the environment.' },
+      ],
+    },
+  },
+  {
+    // Shared contracts depend on nothing else in the repository.
+    files: ['shared/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '**/api/**',
+                '**/ui/**',
+                '@encore/api',
+                '@encore/api/*',
+                '@encore/web',
+                '@encore/web/*',
+              ],
+              message: 'shared holds contracts only; it imports neither the API nor the UI.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['api/src/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/ui/app/**', '@encore/web', '@encore/web/*'],
+              message: 'The API never imports browser code.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Parameterised queries only: a raw SQL fragment is a fixed string, with
+    // any values passed as bindings (`db.raw('?? = ?', [column, value])`).
+    // Migrations and test schema fixtures are exempt.
+    files: ['api/src/**/*.ts'],
+    ignores: ['api/src/db/migrations/**', 'api/src/**/*.test.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.property.name=/^(raw|whereRaw|orWhereRaw|havingRaw|orHavingRaw|orderByRaw|groupByRaw|joinRaw|fromRaw|selectRaw)$/][arguments.0.type!='Literal']",
+          message: 'Raw SQL must be a fixed string literal; pass values as bindings.',
+        },
+      ],
+    },
+  },
+  {
+    // Repository guards and hooks run in Node.
+    files: ['tools/**/*.mjs'],
+    languageOptions: {
+      globals: Object.fromEntries(['console', 'process'].map((name) => [name, 'readonly'])),
+    },
+  },
+  {
     // The marketing site's own scripts run in the browser.
     files: ['site/src/js/**/*.js'],
     languageOptions: {

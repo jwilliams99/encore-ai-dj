@@ -1,0 +1,3 @@
+#!/bin/sh
+# Conventional subject and NO-TICKET trailer (tools/guards/commit-message.mjs).
+exec node tools/guards/commit-message.mjs "$1"

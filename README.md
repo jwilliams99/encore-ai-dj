@@ -101,9 +101,12 @@ Host verification only (use a disposable PostgreSQL database for tests):
 
 ```sh
 npm ci
+npm run hooks:install  # once per clone: commit-message and pre-push hooks
 npm run check      # formatting, lint, typecheck, duplication scan, tests, production build
 npm run test:e2e   # browser checks (requires a Playwright browser)
 ```
+
+`npm run check` also runs the repository guards in `tools/guards/`. They check plan governance in `docs/ai-planning/`, look for conflict markers and machine paths in tracked files, and confirm compose publishes only on loopback. ESLint enforces workspace boundaries and parameterised raw SQL. `AGENTS.md` lists each rule beside the check that enforces it.
 
 The server applies Knex migrations at startup. Migration `0013` preserves existing rooms and requires guests to rejoin with a valid invitation. Migration `0014` allows the same song in different DJs’ queues. Before rolling back, resolve duplicate songs across DJs in each room and choose a track for every idle room. Rolling back `0013` removes saved artwork and restores timed room expiry.
 
