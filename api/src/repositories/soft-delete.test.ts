@@ -319,3 +319,37 @@ test('every delete is a soft delete: the rows stay, marked, and the app no longe
     assert.equal(await rooms.delete(room.id), false, 'already closed')
   })
 })
+
+test('a queue entry reaches the queue history exactly once, however many removals race for it (#326)', async () => {
+  await withSchema(async (db) => {
+    const host = await new KnexAccountRepository(db).upsertBySpotifyId('sp-race-host', 'Host')
+    const room = await new KnexRoomRepository(db).create({
+      ownerId: host.id,
+      hostKey: 'host-key-race',
+      guestKey: 'guest-key-race',
+      dj: 'Rusty',
+      currentTrack: null,
+    })
+    const queue = new KnexQueueRepository(db)
+    const racers = 8
+    for (let round = 0; round < 5; round++) {
+      const song = `race-${round}`
+      await queue.addTrack(room.id, song, host.id)
+      await queue.addTrack(room.id, `${song}-other`, host.id)
+      // Advancing playback twice at once, and closing the room meanwhile.
+      await Promise.all([
+        ...Array.from({ length: racers }, () => queue.popTrack(room.id, song)),
+        queue.clearByRoom(room.id),
+        queue.clearByRoom(room.id),
+      ])
+      const history = await db('queue_item_history').where({ room_id: room.id, track_id: song })
+      assert.equal(history.length, 1, `${song} is in the history once`)
+      const other = await db('queue_item_history').where({
+        room_id: room.id,
+        track_id: `${song}-other`,
+      })
+      assert.equal(other.length, 1, `${song}-other is in the history once`)
+      assert.deepEqual(await queue.getRequests(room.id), [])
+    }
+  })
+})
