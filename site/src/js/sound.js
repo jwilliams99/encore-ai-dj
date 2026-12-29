@@ -6,7 +6,7 @@
 // once; onSongEnd hears when it finishes, so the page can hand over to the next
 // DJ. level() feeds the glow and the page's pulse.
 
-import { gainFor } from './loudness.js'
+import { songGain, voiceGain as voiceGainFor } from './loudness.js'
 
 const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
@@ -15,7 +15,8 @@ const MASTER_VOLUME = 0.22
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
 // Each intro and song plays through its own gain, set from its measured
-// loudness (loudness.js), so a DJ's voice is as loud as their song. Gains above
+// loudness (loudness.js), so every song plays equally loud and each DJ's
+// loudest moment sits the same amount above their song. Gains above
 // 1 are safe: they come before the master volume.
 export function createSound({
   tracks = {},
@@ -115,7 +116,7 @@ export function createSound({
     const url = tracks[dj.id]
     if (url) {
       if (!track.src.endsWith(url)) track.src = url
-      trackGain.gain.value = gainFor(loudness.songs[dj.id])
+      trackGain.gain.value = songGain(loudness.songs[dj.id])
       track.currentTime = 0
       try {
         await track.play()
@@ -145,7 +146,7 @@ export function createSound({
     const url = intros[dj.id]
     if (url) {
       announcer.src = url
-      voiceGain.gain.value = gainFor(loudness.intros[dj.id])
+      voiceGain.gain.value = voiceGainFor(loudness.intros[dj.id])
       announcer.currentTime = 0
       const finished = spoken()
       try {
