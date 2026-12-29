@@ -16,13 +16,15 @@ const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
 // Each intro and song plays through its own gain, set from its measured
 // loudness (loudness.js), so every song plays equally loud and each DJ's
-// loudest moment sits the same amount above their song. Gains above
+// loudest moment sits the same amount above their song. A song's trim
+// (trims.js) multiplies its gain on top. Gains above
 // 1 are safe: they come before the master volume.
 export function createSound({
   tracks = {},
   intros = {},
   loudness = { intros: {}, songs: {} },
   cues = {},
+  trims = {},
   onSongEnd = () => {},
 } = {}) {
   let context = null
@@ -117,7 +119,7 @@ export function createSound({
     const url = tracks[dj.id]
     if (url) {
       if (!track.src.endsWith(url)) track.src = url
-      trackGain.gain.value = songGain(loudness.songs[dj.id])
+      trackGain.gain.value = songGain(loudness.songs[dj.id]) * (trims[dj.id] ?? 1)
       track.currentTime = 0
       try {
         await track.play()

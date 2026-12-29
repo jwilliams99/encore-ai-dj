@@ -11,6 +11,7 @@ import { SCENES } from './scenes.js'
 import { createSound } from './sound.js'
 import { LOUDNESS } from './loudness.js'
 import { SONG_CUES } from './cues.js'
+import { SONG_TRIMS } from './trims.js'
 import { mountStory } from './story.js'
 
 const TYPE_MS = 22
@@ -33,6 +34,7 @@ const sound = createSound({
   intros: AUDIO.intros,
   loudness: LOUDNESS,
   cues: SONG_CUES,
+  trims: SONG_TRIMS,
   onSongEnd: () => {
     const next = upNext.shift()
     if (next) choose(next, { rotating: true })
