@@ -42,7 +42,7 @@ export const DJS = [
     intro: {
       au: 'Hey hey! Gigi Bloom here, and this one’s an absolute ripper. Grab your besties and get amongst it on the dance floor. This is “Lights Out, Hearts On”!',
       uk: 'Alright, my lovelies! Gigi Bloom with you, and this one’s an absolute banger. Grab your mates and get on that dance floor, yeah? This is “Lights Out, Hearts On”!',
-      us: 'Hi hi! Gigi Bloom with you, and this one is pure sunshine. Grab your besties and get on the dance floor. This is “Lights Out, Hearts On”!',
+      us: 'Oh my God, like, stop everything. This is literally my favorite song right now. Gigi Bloom here, so grab your besties and get on the dance floor. This is “Lights Out, Hearts On”!',
     },
   },
   {
