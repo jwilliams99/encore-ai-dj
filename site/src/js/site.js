@@ -6,6 +6,7 @@ import { mountPartyChat, mountQuietChat } from './chat.js'
 import { SONG_CUES } from './cues.js'
 import { DJS, DJ_ROTATE_EVERY_MS, djById, nextDj } from './djs.js'
 import { LOUDNESS } from './loudness.js'
+import { pickAction } from './picker.js'
 import { SCENES, SCENE_EVERY_MS, SCENE_LINE_FADE_MS, nextScene } from './scenes.js'
 import { createSound } from './sound.js'
 import { inAccent, pageLang } from './spelling.js'
@@ -153,10 +154,15 @@ const rotation = (() => {
   }
 })()
 
-for (const button of all('[data-dj]'))
+// Tapping a DJ's name shows them and plays their intro, then their song,
+// through the DJ card's "Hear" button (picker.js).
+const hearPicked = document.querySelector('#djs [data-play="intro"]')
+for (const button of all('button[data-dj]'))
   button.addEventListener('click', () => {
+    const action = pickAction({ picked: button.dataset.dj, hearing: playing ? dj.id : null })
     rotation.stopForGood()
     choose(djById(button.dataset.dj))
+    if (action === 'hear') hearPicked?.click()
   })
 
 // "Hear" plays the DJ's intro and then their song; "Play the song" the song
