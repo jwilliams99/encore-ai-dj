@@ -3,7 +3,12 @@ import test from 'node:test'
 import { setImmediate } from 'node:timers'
 import { createSound } from '../src/js/sound.js'
 import { AUDIO } from '../src/js/audio-manifest.js'
-import { LOUDNESS, LOUDNESS_TARGET_LUFS, VOICE_PEAK_ABOVE_SONG_LU } from '../src/js/loudness.js'
+import {
+  LOUDNESS,
+  LOUDNESS_TARGET_LUFS,
+  VOICE_PEAK_ABOVE_SONG_LU,
+  songGain,
+} from '../src/js/loudness.js'
 
 // Just enough of the browser's audio to see what plays, and in what order.
 const played = []
@@ -245,4 +250,24 @@ test('a cue that fires after the DJ was switched does nothing', async (t) => {
   t.mock.timers.tick(8000)
   await flush()
   assert.ok(!played.includes('/songs/vex.mp3@0'), 'Vex’s song never starts')
+})
+
+test('a song trim raises that song on top of its loudness match (owner direction, 29 December 2026)', async () => {
+  played.length = 0
+  elements.length = 0
+  const trim = 1.1
+  const sound = createSound({
+    tracks: { vex: '/songs/vex.mp3' },
+    intros: {},
+    loudness: LOUDNESS,
+    trims: { vex: trim },
+  })
+  await sound.start(vex)
+  await tick()
+  const song = elements.find((el) => el.src === '/songs/vex.mp3')
+  const expected = songGain(LOUDNESS.songs.vex) * trim
+  assert.ok(
+    Math.abs(gainOf.get(song).gain.value - expected) < 1e-9,
+    `Vex's song gain ${gainOf.get(song).gain.value}, expected ${expected}`,
+  )
 })
