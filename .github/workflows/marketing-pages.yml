@@ -33,12 +33,21 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     environment: marketing-pages
+
+    # Two-step release (site/scripts/release.mjs): the new files go live
+    # before the pages that use them, so a page never asks for a file the
+    # live site can't serve.
+    env:
+      SITE_URL: https://hitsbyencore.com
+      PROBE: ${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - name: Check out the merged revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
@@ -55,6 +64,23 @@ jobs:
       - name: Check marketing-site links
         run: npm run check:publish --workspace @encore/site
 
+      - name: Keep the new build
+        run: cp -R site/dist "$RUNNER_TEMP/next"
+
+      - name: Build the previous revision (build-previous)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          previous="$BEFORE"
+          if [ -z "$previous" ] || ! git cat-file -e "$previous^{commit}" 2>/dev/null; then
+            previous="$(git rev-parse HEAD~1)"
+          fi
+          git worktree add --detach "$RUNNER_TEMP/previous-src" "$previous"
+          cd "$RUNNER_TEMP/previous-src"
+          npm ci
+          npm run build:site
+          cp -R site/dist "$RUNNER_TEMP/previous"
+
       - name: Check Cloudflare configuration
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -66,13 +92,33 @@ jobs:
             exit 1
           fi
 
-      - name: Publish to Cloudflare Pages
+      - name: 'Step one: the live pages with the new files beside them'
+        run: node site/scripts/release.mjs stage "$RUNNER_TEMP/previous" "$RUNNER_TEMP/next" "$RUNNER_TEMP/stage"
+
+      - name: Publish step one
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: '4.177.0'
-          command: pages deploy site/dist --project-name=${{ vars.ENCORE_PAGES_PROJECT }} --branch=main
+          command: pages deploy ${{ runner.temp }}/stage --project-name=${{ vars.ENCORE_PAGES_PROJECT }} --branch=main
+
+      - name: Wait until the live site serves every new file
+        run: node site/scripts/release.mjs wait "$RUNNER_TEMP/next" "$SITE_URL" "$PROBE"
+
+      - name: 'Step two: the new pages, keeping the old files'
+        run: node site/scripts/release.mjs final "$RUNNER_TEMP/previous" "$RUNNER_TEMP/next" "$RUNNER_TEMP/final"
+
+      - name: Publish step two
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: '4.177.0'
+          command: pages deploy ${{ runner.temp }}/final --project-name=${{ vars.ENCORE_PAGES_PROJECT }} --branch=main
+
+      - name: Check every file as visitors fetch it
+        run: node site/scripts/release.mjs verify "$RUNNER_TEMP/next" "$SITE_URL"
 
   build-preview:
     if: github.event.pull_request.number == 301 && github.event.pull_request.head.repo.full_name == github.repository

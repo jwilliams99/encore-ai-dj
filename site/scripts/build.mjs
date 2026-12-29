@@ -1,6 +1,6 @@
 import { copyFile, cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fingerprint } from './fingerprint.mjs'
 
@@ -45,6 +45,16 @@ const pages = [
     description: 'How to get in touch with Encore.',
     source: 'contact.html',
   },
+  // Served for any missing path, with a 404 status. Without it, Pages answers
+  // a missing file with the home page, which the edge may then cache under
+  // that file's name (see scripts/release.mjs).
+  {
+    slug: 'not-found',
+    title: 'Page not found — Encore',
+    description: 'This page has moved or never existed.',
+    source: '404.html',
+    output: '404.html',
+  },
 ]
 
 const files = [
@@ -80,16 +90,17 @@ await rm(outputRoot, { recursive: true, force: true })
 
 const layout = await readFile(resolve(siteRoot, 'src/layout.html'), 'utf8')
 
-for (const { slug, title, description, source } of pages) {
+for (const { slug, title, description, source, output } of pages) {
   const content = await readFile(resolve(siteRoot, 'src/pages', source), 'utf8')
-  const canonicalUrl = `https://hitsbyencore.com/${slug ? `${slug}/` : ''}`
+  // The not-found page has no address of its own; it points at the home page.
+  const canonicalUrl = `https://hitsbyencore.com/${slug && !output ? `${slug}/` : ''}`
   const html = layout
     .replaceAll('{{TITLE}}', title)
     .replaceAll('{{DESCRIPTION}}', description)
     .replaceAll('{{CANONICAL_URL}}', canonicalUrl)
     .replaceAll('{{PAGE}}', slug || 'home')
     .replaceAll('{{CONTENT}}', content.trim())
-  const outputFile = resolve(outputRoot, slug, 'index.html')
+  const outputFile = resolve(outputRoot, output ?? join(slug, 'index.html'))
   await mkdir(dirname(outputFile), { recursive: true })
   await writeFile(outputFile, html)
 }
