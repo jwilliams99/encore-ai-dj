@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
-import { createDb, createDbConfig, getDb } from './db/connection.ts'
+import { closeDb, createDb, createDbConfig, getDb } from './db/connection.ts'
 import { resetConfigForTesting, setConfigForTesting } from './config/index.ts'
 import { startServer } from './server.ts'
 
@@ -145,6 +145,7 @@ test('Spotify catalogue diagnostics name missing settings once at startup withou
     resetConfigForTesting()
     await db.destroy()
     await root.raw('DROP SCHEMA IF EXISTS ?? CASCADE', [schema])
+    await closeDb()
   })
   const warnings = t.mock.method(console, 'error', () => {})
   for (const [spotifyClientId, spotifyClientSecret, missing] of [

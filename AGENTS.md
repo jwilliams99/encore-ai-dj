@@ -1,6 +1,6 @@
 # Working on Encore
 
-Read `Encore-Handoff.md`, `README.md`, `docs/README.md` and the active plan in `docs/ai-planning/` before changing code. The handoff is private: keep machine paths and interview notes out of public-facing documentation.
+Read `README.md`, `docs/README.md` and the active plan in `docs/ai-planning/` before changing code. Keep machine paths and interview notes out of public-facing documentation.
 
 ## Enforced by code
 

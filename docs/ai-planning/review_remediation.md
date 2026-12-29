@@ -27,10 +27,10 @@ Protect operator credentials, private room history, and provider requests at the
 Status: 🟡 In Progress
 
 - Step: R12 — phase-1-r12-spotify-config
-  Status: ⏳ In Progress
+  Status: 🧪 Testing
   Implementation action: Reconcile the environment example, setup instructions and AGENTS.md. Explain PKCE and catalogue credentials separately. Report unavailable server lookups without changing sign-in.
   Verification action: Compare documented aliases with the loader. Test absent and configured credentials, diagnostic privacy and unchanged sign-in. Run repository guards.
-  Evidence: _pending_
+  Evidence: 4618455 failed both new checks as expected. After the fix, all 48 configuration, startup and authentication tests passed against disposable PostgreSQL.
 
 ## Phase 2 — R10 Chat history
 
