@@ -46,6 +46,15 @@ For a pull request preview, configure a separate GitHub `marketing-pages-preview
 
 The build gives every script, stylesheet, image and audio file a content-hashed name (`site.<hash>.js`) and rewrites every reference to it (`site/scripts/fingerprint.mjs`). Those files are cached for a year (`immutable` in `_headers`), while pages are always fetched fresh, so a page only ever loads files from its own build. A changed file gets a new name, and so does every script that imports it. The publish check blocks a build with an unhashed asset or a reference to a file that isn't there.
 
+Production publishes in two steps (`site/scripts/release.mjs`), because #365 went live with its pages a moment before its files: the old site answered the new file names with its home page, the edge kept that for a year, and the live page lost its styles and script. Now:
+
+1. **Step one** publishes the live pages (built from the previous revision) with the new files beside them. Nothing asks for the new files yet.
+2. The workflow **waits** until hitsbyencore.com serves every new file with the right content type. Its probe adds a query string, so it never touches the real cache key, and each attempt uses a fresh one, since the edge caches probe answers too.
+3. **Step two** publishes the new pages, keeping the previous files for pages already open.
+4. The workflow **checks every file** as visitors fetch it, and fails if any is missing or of the wrong type.
+
+A missing path gets the not-found page (`404.html`) with a 404 status, never the home page. If the final check ever fails, purge the listed URLs from the Cloudflare cache for hitsbyencore.com (Caching → Configuration → Custom Purge).
+
 One-time setup:
 
 1. Create a Cloudflare Pages project for **Direct Upload** with production branch `main`. Leave its Git build integration disabled so GitHub Actions is the sole publisher. This project is also used for non-production previews.

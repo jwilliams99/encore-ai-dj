@@ -49,3 +49,53 @@ test('production publishing remains restricted to main', () => {
     ),
   )
 })
+
+// Owner direction, 29 December 2026: a release must never leave a page
+// asking for files the live site can't serve (release.mjs).
+test('production publishes the new files first, waits for them, then switches pages and checks', () => {
+  const steps = workflow.jobs.publish.steps
+  const at = (pattern) => steps.findIndex((step) => pattern.test(JSON.stringify(step)))
+  const previous = at(/build-previous|github\.event\.before/)
+  const stage = at(/release\.mjs stage/)
+  const firstDeploy = steps.findIndex(
+    (step, i) => i > stage && step.uses?.startsWith('cloudflare/wrangler-action@'),
+  )
+  const wait = at(/release\.mjs wait/)
+  const final = at(/release\.mjs final/)
+  const secondDeploy = steps.findIndex(
+    (step, i) => i > final && step.uses?.startsWith('cloudflare/wrangler-action@'),
+  )
+  const verify = at(/release\.mjs verify/)
+  for (const [name, index] of Object.entries({
+    previous,
+    stage,
+    firstDeploy,
+    wait,
+    final,
+    secondDeploy,
+    verify,
+  }))
+    assert.ok(index >= 0, `${name} step exists`)
+  assert.ok(
+    previous < stage &&
+      stage < firstDeploy &&
+      firstDeploy < wait &&
+      wait < final &&
+      final < secondDeploy &&
+      secondDeploy < verify,
+    'in that order',
+  )
+  assert.equal(
+    workflow.jobs.publish.steps.find((s) => s.uses?.startsWith('actions/checkout@')).with?.[
+      'fetch-depth'
+    ],
+    0,
+    'the previous revision is available to build',
+  )
+})
+
+test('a missing file gets a not-found page, never the home page', () => {
+  const build = readFileSync(new URL('./build.mjs', import.meta.url), 'utf8')
+  assert.match(build, /404\.html/)
+  assert.ok(readFileSync(new URL('../src/pages/404.html', import.meta.url), 'utf8').length > 0)
+})
