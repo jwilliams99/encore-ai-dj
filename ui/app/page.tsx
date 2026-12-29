@@ -1055,13 +1055,13 @@ export default function Home() {
       return
     }
     const position = await playerPosition()
-    transport.dispatch({ type: 'toggle' })
+    const { request } = transport.dispatch({ type: 'toggle' }).state
     const nextPaused = await togglePauseResume(
       playbackRef.current,
       transportView(transport.current.current).paused,
       (kind) => emitManipulation(kind, undefined, { ...position, origin: 'player' }),
     )
-    transport.dispatch({ type: 'toggled', paused: nextPaused })
+    transport.dispatch({ type: 'toggled', request, paused: nextPaused })
     if (nextPaused === null) tell('This playback session cannot be controlled.')
   }
 

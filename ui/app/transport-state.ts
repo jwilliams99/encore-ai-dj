@@ -111,6 +111,8 @@ export function transition(state: TransportState, event: TransportEvent): Transp
       return next({ ...state, expectedPaused: state.phase === 'playing' })
     case 'toggled': {
       if (!sounding) return reject('invalid')
+      // A pause or resume asked of an earlier session.
+      if (event.request !== state.request) return reject('stale')
       const wasPaused = state.phase === 'paused'
       // A control that failed, or can't be used, changed nothing.
       if (event.paused === null || event.paused === wasPaused)
