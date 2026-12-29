@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setImmediate } from 'node:timers'
 import { createSound } from '../src/js/sound.js'
 import { AUDIO } from '../src/js/audio-manifest.js'
-import { LOUDNESS, LOUDNESS_TARGET_LUFS, VOICE_PEAK_ABOVE_SONG_LU } from '../src/js/loudness.js'
+import {
+  LOUDNESS,
+  LOUDNESS_TARGET_LUFS,
+  VOICE_PEAK_ABOVE_SONG_LU,
+  songGain,
+} from '../src/js/loudness.js'
 
 // Just enough of the browser's audio to see what plays, and in what order.
 const played = []
@@ -195,4 +201,73 @@ test('every intro and song has a loudness measurement', () => {
   for (const kind of ['intros', 'songs'])
     for (const id of Object.keys(AUDIO[kind]))
       assert.equal(typeof LOUDNESS[kind][id], 'number', `${kind}/${id} is measured`)
+})
+
+test('a DJ with a cue starts their song partway through the intro (owner direction, 29 December 2026)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  played.length = 0
+  elements.length = 0
+  const cue = 7.83
+  const sound = createSound({
+    tracks: { vex: '/songs/vex.mp3' },
+    intros: { vex: '/intros/vex.mp3' },
+    cues: { vex: cue },
+  })
+  await sound.start(vex)
+  await flush()
+  const intro = elements.find((el) => el.src === '/intros/vex.mp3')
+  assert.ok(
+    elements.some((el) => el.src === '/songs/vex.mp3' && el.preload === 'auto'),
+    'the song loads while the DJ talks',
+  )
+  assert.deepEqual(played, ['/intros/vex.mp3@0'], 'no song before the cue')
+  intro.currentTime = cue
+  t.mock.timers.tick(cue * 1000)
+  await flush()
+  assert.deepEqual(played, ['/intros/vex.mp3@0', '/songs/vex.mp3@0'], 'the song starts at the cue')
+  assert.equal(intro.paused, false, 'the DJ finishes over the song')
+  intro.emit('ended')
+  await flush()
+  assert.equal(played.length, 2, 'the end of the intro does not restart the song')
+})
+
+test('a cue that fires after the DJ was switched does nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  played.length = 0
+  elements.length = 0
+  const sound = createSound({
+    tracks: { vex: '/songs/vex.mp3', rusty: '/songs/rusty.mp3' },
+    intros: { vex: '/intros/vex.mp3', rusty: '/intros/rusty.mp3' },
+    cues: { vex: 7.83 },
+  })
+  await sound.start(vex)
+  await flush()
+  await sound.setDj(rusty)
+  await flush()
+  elements.find((el) => el.src === '/intros/rusty.mp3').currentTime = 9
+  t.mock.timers.tick(8000)
+  await flush()
+  assert.ok(!played.includes('/songs/vex.mp3@0'), 'Vex’s song never starts')
+})
+
+test('a song trim raises that song on top of its loudness match (owner direction, 29 December 2026)', async () => {
+  played.length = 0
+  elements.length = 0
+  const trim = 1.1
+  const sound = createSound({
+    tracks: { vex: '/songs/vex.mp3' },
+    intros: {},
+    loudness: LOUDNESS,
+    trims: { vex: trim },
+  })
+  await sound.start(vex)
+  await tick()
+  const song = elements.find((el) => el.src === '/songs/vex.mp3')
+  const expected = songGain(LOUDNESS.songs.vex) * trim
+  assert.ok(
+    Math.abs(gainOf.get(song).gain.value - expected) < 1e-9,
+    `Vex's song gain ${gainOf.get(song).gain.value}, expected ${expected}`,
+  )
 })

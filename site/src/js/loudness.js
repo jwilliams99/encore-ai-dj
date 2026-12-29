@@ -5,7 +5,7 @@ export const LOUDNESS = {
   intros: {
     rusty: -14.7,
     gigi: -17.1,
-    vex: -17,
+    vex: -16.3,
   },
   songs: {
     rusty: -10.7,

@@ -16,12 +16,15 @@ const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
 // Each intro and song plays through its own gain, set from its measured
 // loudness (loudness.js), so every song plays equally loud and each DJ's
-// loudest moment sits the same amount above their song. Gains above
+// loudest moment sits the same amount above their song. A song's trim
+// (trims.js) multiplies its gain on top. Gains above
 // 1 are safe: they come before the master volume.
 export function createSound({
   tracks = {},
   intros = {},
   loudness = { intros: {}, songs: {} },
+  cues = {},
+  trims = {},
   onSongEnd = () => {},
 } = {}) {
   let context = null
@@ -116,7 +119,7 @@ export function createSound({
     const url = tracks[dj.id]
     if (url) {
       if (!track.src.endsWith(url)) track.src = url
-      trackGain.gain.value = songGain(loudness.songs[dj.id])
+      trackGain.gain.value = songGain(loudness.songs[dj.id]) * (trims[dj.id] ?? 1)
       track.currentTime = 0
       try {
         await track.play()
@@ -139,10 +142,30 @@ export function createSound({
       }
       for (const type of ['ended', 'error', 'pause']) announcer.addEventListener(type, done)
     })
-  // The DJ's intro, then their song.
+  // Resolves when the intro reaches the DJ's cue (cues.js); never without one.
+  // It checks the intro's own clock, so a stall while loading doesn't make the
+  // song come in early.
+  const cueReached = (cue, mine) =>
+    new Promise((resolve) => {
+      if (typeof cue !== 'number') return
+      const check = () => {
+        if (mine !== turn) return
+        const left = cue - announcer.currentTime
+        if (left <= 0) resolve()
+        else setTimeout(check, left * 1000)
+      }
+      check()
+    })
+  // The DJ's intro, then their song: at their cue if they have one, otherwise
+  // when the intro ends. The song loads while the DJ talks.
   const announce = async () => {
     const mine = ++turn
     silence()
+    const song = tracks[dj.id]
+    if (song && !track.src.endsWith(song)) {
+      track.preload = 'auto'
+      track.src = song
+    }
     const url = intros[dj.id]
     if (url) {
       announcer.src = url
@@ -151,7 +174,7 @@ export function createSound({
       const finished = spoken()
       try {
         await announcer.play()
-        await finished
+        await Promise.race([finished, cueReached(cues[dj.id], mine)])
       } catch {
         // The browser refused the intro: go straight to the song.
       }
