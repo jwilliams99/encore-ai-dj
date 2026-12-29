@@ -61,7 +61,7 @@ export const DJS = [
     song: { title: 'Shatterline', cover: '/assets/covers/shatterline.jpg' },
     intro: {
       au: 'This is Vex Mercer. Clear some space. Find your crew. When this one drops, you’ll know about it. “Shatterline”. Let’s go!',
-      uk: 'Alright, Vex Mercer here. Clear a bit of space and grab your mates. Trust me, when this one drops, you’ll know. “Shatterline”. Let’s go!',
+      uk: 'Vex Mercer here. Right, put your pint down, lad. You’re gonna want to belt this one out. Trust me, you’ll know when it drops. “Shatterline”. Let’s go!',
       us: 'This is Vex Mercer. Clear some space. Find your people. When this one drops, you’ll know. “Shatterline”. Let’s go!',
     },
   },
