@@ -74,15 +74,13 @@ test('without JavaScript the page shows the default accent’s lines', () => {
   assert.ok(home.includes(partyChat(first, DEFAULT_ACCENT)[0].text))
 })
 
-// "No worries" answers a request, so Rusty says it as if answering one
-// (owner direction, 29 December 2026).
-test('the Australian Rusty answers a request with “No worries, mate”', () => {
+// The owner's Australian line for Rusty (29 December 2026).
+test('the Australian Rusty speaks the owner’s servo line', () => {
   const rusty = DJS.find((dj) => dj.id === 'rusty')
-  assert.match(
+  assert.equal(
     rusty.intro.au,
-    /Something to get everyone on their feet\? No worries, mate\. Leave it with me\./,
+    'G’day, night owls. Rusty Cole here. First heard this one on the way to the servo. Sat in the bloody car park till it finished. Go on, turn it up. This is “Gasoline Hearts”!',
   )
-  for (const accent of ['uk', 'us']) assert.doesNotMatch(rusty.intro[accent], /No worries/)
 })
 
 // A pint is the British touch, from the Scouse DJ (owner direction,
