@@ -1,12 +1,15 @@
 // The marketing site's interactions. Everything here is an enhancement: the
 // pages read and work without it, and reduced motion keeps things still.
+import { DEFAULT_ACCENT, accentById } from './accents.js'
 import { AUDIO } from './audio-manifest.js'
 import { mountPartyChat, mountQuietChat } from './chat.js'
 import { SONG_CUES } from './cues.js'
 import { DJS, DJ_ROTATE_EVERY_MS, djById, nextDj } from './djs.js'
 import { LOUDNESS } from './loudness.js'
+import { pickAction } from './picker.js'
 import { SCENES, SCENE_EVERY_MS, SCENE_LINE_FADE_MS, nextScene } from './scenes.js'
 import { createSound } from './sound.js'
+import { inAccent, pageLang } from './spelling.js'
 import { SONG_TRIMS } from './trims.js'
 
 const DJ_SWAP_MS = 350
@@ -16,6 +19,8 @@ root.classList.add('js')
 const all = (selector) => document.querySelectorAll(selector)
 
 let dj = DJS[0]
+// The DJs' accent, chosen with the flags at the top of the page.
+let accent = DEFAULT_ACCENT
 // The play button that is playing, if any.
 let playing = null
 
@@ -38,18 +43,16 @@ const stop = () => {
   reset()
 }
 
-// Shows a DJ everywhere the page names them. Choosing another DJ stops
-// whatever was playing.
-function choose(next) {
-  if (playing) stop()
-  dj = next
+// Shows the DJ everywhere the page names them, with their lines in the chosen
+// accent.
+function showDj() {
   root.dataset.dj = dj.id
   const text = {
     name: dj.name,
     first: dj.name.split(' ')[0],
     genre: dj.genre,
     tagline: dj.tagline,
-    said: dj.said,
+    said: dj.said[accent],
     song: dj.song.title,
   }
   for (const [key, value] of Object.entries(text))
@@ -59,9 +62,49 @@ function choose(next) {
     img.src = dj.portrait
     img.alt = `Illustrated portrait of ${dj.name}, an AI DJ made for this page`
   }
-  for (const button of all('[data-dj]'))
+  for (const button of all('button[data-dj]'))
     button.setAttribute('aria-pressed', String(button.dataset.dj === dj.id))
 }
+
+// Choosing another DJ stops whatever was playing.
+function choose(next) {
+  if (playing) stop()
+  dj = next
+  showDj()
+}
+
+// The page's own words in the chosen accent's spelling (spelling.js). Each
+// marked text and alt text keeps its original, Australian, wording to start from.
+const original = new WeakMap()
+const fromOriginal = (node, current) => {
+  if (!original.has(node)) original.set(node, current)
+  return inAccent(original.get(node), accent)
+}
+function localisePage() {
+  root.lang = pageLang(accent)
+  for (const marked of all('[data-localise]')) {
+    const walker = document.createTreeWalker(marked, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      const node = walker.currentNode
+      node.nodeValue = fromOriginal(node, node.nodeValue)
+    }
+  }
+  for (const img of all('[data-localise-alt]')) img.alt = fromOriginal(img, img.alt)
+}
+
+// The flags choose the DJs' accent and the page's spelling. Changing it stops
+// whatever is playing, as choosing another DJ does. The party chat picks up
+// the new accent when it next plays.
+for (const button of all('button[data-accent]'))
+  button.addEventListener('click', () => {
+    if (playing) stop()
+    accent = accentById(button.dataset.accent).id
+    for (const flag of all('button[data-accent]'))
+      flag.setAttribute('aria-pressed', String(flag.dataset.accent === accent))
+    showDj()
+    localisePage()
+    showSceneLine()
+  })
 
 // The opening card moves to the next DJ every 3 seconds while it is on screen.
 // It pauses while the pointer or keyboard focus is on it, waits while anything
@@ -111,10 +154,15 @@ const rotation = (() => {
   }
 })()
 
-for (const button of all('[data-dj]'))
+// Tapping a DJ's name shows them and plays their intro, then their song,
+// through the DJ card's "Hear" button (picker.js).
+const hearPicked = document.querySelector('#djs [data-play="intro"]')
+for (const button of all('button[data-dj]'))
   button.addEventListener('click', () => {
+    const action = pickAction({ picked: button.dataset.dj, hearing: playing ? dj.id : null })
     rotation.stopForGood()
     choose(djById(button.dataset.dj))
+    if (action === 'hear') hearPicked?.click()
   })
 
 // "Hear" plays the DJ's intro and then their song; "Play the song" the song
@@ -126,7 +174,7 @@ for (const button of all('[data-play]'))
     playing = button
     button.setAttribute('aria-pressed', 'true')
     root.classList.add('playing')
-    const started = await sound.start(dj, { intro: button.dataset.play === 'intro' })
+    const started = await sound.start(dj, { intro: button.dataset.play === 'intro', accent })
     if (!started) reset()
   })
 
@@ -141,7 +189,7 @@ const reserveSceneLineRoom = (line) => {
     sentence.style.minHeight = ''
     const tallest = Math.max(
       ...SCENES.map((scene) => {
-        line.textContent = scene.line
+        line.textContent = inAccent(scene.line, accent)
         return sentence.getBoundingClientRect().height
       }),
     )
@@ -159,9 +207,14 @@ const reserveSceneLineRoom = (line) => {
 
 // The opening photo crossfades to the next scene every 5 seconds, and the end
 // of the opening sentence changes with it.
+const sceneLine = document.querySelector('[data-scene-line]')
+let shownScene = 0
+const showSceneLine = () => {
+  if (sceneLine) sceneLine.textContent = inAccent(SCENES[shownScene].line, accent)
+}
 ;(() => {
   const slides = [...all('[data-scene]')]
-  const line = document.querySelector('[data-scene-line]')
+  const line = sceneLine
   if (line) reserveSceneLineRoom(line)
   if (still || slides.length < 2 || !line) return
   let shown = 0
@@ -173,16 +226,17 @@ const reserveSceneLineRoom = (line) => {
     slides[shown].classList.remove('on')
     slides[shown].setAttribute('aria-hidden', 'true')
     shown = next
+    shownScene = next
     line.classList.add('swap')
     setTimeout(() => {
-      line.textContent = SCENES[next].line
+      showSceneLine()
       line.classList.remove('swap')
     }, SCENE_LINE_FADE_MS)
   }, SCENE_EVERY_MS)
 })()
 
 const talkRoot = document.querySelector('[data-talk-chat]')
-if (talkRoot) mountPartyChat(talkRoot, { currentDj: () => dj, still })
+if (talkRoot) mountPartyChat(talkRoot, { currentDj: () => dj, currentAccent: () => accent, still })
 const quietRoot = document.querySelector('[data-quiet-chat]')
 if (quietRoot) mountQuietChat(quietRoot, { still })
 

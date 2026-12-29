@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setImmediate } from 'node:timers'
 import { createSound } from '../src/js/sound.js'
+import { DEFAULT_ACCENT } from '../src/js/accents.js'
 import { AUDIO } from '../src/js/audio-manifest.js'
 import {
   LOUDNESS,
@@ -94,7 +95,7 @@ const setup = () => {
   elements.length = 0
   const sound = createSound({
     tracks: { rusty: '/songs/rusty.mp3', vex: '/songs/vex.mp3' },
-    intros: { rusty: '/intros/rusty.mp3', vex: '/intros/vex.mp3' },
+    intros: { au: { rusty: '/intros/rusty.mp3', vex: '/intros/vex.mp3' } },
     loudness: LOUDNESS,
   })
   const playing = (src) => elements.find((el) => el.src === src && !el.paused)
@@ -216,7 +217,7 @@ test('each DJ’s loudest moment sits the same amount above their song', async (
   for (const dj of [rusty, vex]) {
     await sound.start(dj)
     const intro = playing(`/intros/${dj.id}.mp3`)
-    const voice = heardAt(LOUDNESS.intros[dj.id], gainOf.get(intro).gain.value)
+    const voice = heardAt(LOUDNESS.intros.au[dj.id], gainOf.get(intro).gain.value)
     await finishIntro(playing, `/intros/${dj.id}.mp3`)
     const song = playing(`/songs/${dj.id}.mp3`)
     const music = heardAt(LOUDNESS.songs[dj.id], gainOf.get(song).gain.value)
@@ -232,9 +233,56 @@ test('each DJ’s loudest moment sits the same amount above their song', async (
 })
 
 test('every intro and song has a loudness measurement', () => {
-  for (const kind of ['intros', 'songs'])
-    for (const id of Object.keys(AUDIO[kind]))
-      assert.equal(typeof LOUDNESS[kind][id], 'number', `${kind}/${id} is measured`)
+  for (const [accent, intros] of Object.entries(AUDIO.intros))
+    for (const id of Object.keys(intros))
+      assert.equal(
+        typeof LOUDNESS.intros[accent]?.[id],
+        'number',
+        `intros/${accent}/${id} is measured`,
+      )
+  for (const id of Object.keys(AUDIO.songs))
+    assert.equal(typeof LOUDNESS.songs[id], 'number', `songs/${id} is measured`)
+})
+
+// The flags at the top of the page choose the DJs' accent (owner direction,
+// 29 December 2026): each accent has its own intros, loudness and cues.
+test('the chosen accent picks that accent’s intro, loudness and cue', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const flush = () => new Promise((resolve) => setImmediate(resolve))
+  played.length = 0
+  elements.length = 0
+  const sound = createSound({
+    tracks: { vex: '/songs/vex.mp3' },
+    intros: { au: { vex: '/intros/au/vex.mp3' }, uk: { vex: '/intros/uk/vex.mp3' } },
+    loudness: { intros: { au: { vex: -13 }, uk: { vex: -20 } }, songs: { vex: -9.4 } },
+    cues: { au: { vex: 7.9 }, uk: { vex: 2 } },
+  })
+  await sound.start(vex, { accent: 'uk' })
+  await flush()
+  const intro = elements.find((el) => el.src === '/intros/uk/vex.mp3')
+  assert.deepEqual(played, ['/intros/uk/vex.mp3@0'], 'the British intro plays')
+  assert.ok(
+    Math.abs(
+      heardAt(-20, gainOf.get(intro).gain.value) -
+        (LOUDNESS_TARGET_LUFS + VOICE_PEAK_ABOVE_SONG_LU),
+    ) < 0.1,
+    'at the British take’s own loudness',
+  )
+  intro.currentTime = 2
+  t.mock.timers.tick(2000)
+  await flush()
+  assert.deepEqual(
+    played,
+    ['/intros/uk/vex.mp3@0', '/songs/vex.mp3@0'],
+    'at the British take’s cue',
+  )
+})
+
+test('without an accent the DJs speak in the default one', async () => {
+  const { sound } = setup()
+  await sound.start(rusty)
+  assert.equal(DEFAULT_ACCENT, 'au')
+  assert.deepEqual(played, ['/intros/rusty.mp3@0'])
 })
 
 test('a DJ with a cue starts their song partway through the intro (owner direction, 29 December 2026)', async (t) => {
@@ -245,8 +293,8 @@ test('a DJ with a cue starts their song partway through the intro (owner directi
   const cue = 7.83
   const sound = createSound({
     tracks: { vex: '/songs/vex.mp3' },
-    intros: { vex: '/intros/vex.mp3' },
-    cues: { vex: cue },
+    intros: { au: { vex: '/intros/vex.mp3' } },
+    cues: { au: { vex: cue } },
   })
   await sound.start(vex)
   await flush()
@@ -273,8 +321,8 @@ test('a cue that fires after another DJ started does nothing', async (t) => {
   elements.length = 0
   const sound = createSound({
     tracks: { vex: '/songs/vex.mp3', rusty: '/songs/rusty.mp3' },
-    intros: { vex: '/intros/vex.mp3', rusty: '/intros/rusty.mp3' },
-    cues: { vex: 7.83 },
+    intros: { au: { vex: '/intros/vex.mp3', rusty: '/intros/rusty.mp3' } },
+    cues: { au: { vex: 7.83 } },
   })
   await sound.start(vex)
   await flush()

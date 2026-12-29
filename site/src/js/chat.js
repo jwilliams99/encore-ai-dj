@@ -16,6 +16,7 @@ import {
   MESSAGE_GAP_MS,
   MESSAGE_LINGER_MS,
   TRACKS,
+  addReply,
   partyChat,
 } from './conversations.js'
 
@@ -49,13 +50,15 @@ const whenSeen = (element, run) =>
     { threshold: VISIBLE_SHARE },
   ).observe(element)
 
-export function mountPartyChat(root, { currentDj, still }) {
+export function mountPartyChat(root, { currentDj, currentAccent, still }) {
   const log = root.querySelector('[data-chat]')
   const typing = root.querySelector('[data-typing]')
   const replay = root.querySelector('button.replay')
   let run = 0
-  // The DJ voicing this run of the conversation, kept for the whole run.
+  // The DJ voicing this run of the conversation, and their accent, kept for
+  // the whole run.
   let voice = currentDj()
+  let accent = currentAccent()
 
   function render(message) {
     const item = el('li', 'line')
@@ -96,9 +99,10 @@ export function mountPartyChat(root, { currentDj, still }) {
   async function play() {
     const mine = ++run
     voice = currentDj()
+    accent = currentAccent()
     log.replaceChildren()
     replay.hidden = true
-    for (const message of partyChat(voice)) {
+    for (const message of partyChat(voice, accent)) {
       if (still) {
         render(message)
         continue
@@ -125,7 +129,7 @@ export function mountPartyChat(root, { currentDj, still }) {
       await wait(ADD_REPLY_MS)
       typing.hidden = true
     }
-    render({ dj: true, text: `Nice. Requests go first, so “${title}” won’t be long.` })
+    render({ dj: true, text: addReply(accent, title) })
   }
 
   replay.addEventListener('click', play)

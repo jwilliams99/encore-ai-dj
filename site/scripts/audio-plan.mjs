@@ -1,22 +1,58 @@
 // What the marketing site's audio was generated from, so it can be made again.
 // The owner wrote the song prompts (27 December 2026); each DJ's intro is
-// their typed intro, spoken in a voice from the ElevenLabs library. The files
+// their typed intro, spoken in each accent's voice from the ElevenLabs library. The files
 // shipped under site/src/audio were made with Eleven v4 (intros) and Eleven
 // Music v2.5 (songs, lyrics written by the model from the prompt).
+import { ACCENTS } from '../src/js/accents.js'
 import { DJS } from '../src/js/djs.js'
 
-// Override a DJ's voice with ENCORE_VOICE_RUSTY, ENCORE_VOICE_GIGI or ENCORE_VOICE_VEX.
+// Each accent's voices, from the ElevenLabs library. Override one with
+// ENCORE_VOICE_<ACCENT>_<DJ>, for example ENCORE_VOICE_UK_VEX.
 export const VOICE_IDS = {
-  rusty: 'f5gk6ENs9vgDBvfkTj7e', // J Thomas: warm, raspy and real
-  gigi: '3TqYuWIf6SxDVdowChge', // Gia: upbeat host
-  vex: '5OIl3MClvHTQsNIdLybn', // Dean: low, raspy, dark
+  // The first voices (27 December 2026).
+  us: {
+    rusty: 'f5gk6ENs9vgDBvfkTj7e', // J Thomas: warm, raspy and real
+    gigi: '3TqYuWIf6SxDVdowChge', // Gia: upbeat host
+    vex: 'CrnAdewtA3fMpomW673f', // Leonard: New York accent (owner direction, 29 December 2026)
+  },
+  // Owner direction, 29 December 2026.
+  au: {
+    rusty: '7AJyv0vI6pBx5JTb9p6C', // Charlie: upbeat Australian bloke
+    gigi: 'sx8pHRzXdQfuUYPGFK7X', // Anna: vibrant young Australian
+    vex: 'DwI0NZuZgKu8SNwnpa1x', // Russo: deep, serious Australian
+  },
+  // Owner's briefs, 29 December 2026: Rusty from Sheffield, Gigi a London
+  // breakfast-radio presenter, Vex a natural Liverpool accent.
+  uk: {
+    rusty: 'G9CHCYoBnKw0HOtpgKf9', // Craig: Sheffield, South Yorkshire
+    gigi: 'st7NwhTPEzqo2riw7qWC', // Blondie: London radio host
+    vex: 'mNovOP4mNeHAKXtmGMB0', // Scouse Lad: warm, cheeky Liverpool
+  },
 }
 
-// Delivery directions for the intros (Eleven v4 audio tags).
-export const INTRO_TAGS = {
+// Delivery directions for the intros (Eleven v4 audio tags). The British
+// takes follow the owner's briefs; the others share one set.
+const SHARED_TAGS = {
   rusty: { before: '[warm, gravelly] ' },
   gigi: { before: '[excited] ' },
   vex: { before: '[low, intense] ', shout: 'Let’s go!' },
+}
+export const INTRO_TAGS = {
+  // The owner's New York Vex (29 December 2026): aggressive, shouting the end.
+  us: {
+    ...SHARED_TAGS,
+    vex: { before: '[aggressive, fast-talking] ', shout: 'LET’S FUCKING GO!' },
+  },
+  au: SHARED_TAGS,
+  uk: {
+    rusty: { before: '[gritty, dry] ', also: { 'This is': '[enthusiastic] This is' } },
+    gigi: { before: '[bright, cheeky] ' },
+    vex: {
+      before: '[relaxed, full of swagger] ',
+      also: { '“Shatterline”': '[excited] “Shatterline”' },
+      shout: 'Let’s go!',
+    },
+  },
 }
 
 // Three minutes fifteen.
@@ -48,23 +84,27 @@ Keep the lyrics honest about the difficult return. The victory is showing up and
 }
 
 // The intro as spoken: typographic quotes become plain ones, with the tags added.
-const spoken = (dj) => {
-  const tags = INTRO_TAGS[dj.id] ?? {}
-  let text = dj.intro.replace(/[“”]/g, '"').replace(/’/g, "'")
-  if (tags.shout)
-    text = text.replace(
-      tags.shout.replace(/’/g, "'"),
-      `[shouting] ${tags.shout.replace(/’/g, "'")}`,
-    )
-  return `${tags.before ?? ''}${text}`
+const plain = (text) => text.replace(/[“”]/g, '"').replace(/’/g, "'")
+const spoken = (dj, accent) => {
+  const tags = INTRO_TAGS[accent][dj.id] ?? {}
+  let text = dj.intro[accent]
+  for (const [words, tagged] of Object.entries(tags.also ?? {})) text = text.replace(words, tagged)
+  if (tags.shout) text = text.replace(tags.shout, `[shouting] ${tags.shout}`)
+  return `${tags.before ?? ''}${plain(text)}`
 }
 
 export const audioPlan = (env = {}) => ({
-  intros: DJS.map((dj) => ({
-    dj: dj.id,
-    voiceId: env[`ENCORE_VOICE_${dj.id.toUpperCase()}`] || VOICE_IDS[dj.id],
-    text: dj.intro,
-    spoken: spoken(dj),
-  })),
+  intros: ACCENTS.flatMap(({ id: accent }) =>
+    DJS.map((dj) => ({
+      accent,
+      dj: dj.id,
+      file: `intros/${accent}/${dj.id}.mp3`,
+      voiceId:
+        env[`ENCORE_VOICE_${accent.toUpperCase()}_${dj.id.toUpperCase()}`] ||
+        VOICE_IDS[accent][dj.id],
+      text: dj.intro[accent],
+      spoken: spoken(dj, accent),
+    })),
+  ),
   songs: DJS.map((dj) => ({ dj: dj.id, title: dj.song.title, prompt: SONG_PROMPTS[dj.id] })),
 })

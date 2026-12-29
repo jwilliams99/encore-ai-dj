@@ -139,6 +139,7 @@ export default tseslint.config(
           'document',
           'IntersectionObserver',
           'matchMedia',
+          'NodeFilter',
           'requestAnimationFrame',
           'ResizeObserver',
           'setInterval',

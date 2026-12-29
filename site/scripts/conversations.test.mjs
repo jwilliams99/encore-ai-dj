@@ -66,7 +66,7 @@ test('every track has one cover, used wherever the track appears', () => {
 
 test('the party chat only suggests known tracks, with their own covers', () => {
   for (const dj of DJS) {
-    const script = partyChat(dj)
+    const script = partyChat(dj, 'au')
     const slugs = script.flatMap((m) => [...(m.songs ?? []), ...(m.cover ? [m.cover] : [])])
     assert.ok(slugs.length >= 3)
     for (const slug of slugs) assert.ok(TRACKS[slug], `${slug} is a known track`)
