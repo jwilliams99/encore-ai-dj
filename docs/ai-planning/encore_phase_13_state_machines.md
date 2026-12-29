@@ -65,7 +65,15 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
 
 ## Deviations
 
-None recorded
+- Date: 2026-12-30 10:05 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: MU1 uses five phases (`idle | choosing | loading | playing | paused`), not the eight in P13.1. `stopped` and `finished` are folded into `idle`, because the UI treats all three the same (global rule: merge stages the UI treats identically). `announcing` is dropped: `isAnnouncing` has never been set true since `abed92d` (26 December 2026), so the stage can't be reached. The "Stop during announcing" verification case doesn't apply. `playbackGeneration` (`page.tsx:371`), which the plan didn't name, is folded in as the playback request counter.
+  - Reason: an unreachable or indistinguishable stage would be an invented state, not a modelled one.
+  - Impact: MU1 only. Acceptance criteria are unchanged.
+  - Remedy: n/a
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
 
 ## Agent work queue
 
