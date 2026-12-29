@@ -10,6 +10,8 @@
     "measure:loudness": "node scripts/measure-loudness.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/figtree": "5.3.0",
+    "@fontsource-variable/fraunces": "5.2.9",
     "yaml": "2.9.1"
   }
 }

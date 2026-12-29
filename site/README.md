@@ -1,6 +1,6 @@
 # Encore marketing site
 
-`site/` is the independent static website for `hitsbyencore.com` and `www.hitsbyencore.com`. The apex domain is canonical on every page. The site follows the approved people-led homepage concept, with a shared footer and supporting pages.
+`site/` is the independent static website for `hitsbyencore.com` and `www.hitsbyencore.com`. The apex domain is canonical on every page. The home page follows the owner's "Golden hour" design (29 December 2026, recorded in `DESIGN.md`), and the supporting pages share its header, footer, fonts and colours.
 
 From the repository root, run `npm ci` and `npm run build:site`. The build writes `site/dist`, ready for Cloudflare Pages with:
 
@@ -8,7 +8,7 @@ From the repository root, run `npm ci` and `npm run build:site`. The build write
 - Build command: `npm run build:site`
 - Build output directory: `site/dist`
 
-The build copies the approved horizontal logos and favicon from `brand/`, together with the generated hero photograph. Edit the layout and page sources in `site/src/`; do not hand-edit `site/dist`. The site uses no runtime API or secrets. DNS and Pages project configuration are outside this scaffold.
+The build copies the approved horizontal logos and favicon from `brand/`, the Fraunces and Figtree fonts (with their SIL Open Font Licences) from the pinned Fontsource packages, and the photos, DJ portraits and album covers in `site/src/assets/`. Edit the layout and page sources in `site/src/`; do not hand-edit `site/dist`. The site uses no runtime API or secrets. DNS and Pages project configuration are outside this scaffold.
 
 The Terms, Privacy and Contact pages contain conspicuously fictional sample operator and contact details. They are temporary draft copy, accepted for this site stage; replace them before relying on these pages as final legal or contact information. Cloudflare Web Analytics is planned but no beacon is included in this build.
 
@@ -16,26 +16,25 @@ The marketing page must not link to `app.hitsbyencore.com`.
 
 ## Interactions
 
-`site/src/js/` holds plain ES modules, served as they are with no bundler or third-party code. The content security policy allows only the site's own scripts (`script-src 'self'`), so pages carry no inline scripts, event handlers or style attributes; scripts set styles only through CSS custom properties.
+`site/src/js/` holds plain ES modules, served as they are with no bundler or third-party code. The content security policy allows only the site's own scripts, styles, images, fonts and audio (`'self'`), so pages carry no inline scripts, event handlers or style attributes.
 
-- **Example room** (`party.js`, drawn by `party-view.js`): a made-up Encore room in the hero where guests join, request, vote and chat, and the DJ introduces each song. Visitors can add a song, vote, react or pause it. The songs and artists are invented; no catalogue or Spotify data is used.
-- **Glow and beat** (`glow.js`, `sound.js`): colour blobs behind the hero follow the chosen DJ. "Turn it up" plays a short loop synthesised with the Web Audio API, and the page pulses with it through the `--beat` property. Sound only ever starts from a tap.
-- **Meet the DJs** (`djs.js`): one DJ per genre: Rusty Cole (rock), Gigi Bloom (pop) and Vex Mercer (metalcore). Each has their own voice and an original song. Choosing one re-themes the page, switches the music and has the DJ speak in the example room. These are the site's showcase DJs, separate from the app's presets.
-- **Touches** (`motion.js`): floating reactions, magnetic buttons, tilting cards and scroll reveals.
-- **Headline scenes** (`scenes.js`): "Every _room_ / _kitchen_ / _road trip_… has a soundtrack", typed out in turn, tinting the glow until a visitor picks a DJ. Screen readers get the one steady sentence.
-- **A night in Encore** (`story.js`): on larger screens the story pins while you scroll from 7 pm to 1 am; the sky darkens and a phone shows each step. Phones, reduced motion and no-JavaScript visitors get the same steps as a list.
-- **Bento tiles**: each feature has a small CSS-only demo (queue shuffling, chat bubbles, the DJ's waveform, friends joining).
-- **Make your invite** (`invite.js`, `confetti.js`): visitors name their night and pick a DJ and a vibe; the card is drawn in the browser to download or share, with a confetti burst. Nothing is sent anywhere, the form never submits, and the invite carries no links.
+- **Opening** (`scenes.js`, `djs.js`): the photo changes every 5 seconds through six scenes, and the end of the sentence under the headline changes with it ("…while you're _dancing with friends_"). The three couples (a man and a woman, two men, two women) never follow each other. Below it, a card moves to the next DJ every 3 seconds while it is on screen. The card pauses under the pointer or keyboard focus and while anything plays, and stops once a visitor picks a DJ.
+- **DJs** (`djs.js`, `sound.js`): one DJ per genre: Rusty Cole (rock), Gigi Bloom (pop) and Vex Mercer (metalcore), each with an illustrated portrait, their own voice and an original song. "Hear" plays the DJ's intro and then their song; "Play the song" plays the song alone. A playing button reads "Stop playing". Choosing a DJ updates their name, quote, song and cover wherever the page shows them. These are the site's showcase DJs, separate from the app's presets.
+- **A DJ that talks** (`chat.js`, `conversations.js`): the example chat plays out once it scrolls into view, voiced by the chosen DJ. Suggested songs can be added with their + button, and the DJ answers.
+- **A quiet night for two** (`chat.js`, `conversations.js`): Ella, Kai and Velvet's nine messages appear over the photo 1.5 seconds apart, then fade away 5 seconds after the last.
+- Both chats replay from the same round button at their bottom-right corner.
 
-Without JavaScript the pages show the static room and DJ cards.
+Every song, band and person on the page is invented; no catalogue or Spotify data is used. Each track has one cover, used wherever it appears (`TRACKS` in `conversations.js`). The photos and portraits are AI-generated for this page.
+
+Reduced motion keeps everything still: the photo and DJ card stay put, and both chats show in full. Without JavaScript the page shows the first scene, the first DJ, the example room and queue, the start of the example chat and the whole quiet-night conversation.
 
 ### DJ intros and songs
 
-Each DJ has a spoken intro and an original song of just over 3 minutes, generated with ElevenLabs (leading silence trimmed) and kept as static files in `site/src/audio/` (`intros/` and `songs/`), listed in `site/src/js/audio-manifest.js`. "Turn it up" starts a run with the chosen DJ: they announce their song and it plays once, then the next DJ takes over (Rusty, Gigi, Vex, wrapping round), and the music stops after every DJ has played. Picking another DJ while the music is on starts a new run from them; "Hear" picks that DJ and does the same. The playing DJ's "Hear" button turns into a stop button, alongside "Turn it down" and "Stop the music". Without the files, the page falls back to a beat synthesised in the browser and typed lines. Vex's song, "Shatterline", is a supplied track (3 minutes 49 seconds) rather than one made by the generator, so regenerating songs with `--force` would replace it. Every song plays at the same loudness (-14 LUFS, before the master volume), and each DJ's loudest moment in their intro sits 4.5 LU above their song, so a DJ whose delivery swings from low lines to a shout isn't boosted until the shout drowns out the music. `npm run measure:loudness --workspace @encore/site` measures each file with ffmpeg (EBU R128: an intro's momentary maximum, a song's integrated loudness) and writes `src/js/loudness.js`, and the page sets each file's gain from it. Re-run it after adding or replacing audio; a test fails if a file has no measurement. The files themselves are not re-encoded.
+Each DJ has a spoken intro and an original song of just over 3 minutes, generated with ElevenLabs (leading silence trimmed) and kept as static files in `site/src/audio/` (`intros/` and `songs/`), listed in `site/src/js/audio-manifest.js`. A song plays once, then the buttons reset. Choosing another DJ stops whatever is playing. Without the files nothing plays: there is no synthesised fallback (owner, 29 December 2026). Vex's song, "Shatterline", is a supplied track (3 minutes 49 seconds) rather than one made by the generator, so regenerating songs with `--force` would replace it. Every song plays at the same loudness (-14 LUFS, before the master volume), and each DJ's loudest moment in their intro sits 4.5 LU above their song, so a DJ whose delivery swings from low lines to a shout isn't boosted until the shout drowns out the music. `npm run measure:loudness --workspace @encore/site` measures each file with ffmpeg (EBU R128: an intro's momentary maximum, a song's integrated loudness) and writes `src/js/loudness.js`, and the page sets each file's gain from it. Re-run it after adding or replacing audio; a test fails if a file has no measurement. The files themselves are not re-encoded.
 
 - The shipped files were made with Eleven v4 (intros) and Eleven Music v2.5 (songs, lyrics written by the model). The owner wrote the song prompts; they, the voices and the intro delivery tags are recorded in `scripts/audio-plan.mjs`. Rusty's and Gigi's lyrics were transcribed and checked before publishing, and their songs are re-encoded to 128 kbps with metadata stripped (about 3 MB each). Vex's song is shipped as supplied: 192 kbps, about 5.5 MB, with ElevenLabs' content credentials (C2PA) kept. Vex's intro was regenerated on 29 December 2026 to name "Shatterline" (the song was first called "Still Here"), keeping the shouted "Let's go!". Vex's song starts under that shout, so its blast beats land 0.3 s after it (`src/js/cues.js`); re-measure the cue if either file changes. "Shatterline" also plays 21% louder (10%, then another 10%) than the loudness match gives (`src/js/trims.js`), so Vex's shout sits about 2.8 LU above it rather than 4.5.
 - To make them again with your own key: `ELEVENLABS_API_KEY=... npm run generate:audio --workspace @encore/site`, or put the key in the root `.env`. Add `--dry-run` to see what it would make, `--only intros` or `--only songs`, and `--force` to replace existing files. Override a voice with `ENCORE_VOICE_RUSTY`, `ENCORE_VOICE_GIGI` or `ENCORE_VOICE_VEX`, and the models with `ELEVENLABS_TTS_MODEL` and `ELEVENLABS_MUSIC_MODEL`. The key is never written to disk or logged.
-- The ElevenLabs plan used (Creator) allows commercial use of the generated speech and music. Reduced motion keeps everything still, pointer effects are for mice and trackpads only, and the glow pauses while off screen.
+- The ElevenLabs plan used (Creator) allows commercial use of the generated speech and music.
 
 ## Publishing
 

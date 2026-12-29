@@ -47,5 +47,5 @@ test('the page lists the scenes in order, opening on the first one and its line'
   assert.match(images[0], /class="on"/)
   for (const tag of images.slice(1)) assert.match(tag, /aria-hidden="true"/)
   assert.ok(html.includes(`data-scene-line>${SCENES[0].line}</`), 'the first line is in the page')
-  assert.ok(html.includes('then keeps the music going, while you’re'))
+  assert.ok(html.replace(/\s+/g, ' ').includes('then keeps the music going, while you’re'))
 })
