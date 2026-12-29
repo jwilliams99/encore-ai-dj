@@ -95,3 +95,13 @@ test('the British Vex tells you to put your pint down', () => {
   )
   for (const accent of ['au', 'us']) assert.doesNotMatch(vex.intro[accent], /pint/)
 })
+
+// The American touch, from the pop DJ (owner direction, 29 December 2026).
+test('the American Gigi stops everything for her favorite song', () => {
+  const gigi = DJS.find((dj) => dj.id === 'gigi')
+  assert.match(
+    gigi.intro.us,
+    /^Oh my God, like, stop everything\. This is literally my favorite song right now\./,
+  )
+  for (const accent of ['au', 'uk']) assert.doesNotMatch(gigi.intro[accent], /Oh my God/)
+})
