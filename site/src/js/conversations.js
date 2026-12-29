@@ -62,6 +62,9 @@ export const QUIET_CHAT = [
   { who: 'Velvet', dj: true, text: 'One more time, just for you two. 🎶' },
 ]
 
+// Red-first stub.
+export const addReply = () => ''
+
 // The quiet conversation: a message every 1.5 seconds, fading away 5 seconds
 // after the last (owner direction, 29 December 2026).
 export const MESSAGE_FIRST_MS = 500

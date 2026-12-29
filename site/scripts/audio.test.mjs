@@ -26,14 +26,21 @@ test('every DJ has a spoken intro in every accent and a full-length song, served
 test('each DJ introduces their own song by name', () => {
   for (const dj of DJS) {
     assert.ok(dj.song.title, `${dj.name} has a song`)
-    assert.ok(dj.intro.includes(dj.name), `${dj.name} says their name`)
-    assert.ok(dj.intro.includes(dj.song.title), `${dj.name} names "${dj.song.title}"`)
+    for (const { id } of ACCENTS) {
+      assert.ok(dj.intro[id].includes(dj.name), `${dj.name} (${id}) says their name`)
+      assert.ok(dj.intro[id].includes(dj.song.title), `${dj.name} (${id}) names "${dj.song.title}"`)
+    }
   }
 })
 
 test('the audio plan speaks each intro in its own voice and records the song prompts', () => {
   const plan = audioPlan()
-  assert.ok(plan.intros.every((intro) => intro.text === DJS.find((dj) => dj.id === intro.dj).intro))
+  assert.ok(
+    plan.intros.every(
+      (intro) => intro.text === DJS.find((dj) => dj.id === intro.dj).intro[intro.accent],
+    ),
+    'each accent speaks its own lines',
+  )
   // Each accent speaks every intro, each in its own voice.
   for (const { id: accent } of ACCENTS) {
     const intros = plan.intros.filter((intro) => intro.accent === accent)

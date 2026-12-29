@@ -1,0 +1,75 @@
+// The DJs' lines follow the accent flag: local language for each accent, UK
+// grammar and spelling for the Australian and British flags, American for
+// the US flag (owner direction, 29 December 2026).
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { ACCENTS, DEFAULT_ACCENT } from '../src/js/accents.js'
+import { addReply, partyChat } from '../src/js/conversations.js'
+import { DJS } from '../src/js/djs.js'
+
+const home = readFileSync(new URL('../src/pages/home.html', import.meta.url), 'utf8')
+const UK_SPELLING = /\b(colour|favourite|neighbour|apologi[sz]e|organis|realis|mum)\w*/i
+const US_SPELLING = /\b(color|favorite|neighbor|organiz|realiz|mom)\w*/i
+
+const djLines = (dj, accent) => [
+  dj.intro[accent],
+  dj.said[accent],
+  ...partyChat(dj, accent)
+    .filter((m) => m.dj)
+    .map((m) => m.text),
+  addReply(accent, 'Open Windows'),
+]
+
+test('every DJ has an intro and a quote for every accent', () => {
+  for (const dj of DJS)
+    for (const { id } of ACCENTS) {
+      assert.ok(dj.intro[id]?.includes(dj.name), `${dj.name} (${id}) says their name`)
+      assert.ok(dj.intro[id].includes(dj.song.title), `${dj.name} (${id}) names their song`)
+      assert.ok(dj.said[id], `${dj.name} (${id}) has a quote`)
+    }
+})
+
+test('Vex still shouts “Let’s go!” in every accent, so his song lands under it', () => {
+  const vex = DJS.find((dj) => dj.id === 'vex')
+  for (const { id } of ACCENTS) assert.match(vex.intro[id], /Let’s go!$/, id)
+})
+
+test('the lines are tailored to each accent', () => {
+  for (const dj of DJS) {
+    assert.notEqual(dj.intro.au, dj.intro.uk, `${dj.name}: Australian and British intros differ`)
+  }
+  const chat = (accent) =>
+    partyChat(DJS[0], accent)
+      .map((m) => m.text)
+      .join(' ')
+  assert.notEqual(chat('au'), chat('uk'))
+  assert.notEqual(chat('uk'), chat('us'))
+  assert.notEqual(addReply('uk', 'X'), addReply('us', 'X'))
+})
+
+test('the US flag uses American grammar; the others use UK grammar', () => {
+  const rusty = DJS.find((dj) => dj.id === 'rusty')
+  assert.match(rusty.said.us, /doesn’t have/)
+  for (const accent of ['au', 'uk']) assert.match(rusty.said[accent], /hasn’t got/)
+  for (const dj of DJS) {
+    for (const line of djLines(dj, 'us')) assert.doesNotMatch(line, UK_SPELLING, `US: ${line}`)
+    for (const accent of ['au', 'uk'])
+      for (const line of djLines(dj, accent))
+        assert.doesNotMatch(line, US_SPELLING, `${accent}: ${line}`)
+  }
+})
+
+test('the chat and the add reply name their song or track in every accent', () => {
+  for (const dj of DJS)
+    for (const { id } of ACCENTS) {
+      assert.ok(partyChat(dj, id)[0].text.includes(dj.song.title), `${dj.name} (${id})`)
+      assert.ok(addReply(id, 'Open Windows').includes('“Open Windows”'), id)
+    }
+})
+
+test('without JavaScript the page shows the default accent’s lines', () => {
+  const [first] = DJS
+  assert.ok(home.includes(`data-dj-said>${first.said[DEFAULT_ACCENT]}<`))
+  assert.ok(home.includes(partyChat(first, DEFAULT_ACCENT)[0].text))
+})
