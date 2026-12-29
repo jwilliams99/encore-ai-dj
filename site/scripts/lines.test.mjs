@@ -84,3 +84,14 @@ test('the Australian Rusty answers a request with “No worries, mate”', () =>
   )
   for (const accent of ['uk', 'us']) assert.doesNotMatch(rusty.intro[accent], /No worries/)
 })
+
+// A pint is the British touch, from the Scouse DJ (owner direction,
+// 29 December 2026).
+test('the British Vex tells you to put your pint down', () => {
+  const vex = DJS.find((dj) => dj.id === 'vex')
+  assert.match(
+    vex.intro.uk,
+    /Right, put your pint down, lad\. You’re gonna want to belt this one out\./,
+  )
+  for (const accent of ['au', 'us']) assert.doesNotMatch(vex.intro[accent], /pint/)
+})
