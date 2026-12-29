@@ -20,3 +20,7 @@ export const LOUDNESS_TARGET_LUFS = -14
 // The gain that brings a file measured at `lufs` to the target.
 export const gainFor = (lufs) =>
   typeof lufs === 'number' ? 10 ** ((LOUDNESS_TARGET_LUFS - lufs) / 20) : 1
+
+// How far each intro's loudest moment sits above its song's loudness. Chosen
+// so Rusty's and Gigi's voices stay where the owner liked them.
+export const VOICE_PEAK_ABOVE_SONG_LU = 4.5

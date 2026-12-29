@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createSound } from '../src/js/sound.js'
 import { AUDIO } from '../src/js/audio-manifest.js'
-import { LOUDNESS, LOUDNESS_TARGET_LUFS } from '../src/js/loudness.js'
+import { LOUDNESS, LOUDNESS_TARGET_LUFS, VOICE_PEAK_ABOVE_SONG_LU } from '../src/js/loudness.js'
 
 // Just enough of the browser's audio to see what plays, and in what order.
 const played = []
@@ -167,7 +167,11 @@ test('a song that ends after the music was stopped does not move the run on', as
 // Loudness a file reaches through its gain, in LUFS.
 const heardAt = (lufs, gain) => lufs + 20 * Math.log10(gain)
 
-test('each DJ is as loud as their song (owner direction, 28 December 2026)', async () => {
+// Intros are measured by their loudest moment (EBU R128 momentary maximum),
+// songs by their integrated loudness (owner direction, 29 December 2026): a
+// DJ whose delivery swings from low lines to a shout isn't boosted until the
+// shout towers over the music.
+test('each DJ’s loudest moment sits the same amount above their song', async () => {
   const { sound, playing } = setup()
   for (const dj of [rusty, vex]) {
     await (dj === rusty ? sound.start(dj) : sound.setDj(dj))
@@ -177,8 +181,8 @@ test('each DJ is as loud as their song (owner direction, 28 December 2026)', asy
     const song = playing(`/songs/${dj.id}.mp3`)
     const music = heardAt(LOUDNESS.songs[dj.id], gainOf.get(song).gain.value)
     assert.ok(
-      Math.abs(voice - LOUDNESS_TARGET_LUFS) < 0.1,
-      `${dj.id}'s voice at ${voice.toFixed(1)} LUFS`,
+      Math.abs(voice - (LOUDNESS_TARGET_LUFS + VOICE_PEAK_ABOVE_SONG_LU)) < 0.1,
+      `${dj.id}'s loudest moment at ${voice.toFixed(1)} LUFS`,
     )
     assert.ok(
       Math.abs(music - LOUDNESS_TARGET_LUFS) < 0.1,
