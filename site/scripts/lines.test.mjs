@@ -79,7 +79,7 @@ test('the Australian Rusty speaks the owner’s servo line', () => {
   const rusty = DJS.find((dj) => dj.id === 'rusty')
   assert.equal(
     rusty.intro.au,
-    'G’day, night owls. Rusty Cole here. First heard this one on the way to the servo. Sat in the bloody car park till it finished. Go on, turn it up. This is “Gasoline Hearts”!',
+    'G’day, night owls. Rusty Cole here. First heard this one on the way to the servo. Sat in the bloody car till it finished. Go on, turn it up, you know you want to. This is “Gasoline Hearts”!',
   )
 })
 
