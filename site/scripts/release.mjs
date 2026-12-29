@@ -10,8 +10,8 @@
 //   stage   the live (previous) site plus the new fingerprinted files. Pages
 //           are unchanged, so nothing asks for the new files yet.
 //   wait    until hitsbyencore.com serves every new file correctly. The probe
-//           adds a query string, so it has its own cache key and can't store a
-//           bad answer under the real one.
+//           adds a query string, so it never touches the real cache key; each
+//           attempt uses a fresh one, since the edge caches probe answers too.
 //   final   the new site plus the previous fingerprinted files, so pages that
 //           are already open keep loading theirs.
 //   verify  every file, as visitors will fetch it; fails the job if any is
@@ -85,7 +85,10 @@ export async function until({ dist, base, probe, attempts, fetch, sleep: pause =
   const files = await fingerprintedFiles(dist)
   let problems = []
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    problems = await checkServed({ base, files, probe, fetch })
+    // A fresh probe address each attempt: the edge caches the probe's address
+    // too, so an attempt that arrives too early must not decide the next.
+    const attemptProbe = probe && `${probe}-${attempt}`
+    problems = await checkServed({ base, files, probe: attemptProbe, fetch })
     if (problems.length === 0) {
       console.log(`All ${files.length} files are served correctly from ${base}.`)
       return

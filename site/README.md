@@ -49,7 +49,7 @@ The build gives every script, stylesheet, image and audio file a content-hashed 
 Production publishes in two steps (`site/scripts/release.mjs`), because #365 went live with its pages a moment before its files: the old site answered the new file names with its home page, the edge kept that for a year, and the live page lost its styles and script. Now:
 
 1. **Step one** publishes the live pages (built from the previous revision) with the new files beside them. Nothing asks for the new files yet.
-2. The workflow **waits** until hitsbyencore.com serves every new file with the right content type. Its probe adds a query string, so it has its own cache key and can't store a bad answer.
+2. The workflow **waits** until hitsbyencore.com serves every new file with the right content type. Its probe adds a query string, so it never touches the real cache key, and each attempt uses a fresh one, since the edge caches probe answers too.
 3. **Step two** publishes the new pages, keeping the previous files for pages already open.
 4. The workflow **checks every file** as visitors fetch it, and fails if any is missing or of the wrong type.
 

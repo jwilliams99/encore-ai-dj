@@ -107,7 +107,7 @@ test('a file answered with a page, or missing, is reported', async () => {
   )
 })
 
-test('probing before the switch uses its own cache key, so it can’t store a bad answer', async () => {
+test('probing before the switch never touches the real cache key', async () => {
   fakeFetch.seen = []
   await checkServed({
     base: 'https://hitsbyencore.com',
