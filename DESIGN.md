@@ -48,6 +48,7 @@ The owner chose this direction from three drafts and refined it on a local previ
 - **Cards and buttons:** rounded cards (1.25 to 1.75 rem) that overlap their photo; pill buttons; one round replay button (2.75 rem, circle arrow) at the bottom right of both chats.
 - **Album covers:** every track shown has a generated square cover, the same one wherever the track appears.
 - **Motion:** photo crossfade 900 ms, sentence fade 300 ms, DJ card swap 350 ms, messages 1.5 s apart. No decoration-only motion. Reduced motion keeps everything still and shows both chats in full.
+- **Header:** the logo, accent flags and menu stay at the top of the screen while the page scrolls underneath (owner, 29 December 2026). On the home page the bar is translucent aubergine with a blur, so the cream text reads over the photo and every band; on other pages it is cream with a faint bottom line. Links within the page stop below it (`--header-height`).
 - **Accent flags:** three small flags (28 × 18 px in 44 px buttons) in the home page header, before the links: Australia, United Kingdom, United States. The chosen one is fully opaque with an amber ring; the others are dimmed.
 - **Breakpoint:** one, at 860 px.
 - **Supporting pages:** same header, footer, fonts and colours on cream, in a single readable column.

@@ -41,11 +41,19 @@
   --amber-hover: #ffc977;
   --ink-muted: #5b4a6b;
   --gutter: clamp(1.25rem, 4vw, 3.5rem);
+  /* The header's height: links within the page stop below it. */
+  --header-height: 4.75rem;
   --band-pad: clamp(4.5rem, 10vw, 9rem) clamp(1.25rem, 5vw, 5rem);
   font-family: Figtree, system-ui, sans-serif;
   color: var(--aubergine);
   background: var(--cream);
 }
+/* The header stays at the top of the screen, so a link within the page
+   stops below it, not behind it. */
+html {
+  scroll-padding-top: var(--header-height);
+}
+
 /* Each DJ's colours (djs.js), used by the DJ section. */
 html[data-dj='rusty'] {
   --dj: #ff6b35;
@@ -100,7 +108,8 @@ figure {
 }
 .skip-link {
   position: absolute;
-  z-index: 10;
+  /* Above the header, which stays at the top. */
+  z-index: 30;
   left: 1rem;
   top: -4rem;
   padding: 0.75rem 1rem;
@@ -114,13 +123,19 @@ figure {
 }
 
 /* ---- Header */
+/* The logo, accent flags and menu stay at the top of the screen while the
+   page scrolls underneath (owner direction, 29 December 2026). */
 .site-header {
-  position: relative;
-  z-index: 3;
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1.5rem var(--gutter);
+  min-height: var(--header-height);
+  padding: 0.75rem var(--gutter);
+  background: var(--cream);
+  box-shadow: 0 1px 0 rgb(28 16 41 / 0.08);
 }
 .brand-link img {
   width: 8.5rem;
@@ -185,11 +200,15 @@ figure {
   box-shadow: 0 0 0 2px var(--amber);
 }
 
-/* On the home page the header sits on the opening photo. */
+/* On the home page the header sits over the opening photo and the bands
+   below it, on a blurred aubergine bar that the cream text reads on. */
 .page-home .site-header {
-  position: absolute;
+  position: fixed;
   inset: 0 0 auto;
   color: var(--cream);
+  background: rgb(28 16 41 / 0.6);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: none;
 }
 .page-home .logo-on-light {
   display: none;
