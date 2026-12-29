@@ -3,9 +3,9 @@
 // loudness. Edit the audio, then re-run it.
 export const LOUDNESS = {
   intros: {
-    rusty: -14.7,
-    gigi: -17.1,
-    vex: -16.3,
+    rusty: -15.1,
+    gigi: -13.3,
+    vex: -13,
   },
   songs: {
     rusty: -10.7,

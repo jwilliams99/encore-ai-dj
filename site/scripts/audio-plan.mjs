@@ -6,10 +6,11 @@
 import { DJS } from '../src/js/djs.js'
 
 // Override a DJ's voice with ENCORE_VOICE_RUSTY, ENCORE_VOICE_GIGI or ENCORE_VOICE_VEX.
+// Australian voices (owner direction, 29 December 2026).
 export const VOICE_IDS = {
-  rusty: 'f5gk6ENs9vgDBvfkTj7e', // J Thomas: warm, raspy and real
-  gigi: '3TqYuWIf6SxDVdowChge', // Gia: upbeat host
-  vex: '5OIl3MClvHTQsNIdLybn', // Dean: low, raspy, dark
+  rusty: '7AJyv0vI6pBx5JTb9p6C', // Charlie: upbeat Australian bloke
+  gigi: 'sx8pHRzXdQfuUYPGFK7X', // Anna: vibrant young Australian
+  vex: 'DwI0NZuZgKu8SNwnpa1x', // Russo: deep, serious Australian
 }
 
 // Delivery directions for the intros (Eleven v4 audio tags).
