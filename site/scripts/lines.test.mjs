@@ -73,3 +73,14 @@ test('without JavaScript the page shows the default accent’s lines', () => {
   assert.ok(home.includes(`data-dj-said>${first.said[DEFAULT_ACCENT]}<`))
   assert.ok(home.includes(partyChat(first, DEFAULT_ACCENT)[0].text))
 })
+
+// "No worries" answers a request, so Rusty says it as if answering one
+// (owner direction, 29 December 2026).
+test('the Australian Rusty answers a request with “No worries, mate”', () => {
+  const rusty = DJS.find((dj) => dj.id === 'rusty')
+  assert.match(
+    rusty.intro.au,
+    /Something to get everyone on their feet\? No worries, mate\. Leave it with me\./,
+  )
+  for (const accent of ['uk', 'us']) assert.doesNotMatch(rusty.intro[accent], /No worries/)
+})
