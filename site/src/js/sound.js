@@ -6,17 +6,24 @@
 // once; onSongEnd hears when it finishes, so the page can hand over to the next
 // DJ. level() feeds the glow and the page's pulse.
 
+import { songGain, voiceGain as voiceGainFor } from './loudness.js'
+
 const LOOKAHEAD_S = 0.12
 const SCHEDULE_EVERY_MS = 25
 const MASTER_VOLUME = 0.22
-const TRACK_VOLUME = 0.8
-// DJ announcements are boosted so every intro is heard over the mix: 10%,
-// then a further 20% on top (owner direction, 28 December 2026).
-const VOICE_VOLUME = 1.32
 
 const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12)
 
-export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } = {}) {
+// Each intro and song plays through its own gain, set from its measured
+// loudness (loudness.js), so every song plays equally loud and each DJ's
+// loudest moment sits the same amount above their song. Gains above
+// 1 are safe: they come before the master volume.
+export function createSound({
+  tracks = {},
+  intros = {},
+  loudness = { intros: {}, songs: {} },
+  onSongEnd = () => {},
+} = {}) {
   let context = null
   let master = null
   let analyser = null
@@ -28,6 +35,7 @@ export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } =
   let beat = 0
   let track = null
   let trackGain = null
+  let voiceGain = null
   let musicBus = null
   let announcer = null
   // Bumped by every announcement and stop, so a stale one never carries on.
@@ -108,6 +116,7 @@ export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } =
     const url = tracks[dj.id]
     if (url) {
       if (!track.src.endsWith(url)) track.src = url
+      trackGain.gain.value = songGain(loudness.songs[dj.id])
       track.currentTime = 0
       try {
         await track.play()
@@ -137,6 +146,7 @@ export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } =
     const url = intros[dj.id]
     if (url) {
       announcer.src = url
+      voiceGain.gain.value = voiceGainFor(loudness.intros[dj.id])
       announcer.currentTime = 0
       const finished = spoken()
       try {
@@ -179,12 +189,10 @@ export function createSound({ tracks = {}, intros = {}, onSongEnd = () => {} } =
           if (playing) onSongEnd(dj)
         })
         trackGain = context.createGain()
-        trackGain.gain.value = TRACK_VOLUME
         context.createMediaElementSource(track).connect(trackGain).connect(musicBus)
         announcer = new Audio()
         announcer.preload = 'none'
-        const voiceGain = context.createGain()
-        voiceGain.gain.value = VOICE_VOLUME
+        voiceGain = context.createGain()
         context.createMediaElementSource(announcer).connect(voiceGain).connect(master)
       }
       await context.resume()

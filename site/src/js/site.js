@@ -9,6 +9,7 @@ import { mountInvite } from './invite.js'
 import { mountParty } from './party-view.js'
 import { SCENES } from './scenes.js'
 import { createSound } from './sound.js'
+import { LOUDNESS } from './loudness.js'
 import { mountStory } from './story.js'
 
 const TYPE_MS = 22
@@ -29,6 +30,7 @@ const startRun = (first) => {
 const sound = createSound({
   tracks: AUDIO.songs,
   intros: AUDIO.intros,
+  loudness: LOUDNESS,
   onSongEnd: () => {
     const next = upNext.shift()
     if (next) choose(next, { rotating: true })
