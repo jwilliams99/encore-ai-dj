@@ -74,6 +74,15 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Requires re-approval: no
   - Re-approved by: n/a
   - Re-approved date: n/a
+- Date: 2026-12-30 12:10 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: two changes, both from the independent review of PR #370. (1) Bug fix, a behaviour change: a pause or resume result that arrives after Stop and a new start used to pause or resume the new song (issue #371; the old code did the same). The `toggled` event now carries the playback request and is rejected as stale. (2) P13.1's wording now matches what was built: no `useReducer` (the machine runs through `use-machine.ts`), both counters carried on the state, and "Stop while the DJ chooses" in place of "Stop during announcing" (issue #372).
+  - Reason: the review found the race and the stale wording before MU2 copies the pattern.
+  - Impact: MU1 only. Acceptance criteria are unchanged.
+  - Remedy: Verified by the red test in the PR and the full gates.
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
 
 ## Agent work queue
 
@@ -92,14 +101,14 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 - Step: P13.1
   Status: 🔎 Under Review
   Implementation action:
-  - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'announcing' | 'loading' | 'playing' | 'paused' | 'stopped' | 'finished'` and the song it applies to.
+  - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'loading' | 'playing' | 'paused'` and the song it applies to (amended 30 December 2026; see Deviations).
   - Fold in `expectedPaused` (`ui/app/page.tsx:329`) as the transport's pending command, so an outside pause or resume is "a state change the transport did not ask for".
-  - Replace `playing`, `paused`, `transportReady`, `openerBusy` and `isAnnouncing` (`page.tsx:187, 194, 273, 296, 297`) with one `useReducer`, and derive the button labels from `phase`.
-  - Keep `queueGeneration` (`:303`) as the cancellation token, now carried on the state, so a stale async result is rejected by `transition` rather than by checks at each call site.
+  - Replace `playing`, `paused`, `transportReady`, `openerBusy` and `isAnnouncing` (`page.tsx:187, 194, 273, 296, 297`) with one machine, run in the page by `ui/app/use-machine.ts`, and derive the button labels from `phase`.
+  - Carry `queueGeneration` (`:303`) and `playbackGeneration` (`:371`) on the state as `generation` and `request`, so a stale start or pause result is rejected by `transition` rather than by checks at each call site.
   - `external.ts` reads the expected command from the state.
     Verification action:
   - Characterisation: the existing e2e transport assertions and `transport.test.ts` pass unchanged before and after.
-  - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop during `announcing`, an outside pause while `playing`, and a stale generation ignored.
+  - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop while the DJ chooses, an outside pause while `playing`, a stale generation ignored, and a pause result from before a Stop rejected for the next song.
   - `npm run check` and `npm run test:e2e`.
     Evidence: PR #370 (open). Red `1f21b26`: 13 of 15 failed on assertions. At `81e3fa0`, `npm run check` gave 727 tests, 0 failures, and `npm run test:e2e` passed. Not yet merged.
 
