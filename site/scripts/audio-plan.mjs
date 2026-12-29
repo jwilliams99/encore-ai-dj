@@ -83,7 +83,7 @@ Keep the lyrics honest about the difficult return. The victory is showing up and
 const plain = (text) => text.replace(/[“”]/g, '"').replace(/’/g, "'")
 const spoken = (dj, accent) => {
   const tags = INTRO_TAGS[accent][dj.id] ?? {}
-  let text = dj.intro
+  let text = dj.intro[accent]
   for (const [words, tagged] of Object.entries(tags.also ?? {})) text = text.replace(words, tagged)
   if (tags.shout) text = text.replace(tags.shout, `[shouting] ${tags.shout}`)
   return `${tags.before ?? ''}${plain(text)}`
@@ -98,7 +98,7 @@ export const audioPlan = (env = {}) => ({
       voiceId:
         env[`ENCORE_VOICE_${accent.toUpperCase()}_${dj.id.toUpperCase()}`] ||
         VOICE_IDS[accent][dj.id],
-      text: dj.intro,
+      text: dj.intro[accent],
       spoken: spoken(dj, accent),
     })),
   ),

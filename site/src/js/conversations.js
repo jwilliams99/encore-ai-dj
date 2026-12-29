@@ -31,21 +31,45 @@ export const TRACKS = {
 }
 
 // "A DJ that talks": the room's chat at Friday at Sam's, voiced by whichever
-// DJ is chosen. The + buttons on suggested songs work, as in the app.
-export const partyChat = (dj) => [
+// DJ is chosen, in the chosen accent's local language. The + buttons on
+// suggested songs work, as in the app.
+const DJ_SAYS = {
+  au: {
+    chorus: 'Too easy. Three for the chorus crowd:',
+    thanks: 'Good onya, Theo. It plays right after Mia’s request.',
+    added: 'Beauty',
+  },
+  uk: {
+    chorus: 'Easy peasy. Three for the chorus crowd:',
+    thanks: 'Nice one, Theo. It’s on right after Mia’s request.',
+    added: 'Lovely',
+  },
+  us: {
+    chorus: 'Easy. Three for the sing-along crowd:',
+    thanks: 'Great call, Theo. It plays right after Mia’s request.',
+    added: 'Nice',
+  },
+}
+const says = (accent) => DJ_SAYS[accent] ?? DJ_SAYS.au
+
+export const partyChat = (dj, accent) => [
   { dj: true, text: `That was “${dj.song.title}”. Mia’s request is up next.` },
   { who: 'Mia', text: 'Can we get something everyone can sing along to?' },
   {
     dj: true,
-    text: 'Easy. Three for the chorus crowd:',
+    text: says(accent).chorus,
     songs: ['open-windows', 'highway-choir', 'say-it-twice'],
   },
   { who: 'Theo', text: 'Open Windows!! 🙌' },
   { system: 'Theo added “Open Windows” to Coming up' },
-  { dj: true, text: 'Good call, Theo. It plays right after Mia’s request.' },
+  { dj: true, text: says(accent).thanks },
   { cover: 'say-it-twice-neon-harbour' },
   { who: 'Priya', text: 'this DJ is better than my brother 😂' },
 ]
+
+// The DJ's answer when a visitor adds a suggested song.
+export const addReply = (accent, title) =>
+  `${says(accent).added}. Requests go first, so “${title}” won’t be long.`
 
 // "Or a quiet night for two": Ella, Kai and Velvet, the soul DJ they made
 // (owner's script, 29 December 2026). Also written into home.html, so the
@@ -61,9 +85,6 @@ export const QUIET_CHAT = [
   { who: 'Ella', text: 'Always. ❤️' },
   { who: 'Velvet', dj: true, text: 'One more time, just for you two. 🎶' },
 ]
-
-// Red-first stub.
-export const addReply = () => ''
 
 // The quiet conversation: a message every 1.5 seconds, fading away 5 seconds
 // after the last (owner direction, 29 December 2026).

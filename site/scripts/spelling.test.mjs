@@ -34,8 +34,8 @@ test('the page language follows the flag', () => {
 })
 
 test('every UK word on the home page sits in text that switches', () => {
-  // Visible text and alt text, without file paths.
-  const readable = home.replace(/src="[^"]*"/g, '')
+  // Visible text and alt text, without file paths or data values (track slugs).
+  const readable = home.replace(/(src|data-[\w-]+)="[^"]*"/g, '')
   const marked = [
     ...readable.matchAll(/<(\w+)[^>]*data-localise[^>]*>([\s\S]*?)<\/\1>/g),
     ...readable.matchAll(

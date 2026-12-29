@@ -7,7 +7,7 @@
 // its own moment (measured 29 December 2026); re-measure if a take changes.
 const VEX_BLAST_BEATS_S = 1.02
 const AFTER_SHOUT_S = 0.3
-const VEX_SHOUT_ENDS_S = { us: 8.65, au: 8.6, uk: 7.95 }
+const VEX_SHOUT_ENDS_S = { us: 8.65, au: 8.55, uk: 9.05 }
 const vexCue = (shoutEnds) => shoutEnds + AFTER_SHOUT_S - VEX_BLAST_BEATS_S
 
 export const SONG_CUES = {
