@@ -44,7 +44,7 @@ export type TransportEvent =
   | { type: 'failed'; request: number }
   | { type: 'handover'; trackId: string; playing: boolean; controllable: boolean }
   | { type: 'toggle' }
-  | { type: 'toggled'; paused: boolean | null }
+  | { type: 'toggled'; request: number; paused: boolean | null }
   | { type: 'reported'; paused: boolean }
   | { type: 'supersede' }
 

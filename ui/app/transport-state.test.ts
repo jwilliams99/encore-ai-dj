@@ -33,7 +33,7 @@ const events: Record<TransportEvent['type'], TransportEvent> = {
   failed: { type: 'failed', request: 7 },
   handover: { type: 'handover', trackId: 'b', playing: true, controllable: true },
   toggle: { type: 'toggle' },
-  toggled: { type: 'toggled', paused: true },
+  toggled: { type: 'toggled', request: 7, paused: true },
   reported: { type: 'reported', paused: true },
   supersede: { type: 'supersede' },
 }
@@ -191,7 +191,7 @@ test('stopping while the DJ chooses keeps choosing; only the opener ends it', ()
 test('a pause Encore asks for is expected, so it isn’t reported as an outside pause', () => {
   const { state: asked } = transition(states.playing, { type: 'toggle' })
   assert.equal(expectedPaused(asked), true)
-  const { state: done } = transition(asked, { type: 'toggled', paused: true })
+  const { state: done } = transition(asked, { type: 'toggled', request: 7, paused: true })
   assert.equal(done.phase, 'paused')
   assert.equal(expectedPaused(done), true, 'still expected until the player reports it')
   const { state: seen } = transition(done, { type: 'reported', paused: true })
@@ -206,7 +206,7 @@ test('a resume Encore asks for is expected as not paused', () => {
 test('a control that failed or can’t be used expects nothing and changes nothing', () => {
   const { state: asked } = transition(states.playing, { type: 'toggle' })
   for (const paused of [false, null]) {
-    const { state } = transition(asked, { type: 'toggled', paused })
+    const { state } = transition(asked, { type: 'toggled', request: 7, paused })
     assert.equal(state.phase, 'playing')
     assert.equal(expectedPaused(state), null)
   }
@@ -265,4 +265,22 @@ test('the view gives the labels the controls use', () => {
     choosing: false,
   })
   assert.equal(transportView(states.choosing).choosing, true)
+})
+
+// Review of #370 (issue #371): a pause or resume that resolves after Stop and
+// a new start must not pause the new song.
+test('a pause result from before a stop is stale for the next song', () => {
+  const asked = transition(states.playing, { type: 'toggle' }).state
+  const stopped = transition(asked, { type: 'stop' }).state
+  const loading = transition(stopped, { type: 'start', trackId: 'b' }).state
+  const playing = transition(loading, {
+    type: 'started',
+    request: stopped.request,
+    trackId: 'b',
+    playing: true,
+    controllable: true,
+  }).state
+  const late = transition(playing, { type: 'toggled', request: base.request, paused: true })
+  assert.equal(late.rejected?.reason, 'stale')
+  assert.equal(late.state.phase, 'playing')
 })
