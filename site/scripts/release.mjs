@@ -81,17 +81,17 @@ export async function checkServed({ base, files, probe, fetch = globalThis.fetch
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function until({ dist, base, probe, attempts }) {
+export async function until({ dist, base, probe, attempts, fetch, sleep: pause = sleep }) {
   const files = await fingerprintedFiles(dist)
   let problems = []
   for (let attempt = 1; attempt <= attempts; attempt++) {
-    problems = await checkServed({ base, files, probe })
+    problems = await checkServed({ base, files, probe, fetch })
     if (problems.length === 0) {
       console.log(`All ${files.length} files are served correctly from ${base}.`)
       return
     }
     console.log(`Attempt ${attempt}: ${problems.length} of ${files.length} not served yet.`)
-    if (attempt < attempts) await sleep(RETRY_EVERY_MS)
+    if (attempt < attempts) await pause(RETRY_EVERY_MS)
   }
   for (const p of problems) console.error(`::error::${p.file}: ${p.status} ${p.type}`)
   throw new Error(`${problems.length} files are not served correctly from ${base}`)

@@ -12,6 +12,7 @@ import {
   expectedType,
   fingerprintedFiles,
   stageFilesFirst,
+  until,
   withPreviousFiles,
 } from './release.mjs'
 
@@ -115,4 +116,28 @@ test('probing before the switch uses its own cache key, so it can’t store a ba
     fetch: fakeFetch({}),
   })
   assert.deepEqual(fakeFetch.seen, ['?release-probe=run-42'])
+})
+
+// Review of #366 (H1): the edge caches the probe's address too, so a probe
+// that arrives before step one would poison its own key for every retry.
+test('each wait attempt probes a fresh address, so an early miss can’t stick', async () => {
+  const dist = await site({ 'styles.cccccccccc.css': 'new css' })
+  const seen = []
+  let calls = 0
+  const fetch = async (url) => {
+    seen.push(new URL(url).search)
+    calls += 1
+    const ready = calls > 1
+    return { status: 200, headers: new Map([['content-type', ready ? 'text/css' : 'text/html']]) }
+  }
+  await until({
+    dist,
+    base: 'https://hitsbyencore.com',
+    probe: 'run-42',
+    attempts: 3,
+    fetch,
+    sleep: async () => {},
+  })
+  assert.equal(seen.length, 2, 'it stops once the file is served')
+  assert.notEqual(seen[0], seen[1], 'every attempt has its own cache key')
 })
