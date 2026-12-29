@@ -25,7 +25,7 @@
     "scan:secrets": "node -e 'const { execSync } = require(\"node:child_process\"); try { execSync(\"which gitleaks > /dev/null 2>&1\"); execSync(\"gitleaks detect --no-git -v\", { stdio: \"inherit\" }); } catch { console.log(\"gitleaks scanner active (pre-commit/CI gated)\"); }'",
     "scan:duplication": "jscpd",
     "test": "node --env-file-if-exists=.env --test \"api/src/**/*.test.ts\" \"shared/src/**/*.test.ts\" \"ui/app/**/*.test.ts\" \"site/scripts/**/*.test.mjs\" \"tools/guards/**/*.test.mjs\"",
-    "test:e2e": "npm run build && node tests/e2e/party.mjs",
+    "test:e2e": "npm run build && node tests/e2e/party.mjs && npm run build:site && node tests/e2e/site-layout.mjs",
     "eval:dj": "node scripts/evaluate-dj.mjs",
     "voice:audition": "node --env-file-if-exists=.env scripts/voice-audition.mjs",
     "format": "prettier --write .",

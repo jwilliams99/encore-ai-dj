@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { launchBrowser } from './browser.mjs'
 import { createAuth } from '../../api/src/auth.ts'
 import { createApi } from '../../api/src/api.ts'
 import { createEncoreServer } from '../../api/src/http.ts'
@@ -699,43 +698,6 @@ function installMockSpotifySdk() {
     }
   }
   window.Spotify = { Player: MockSpotifyPlayer }
-}
-
-const { chromium, firefox } = await import('playwright')
-
-async function launchBrowser() {
-  for (const [type, options] of [[chromium], [chromium, { channel: 'chrome' }], [firefox]]) {
-    try {
-      return await type.launch(options)
-    } catch {
-      // try the next available browser
-    }
-  }
-  const cacheRoots = [
-    join(homedir(), 'Library/Caches/ms-playwright'),
-    join(homedir(), '.cache/ms-playwright'),
-  ]
-  for (const root of cacheRoots) {
-    if (!existsSync(root)) continue
-    const dirs = readdirSync(root)
-      .filter((name) => name.startsWith('firefox-'))
-      .sort()
-      .reverse()
-    for (const dir of dirs) {
-      for (const executablePath of [
-        join(root, dir, 'firefox', 'Nightly.app', 'Contents', 'MacOS', 'firefox'),
-        join(root, dir, 'firefox', 'firefox'),
-      ]) {
-        if (!existsSync(executablePath)) continue
-        try {
-          return await firefox.launch({ executablePath })
-        } catch {
-          // try the next cached browser
-        }
-      }
-    }
-  }
-  throw new Error('No Playwright browser available. Run npx playwright install chromium')
 }
 
 const browser = await launchBrowser()

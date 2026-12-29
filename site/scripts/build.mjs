@@ -49,8 +49,26 @@ const pages = [
 
 const files = [
   ['site/src/styles.css', 'styles.css'],
-  ['site/src/assets/hero-friends.png', 'assets/hero-friends.png'],
-  ['site/src/assets/grain.svg', 'assets/grain.svg'],
+  // Fraunces and Figtree, self-hosted from the pinned Fontsource packages
+  // (SIL Open Font Licence; each licence ships beside its fonts).
+  [
+    'node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2',
+    'assets/fonts/fraunces.woff2',
+  ],
+  [
+    'node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2',
+    'assets/fonts/fraunces-italic.woff2',
+  ],
+  [
+    'node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2',
+    'assets/fonts/figtree.woff2',
+  ],
+  [
+    'node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-italic.woff2',
+    'assets/fonts/figtree-italic.woff2',
+  ],
+  ['node_modules/@fontsource-variable/fraunces/LICENSE', 'assets/fonts/fraunces-LICENSE.txt'],
+  ['node_modules/@fontsource-variable/figtree/LICENSE', 'assets/fonts/figtree-LICENSE.txt'],
   ['brand/variants/colour/encore-horizontal-on-light.svg', 'assets/encore-logo.svg'],
   ['brand/variants/colour/encore-horizontal-on-dark.svg', 'assets/encore-logo-on-dark.svg'],
   ['brand/web/favicon.svg', 'favicon.svg'],
@@ -69,6 +87,7 @@ for (const { slug, title, description, source } of pages) {
     .replaceAll('{{TITLE}}', title)
     .replaceAll('{{DESCRIPTION}}', description)
     .replaceAll('{{CANONICAL_URL}}', canonicalUrl)
+    .replaceAll('{{PAGE}}', slug || 'home')
     .replaceAll('{{CONTENT}}', content.trim())
   const outputFile = resolve(outputRoot, slug, 'index.html')
   await mkdir(dirname(outputFile), { recursive: true })
@@ -77,6 +96,8 @@ for (const { slug, title, description, source } of pages) {
 
 // The site's own scripts: plain ES modules, served as they are.
 await cp(resolve(siteRoot, 'src/js'), resolve(outputRoot, 'js'), { recursive: true })
+// Photos, DJ portraits and album covers.
+await cp(resolve(siteRoot, 'src/assets'), resolve(outputRoot, 'assets'), { recursive: true })
 // Generated DJ voices and genre tracks (site/scripts/generate-audio.mjs), if any.
 if (existsSync(resolve(siteRoot, 'src/audio')))
   await cp(resolve(siteRoot, 'src/audio'), resolve(outputRoot, 'audio'), { recursive: true })

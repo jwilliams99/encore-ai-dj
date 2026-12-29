@@ -4,54 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="{{DESCRIPTION}}" />
-    <meta name="theme-color" content="#fcebd5" />
+    <meta name="theme-color" content="#1c1029" />
     <link rel="canonical" href="{{CANONICAL_URL}}" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/styles.css" />
     <script type="module" src="/js/site.js"></script>
     <title>{{TITLE}}</title>
   </head>
-  <body>
+  <body class="page-{{PAGE}}">
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="site-header">
       <a class="brand-link" href="/" aria-label="Encore home">
-        <img src="/assets/encore-logo.svg" alt="Encore" width="238" height="77" />
+        <img class="logo-on-light" src="/assets/encore-logo.svg" alt="" width="238" height="77" />
+        <img
+          class="logo-on-dark"
+          src="/assets/encore-logo-on-dark.svg"
+          alt=""
+          width="238"
+          height="77"
+        />
       </a>
       <nav class="primary-nav" aria-label="Main navigation">
-        <a href="/#product">Product</a>
-        <a href="/#djs">DJs</a>
-        <a href="/#how-it-works">How it works</a>
+        <a class="wide" href="/#djs">DJs</a>
+        <a class="wide" href="/#join">How it works</a>
         <a href="/about/">About</a>
       </nav>
-      <a class="button header-cta" href="/#invite">Make your invite</a>
     </header>
 
     <main id="main">{{CONTENT}}</main>
 
     <footer class="site-footer">
-      <div class="footer-main">
-        <div class="footer-intro">
-          <img src="/assets/encore-logo-on-dark.svg" alt="Encore" width="238" height="77" />
-          <p>For the moments music brings us together.</p>
-        </div>
-        <nav class="footer-nav" aria-label="Footer navigation">
-          <div>
-            <h2>Studio</h2>
-            <a href="/about/">About Encore</a>
-            <a href="/contact/">Contact</a>
-          </div>
-          <div>
-            <h2>Information</h2>
-            <a href="/terms/">Terms of Service</a>
-            <a href="/privacy/">Privacy</a>
-            <a href="/accessibility/">Accessibility</a>
-          </div>
-        </nav>
+      <div class="footer-brand">
+        <img src="/assets/encore-logo-on-dark.svg" alt="Encore" width="238" height="77" />
+        <p>A shared room, your friends’ requests and an AI DJ that keeps the night going.</p>
       </div>
-      <div class="footer-bottom">
-        <span>© 2026 Encore</span>
-        <span>Your music. Your DJ.</span>
-      </div>
+      <nav aria-label="Footer navigation">
+        <a href="/about/">About</a>
+        <a href="/contact/">Contact</a>
+        <a href="/privacy/">Privacy</a>
+        <a href="/accessibility/">Accessibility</a>
+        <a href="/terms/">Terms</a>
+      </nav>
+      <p class="footer-small">© 2026 Encore</p>
     </footer>
   </body>
 </html>

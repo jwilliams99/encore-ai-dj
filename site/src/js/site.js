@@ -1,33 +1,28 @@
 // The marketing site's interactions. Everything here is an enhancement: the
 // pages read and work without it, and reduced motion keeps things still.
 import { AUDIO } from './audio-manifest.js'
-import { burst } from './confetti.js'
-import { DJS, djById, rotationAfter } from './djs.js'
-import { createGlow } from './glow.js'
-import { magnetic, reducedMotion, reveal, tilt } from './motion.js'
-import { mountInvite } from './invite.js'
-import { mountParty } from './party-view.js'
-import { SCENES } from './scenes.js'
-import { createSound } from './sound.js'
-import { LOUDNESS } from './loudness.js'
+import { mountPartyChat, mountQuietChat } from './chat.js'
 import { SONG_CUES } from './cues.js'
+import { DJS, DJ_ROTATE_EVERY_MS, djById, nextDj } from './djs.js'
+import { LOUDNESS } from './loudness.js'
+import { SCENES, SCENE_EVERY_MS, SCENE_LINE_FADE_MS, nextScene } from './scenes.js'
+import { createSound } from './sound.js'
 import { SONG_TRIMS } from './trims.js'
-import { mountStory } from './story.js'
 
-const TYPE_MS = 22
-const SCENE_HOLD_MS = 2600
-const SCENE_TYPE_MS = 70
-const still = reducedMotion()
+const DJ_SWAP_MS = 350
 const root = document.documentElement
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches
 root.classList.add('js')
+const all = (selector) => document.querySelectorAll(selector)
 
 let dj = DJS[0]
-// Once a visitor picks a DJ, the headline's scenes stop recolouring the glow.
-let pickedDj = false
-// A run: the chosen DJ plays, then each other DJ in turn, then the music stops.
-let upNext = []
-const startRun = (first) => {
-  upNext = rotationAfter(first.id)
+// The play button that is playing, if any.
+let playing = null
+
+const reset = () => {
+  for (const button of all('[data-play]')) button.setAttribute('aria-pressed', 'false')
+  root.classList.remove('playing')
+  playing = null
 }
 const sound = createSound({
   tracks: AUDIO.songs,
@@ -35,183 +30,160 @@ const sound = createSound({
   loudness: LOUDNESS,
   cues: SONG_CUES,
   trims: SONG_TRIMS,
-  onSongEnd: () => {
-    const next = upNext.shift()
-    if (next) choose(next, { rotating: true })
-    else sound.stop()
-    syncSound()
-  },
+  // The song finished: buttons go back from "Stop playing".
+  onSongEnd: reset,
 })
-
-const canvas = document.querySelector('[data-glow]')
-const glow = canvas ? createGlow(canvas, { level: () => sound.level(), still }) : null
-glow?.setColours(dj.colours)
-
-const card = document.querySelector('[data-party]')
-const party = card ? mountParty(card, { dj, still }) : null
-
-// "Turn it up": the DJ announces their song, then it plays. Only ever
-// started by a tap.
-const soundButtons = [...document.querySelectorAll('[data-sound]')]
-const hearButtons = [...document.querySelectorAll('[data-dj-hear]')]
-const syncSound = () => {
-  const playing = sound.playing()
-  root.classList.toggle('is-playing', playing)
-  for (const button of soundButtons) {
-    button.hidden = false
-    button.setAttribute('aria-pressed', String(playing))
-    const label = playing ? button.dataset.soundStop : button.dataset.soundStart
-    button.querySelector('[data-sound-label]').textContent = label.replace('{dj}', dj.name)
-  }
-  // The playing DJ's own Hear button becomes their stop button.
-  for (const hear of hearButtons) {
-    const live = playing && hear.closest('.dj-record').dataset.dj === dj.id
-    hear.dataset.hearStart ??= hear.textContent.trim()
-    hear.textContent = live ? hear.dataset.hearStop : hear.dataset.hearStart
-    hear.setAttribute('aria-pressed', String(live))
-  }
-}
-for (const button of soundButtons) {
-  button.addEventListener('click', async () => {
-    if (sound.playing()) sound.stop()
-    else {
-      startRun(dj)
-      await sound.start(dj)
-    }
-    syncSound()
-  })
-}
-syncSound()
-
-// Types a DJ's line out, a letter at a time.
-let typing = 0
-const typeOut = (node, text) => {
-  clearInterval(typing)
-  if (still) {
-    node.textContent = text
-    return
-  }
-  let shown = 0
-  node.textContent = ''
-  typing = setInterval(() => {
-    shown += 1
-    node.textContent = text.slice(0, shown)
-    if (shown >= text.length) clearInterval(typing)
-  }, TYPE_MS)
+const stop = () => {
+  sound.stop()
+  reset()
 }
 
-let invite = null
-const records = [...document.querySelectorAll('.dj-record')]
-// A visitor's pick while the music plays starts a new run from that DJ; the
-// rotation's own hand-overs carry the run on.
-const choose = (next, { rotating = false } = {}) => {
-  if (!rotating && sound.playing()) startRun(next)
+// Shows a DJ everywhere the page names them. Choosing another DJ stops
+// whatever was playing.
+function choose(next) {
+  if (playing) stop()
   dj = next
-  pickedDj = true
-  invite?.setDj(next)
-  root.dataset.dj = next.id
-  glow?.setColours(next.colours)
-  sound.setDj(next)
-  party?.setDj(next)
-  syncSound()
-  for (const record of records) {
-    const chosen = record.dataset.dj === next.id
-    record.classList.toggle('is-chosen', chosen)
-    record.querySelector('[data-dj-pick]').setAttribute('aria-pressed', String(chosen))
-    if (chosen) {
-      // With the music on, sound.setDj has them announce their song.
-      typeOut(record.querySelector('[data-dj-line]'), `“${next.lines[0]}”`)
+  root.dataset.dj = dj.id
+  const text = {
+    name: dj.name,
+    first: dj.name.split(' ')[0],
+    genre: dj.genre,
+    tagline: dj.tagline,
+    said: dj.said,
+    song: dj.song.title,
+  }
+  for (const [key, value] of Object.entries(text))
+    for (const node of all(`[data-dj-${key}]`)) node.textContent = value
+  for (const img of all('[data-dj-cover]')) img.src = dj.song.cover
+  for (const img of all('[data-dj-portrait]')) {
+    img.src = dj.portrait
+    img.alt = `Illustrated portrait of ${dj.name}, an AI DJ made for this page`
+  }
+  for (const button of all('[data-dj]'))
+    button.setAttribute('aria-pressed', String(button.dataset.dj === dj.id))
+}
+
+// The opening card moves to the next DJ every 3 seconds while it is on screen.
+// It pauses while the pointer or keyboard focus is on it, waits while anything
+// plays, stops for good once a visitor picks a DJ, and never runs with
+// reduced motion.
+const rotation = (() => {
+  const card = document.querySelector('[data-rotator]')
+  let timer = null
+  let held = false
+  let onScreen = true
+  let done = still || !card
+  const idle = () => !done && !held && onScreen && !playing && !document.hidden
+  const schedule = () => {
+    clearTimeout(timer)
+    if (!done) timer = setTimeout(tick, DJ_ROTATE_EVERY_MS)
+  }
+  const tick = () => {
+    if (!idle()) return schedule()
+    card.classList.add('swap-out')
+    setTimeout(() => {
+      card.classList.remove('swap-out')
+      if (!idle()) return schedule()
+      choose(nextDj(dj.id))
+      card.classList.add('swap-in')
+      requestAnimationFrame(() => requestAnimationFrame(() => card.classList.remove('swap-in')))
+      schedule()
+    }, DJ_SWAP_MS)
+  }
+  if (!done) {
+    const hold = () => (held = true)
+    const release = () => {
+      held = false
+      schedule()
     }
+    card.addEventListener('pointerenter', hold)
+    card.addEventListener('pointerleave', release)
+    card.addEventListener('focusin', hold)
+    card.addEventListener('focusout', release)
+    new IntersectionObserver(([entry]) => (onScreen = entry.isIntersecting)).observe(card)
+    schedule()
   }
-}
-for (const record of records) {
-  const id = record.dataset.dj
-  record.querySelector('[data-dj-pick]').addEventListener('click', () => choose(djById(id)))
-  // "Hear Rusty": picks them and starts a run from them. While Rusty is on,
-  // the same button stops the music.
-  const hear = record.querySelector('[data-dj-hear]')
-  if (hear && AUDIO.intros[id]) {
-    hear.hidden = false
-    hear.addEventListener('click', async () => {
-      const next = djById(id)
-      if (sound.playing() && next.id === dj.id) sound.stop()
-      else if (sound.playing()) choose(next)
-      else {
-        choose(next)
-        startRun(next)
-        await sound.start(next)
-      }
-      syncSound()
-    })
+  return {
+    stopForGood() {
+      done = true
+      clearTimeout(timer)
+    },
   }
-}
-root.dataset.dj = dj.id
-records.find((record) => record.dataset.dj === dj.id)?.classList.add('is-chosen')
+})()
 
-// "Every ___ has a soundtrack": the word is typed out, held, then swapped.
-const sceneWord = document.querySelector('[data-scene-word]')
-if (sceneWord && !still) {
-  let scene = 0
-  const typeWord = (word, done) => {
-    let shown = sceneWord.textContent.length
-    const erase = setInterval(() => {
-      shown -= 1
-      sceneWord.textContent = sceneWord.textContent.slice(0, shown)
-      if (shown > 0) return
-      clearInterval(erase)
-      let typed = 0
-      const write = setInterval(() => {
-        typed += 1
-        sceneWord.textContent = word.slice(0, typed)
-        if (typed >= word.length) {
-          clearInterval(write)
-          done()
-        }
-      }, SCENE_TYPE_MS)
-    }, SCENE_TYPE_MS / 2)
-  }
-  const nextScene = () => {
-    if (document.hidden) return setTimeout(nextScene, SCENE_HOLD_MS)
-    scene = (scene + 1) % SCENES.length
-    if (!pickedDj) glow?.setColours(SCENES[scene].colours)
-    typeWord(SCENES[scene].word, () => setTimeout(nextScene, SCENE_HOLD_MS))
-  }
-  setTimeout(nextScene, SCENE_HOLD_MS)
-}
+for (const button of all('[data-dj]'))
+  button.addEventListener('click', () => {
+    rotation.stopForGood()
+    choose(djById(button.dataset.dj))
+  })
 
-// The scroll story pins on larger screens; phones and reduced motion read it
-// as a plain list.
-const story = document.querySelector('[data-story]')
-if (story && !still && window.matchMedia('(min-width: 701px)').matches) mountStory(story)
+// "Hear" plays the DJ's intro and then their song; "Play the song" the song
+// alone. A playing button reads "Stop playing" and stops it.
+for (const button of all('[data-play]'))
+  button.addEventListener('click', async () => {
+    if (playing === button) return stop()
+    stop()
+    playing = button
+    button.setAttribute('aria-pressed', 'true')
+    root.classList.add('playing')
+    const started = await sound.start(dj, { intro: button.dataset.play === 'intro' })
+    if (!started) reset()
+  })
 
-// The finale: the invite maker, a record drop and a burst of confetti.
-const finale = document.querySelector('[data-invite]')
-if (finale) {
-  const celebrate = (origin, chosen = dj) => {
-    if (!still) burst(origin, chosen.colours)
-  }
-  invite = mountInvite(finale, { initialDj: dj, onDownload: celebrate })
-  if (!still) {
-    const record = finale.querySelector('.finale-record')
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry.isIntersecting) return
-        finale.classList.add('is-dropped')
-        setTimeout(() => celebrate(record), 650)
-        observer.disconnect()
-      },
-      { threshold: 0.45 },
+// The opening sentence keeps room for its longest scene line, so the headline
+// box never changes height as the lines rotate. Measured again whenever the
+// sentence's width changes (resizing, text size, fonts arriving).
+const reserveSceneLineRoom = (line) => {
+  const sentence = line.closest('p')
+  let width = 0
+  const measure = () => {
+    const shown = line.textContent
+    sentence.style.minHeight = ''
+    const tallest = Math.max(
+      ...SCENES.map((scene) => {
+        line.textContent = scene.line
+        return sentence.getBoundingClientRect().height
+      }),
     )
-    observer.observe(finale)
+    line.textContent = shown
+    sentence.style.minHeight = `${tallest}px`
   }
+  new ResizeObserver(() => {
+    if (sentence.clientWidth === width) return
+    width = sentence.clientWidth
+    measure()
+  }).observe(sentence)
+  // On phones the width stays put when the web fonts arrive, so measure again.
+  document.fonts?.ready.then(measure)
 }
 
-// The header frosts over once the page has scrolled.
-const header = document.querySelector('.site-header')
-const frost = () => header?.classList.toggle('is-frosted', window.scrollY > 24)
-window.addEventListener('scroll', frost, { passive: true })
-frost()
+// The opening photo crossfades to the next scene every 5 seconds, and the end
+// of the opening sentence changes with it.
+;(() => {
+  const slides = [...all('[data-scene]')]
+  const line = document.querySelector('[data-scene-line]')
+  if (line) reserveSceneLineRoom(line)
+  if (still || slides.length < 2 || !line) return
+  let shown = 0
+  setInterval(() => {
+    if (document.hidden) return
+    const next = nextScene(shown)
+    slides[next].classList.add('on')
+    slides[next].removeAttribute('aria-hidden')
+    slides[shown].classList.remove('on')
+    slides[shown].setAttribute('aria-hidden', 'true')
+    shown = next
+    line.classList.add('swap')
+    setTimeout(() => {
+      line.textContent = SCENES[next].line
+      line.classList.remove('swap')
+    }, SCENE_LINE_FADE_MS)
+  }, SCENE_EVERY_MS)
+})()
 
-magnetic('.button, .chip')
-tilt('.bento-tile, .dj-record')
-reveal('.bento-tile, .dj-record, .finale-copy')
+const talkRoot = document.querySelector('[data-talk-chat]')
+if (talkRoot) mountPartyChat(talkRoot, { currentDj: () => dj, still })
+const quietRoot = document.querySelector('[data-quiet-chat]')
+if (quietRoot) mountQuietChat(quietRoot, { still })
+
+choose(dj)

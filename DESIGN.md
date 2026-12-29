@@ -25,22 +25,42 @@ The brand guide is the source for colour values, type and logo use: [`brand/READ
 
 ## Marketing site
 
-### Current design (recorded 28 December 2026, at `main` 2c86b83, before the redesign)
+### Current design: Golden hour (owner approved 29 December 2026)
 
-- **Page colours:** cream page `#FCEBD5`, paper panels `#FFF8EE`, ink `#1C1029`, muted text `#74677B` (4.53:1 on cream, just above AA), violet focus rings `#6A4BD6`, amber buttons `#FFB547` (hover `#FFC977`).
-- **Evening shift:** the page opens light (cream) and darkens to purple through the DJ and night-story sections.
-- **DJ themes:** choosing a DJ re-tints the page. Rusty Cole `#FF6B35` `#F7C548` `#3D5A80`; Gigi Bloom `#FF5FA2` `#FFD166` `#7B5CFF`; Vex Mercer `#E63946` `#A8B2C1` `#2B2D42`.
-- **Type:** the hero headline is `clamp(4.8rem, 7.7vw, 8.2rem)` (line height 0.94), and `clamp(3.45rem, 14vw, 5.5rem)` at 700 px and below. That minimum is why it is clipped at 320 px. Other headings use the base `clamp(3.4rem, 8vw, 7.8rem)`.
-- **Buttons:** pill shape (`border-radius: 100px`), amber main button and a cream ghost button.
-- **Layout:** header with logo, links and "Make your invite"; then five sections: opening (photo and example room), "A more social way" tiles, "Pick a DJ" (three cards), "A night in Encore" (pinned story) and "Make your invite".
-- **Breakpoints:** 700 px, 900 px and 1100 px.
-- **Motion:** beat-linked glow, DJ re-theming, typed changing headline word, pinned story, floating reactions, magnetic buttons, tilting cards, confetti. Reduced motion keeps everything still.
-- **Problems found** (look tool, 1440 to 320 px):
-  - headline clipped at 320 px and three lines at every size;
-  - 32 px browser text makes the navigation 170 px too wide;
-  - small text (11 of 16 groups under 14 px) and 13 scattered text groups in the opening;
-  - labels above headings;
-  - room controls need tap-size checks.
+The owner chose this direction from three drafts and refined it on a local preview. It is built in `site/src`; `site/README.md` describes how each part behaves.
+
+- **Mood:** Sydney at golden hour and after dark. Every photo is AI-generated, shows people using Encore together, and has a Sydney landmark (usually the Harbour Bridge) behind them where possible.
+- **Colours:** brand guide v1.1. Light sections are cream `#FCEBD5` with paper cards `#FFF6EA`, ink `#1C1029` and muted text `#5B4A6B`. Dark sections are aubergine `#1C1029` with plum surfaces and lilac `#BBA9D6` text. The chat is lavender `#44345F` with violet `#6A4BD6` DJ messages. Amber `#FFB547` is the one main button. The DJ section takes the chosen DJ's colours: Rusty Cole `#FF6B35` `#F7C548` `#3D5A80`; Gigi Bloom `#FF5FA2` `#FFD166` `#7B5CFF`; Vex Mercer `#E63946` `#A8B2C1` `#2B2D42`.
+- **Type:** Fraunces 800 for headings and Figtree for text, self-hosted (no third-party requests). The headline is `clamp(3rem, 5.6vw, 5.5rem)` on desktop, always two lines, and `clamp(2.1rem, 12.2vw, 3.6rem)` on phones. Changing words in the opening sentence are cream italic.
+- **Opening:** a full-width photo that crossfades every 5 seconds through six scenes (friends, three couples, dancing, mates), each changing the end of the sentence. The words sit in a translucent aubergine box (`#1C1029B8`, blurred) that hugs the headline with even padding and keeps its height whichever line shows. On phones the photo sits above a solid plum box. A DJ card below moves to the next DJ every 3 seconds.
+- **Sections, alternating light and dark:**
+  1. how friends join (photo, example room);
+  2. the DJs (list, portrait card, Hear and Play the song);
+  3. requests go first (photo banner, example queue);
+  4. a DJ that talks (photo, example chat);
+  5. make a DJ (photo, example DJ);
+  6. privacy (photo banner);
+  7. a quiet night for two (photo with messages floating over it);
+  8. closing photo.
+
+  Banners never sit directly next to each other.
+
+- **Cards and buttons:** rounded cards (1.25 to 1.75 rem) that overlap their photo; pill buttons; one round replay button (2.75 rem, circle arrow) at the bottom right of both chats.
+- **Album covers:** every track shown has a generated square cover, the same one wherever the track appears.
+- **Motion:** photo crossfade 900 ms, sentence fade 300 ms, DJ card swap 350 ms, messages 1.5 s apart. No decoration-only motion. Reduced motion keeps everything still and shows both chats in full.
+- **Breakpoint:** one, at 860 px.
+- **Supporting pages:** same header, footer, fonts and colours on cream, in a single readable column.
+
+### Before the redesign (28 December 2026, at `main` 2c86b83)
+
+The previous page opened with a photo and an example room, then feature tiles, three DJ cards, a pinned night story and an invite maker, with a beat-linked glow, a typed headline word, magnetic buttons, tilting cards and confetti. Checking it from 1440 px to 320 px found:
+
+- the headline clipped at 320 px;
+- the navigation 170 px too wide at 32 px text;
+- most text under 14 px;
+- labels above headings.
+
+The owner approved removing those features on 29 December 2026.
 
 ### Agreed direction (owner, 28 December 2026)
 
@@ -52,7 +72,7 @@ The owner first agreed an improvement, then chose a full redesign the same day. 
 - **Hero:** sophisticated, led by people.
 - **Choosing the look:** three clearly different directions, built as rough opening screens for phone and desktop on a local preview; the owner picks one or mixes them. Reference sites come from the web and are named, because Mobbin is unavailable.
 - **No labels above headings,** and no decoration-only motion (magnetic buttons, tilting cards).
-- **Accessibility and size:** phones first down to 320 px; WCAG 2.2 AA; tap targets at least 44 px; the page works at 200% text size without horizontal scrolling; nothing pinned or scrolling is ever cut off. A browser test checks the layout rules (`tests/e2e/site-layout.mjs`, arriving with the redesign).
+- **Accessibility and size:** phones first down to 320 px; WCAG 2.2 AA; tap targets at least 44 px; the page works at 200% text size without horizontal scrolling; nothing pinned or scrolling is ever cut off. A browser test checks the layout rules (`tests/e2e/site-layout.mjs`).
 
 ### Build notes
 
