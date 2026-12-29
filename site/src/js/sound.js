@@ -22,6 +22,7 @@ export function createSound({
   tracks = {},
   intros = {},
   loudness = { intros: {}, songs: {} },
+  cues = {},
   onSongEnd = () => {},
 } = {}) {
   let context = null
@@ -139,10 +140,30 @@ export function createSound({
       }
       for (const type of ['ended', 'error', 'pause']) announcer.addEventListener(type, done)
     })
-  // The DJ's intro, then their song.
+  // Resolves when the intro reaches the DJ's cue (cues.js); never without one.
+  // It checks the intro's own clock, so a stall while loading doesn't make the
+  // song come in early.
+  const cueReached = (cue, mine) =>
+    new Promise((resolve) => {
+      if (typeof cue !== 'number') return
+      const check = () => {
+        if (mine !== turn) return
+        const left = cue - announcer.currentTime
+        if (left <= 0) resolve()
+        else setTimeout(check, left * 1000)
+      }
+      check()
+    })
+  // The DJ's intro, then their song: at their cue if they have one, otherwise
+  // when the intro ends. The song loads while the DJ talks.
   const announce = async () => {
     const mine = ++turn
     silence()
+    const song = tracks[dj.id]
+    if (song && !track.src.endsWith(song)) {
+      track.preload = 'auto'
+      track.src = song
+    }
     const url = intros[dj.id]
     if (url) {
       announcer.src = url
@@ -151,7 +172,7 @@ export function createSound({
       const finished = spoken()
       try {
         await announcer.play()
-        await finished
+        await Promise.race([finished, cueReached(cues[dj.id], mine)])
       } catch {
         // The browser refused the intro: go straight to the song.
       }

@@ -10,6 +10,7 @@ import { mountParty } from './party-view.js'
 import { SCENES } from './scenes.js'
 import { createSound } from './sound.js'
 import { LOUDNESS } from './loudness.js'
+import { SONG_CUES } from './cues.js'
 import { mountStory } from './story.js'
 
 const TYPE_MS = 22
@@ -31,6 +32,7 @@ const sound = createSound({
   tracks: AUDIO.songs,
   intros: AUDIO.intros,
   loudness: LOUDNESS,
+  cues: SONG_CUES,
   onSongEnd: () => {
     const next = upNext.shift()
     if (next) choose(next, { rotating: true })
