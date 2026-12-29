@@ -67,3 +67,4 @@ export const rotationAfter = (id) => {
   const at = DJS.findIndex((dj) => dj.id === id)
   return [...DJS.slice(at + 1), ...DJS.slice(0, at)]
 }
+export const DJ_ROTATE_EVERY_MS = 0

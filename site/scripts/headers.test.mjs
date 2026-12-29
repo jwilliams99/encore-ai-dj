@@ -37,6 +37,7 @@ test('the marketing CSP denies everything the static site does not use', () => {
   assert.equal(directives['script-src'], "'self'", "only the site's own scripts run")
   assert.equal(directives['style-src'], "'self'")
   assert.equal(directives['img-src'], "'self'")
+  assert.equal(directives['font-src'], "'self'", 'the self-hosted fonts may load')
   assert.equal(directives['frame-ancestors'], "'none'")
   assert.equal(directives['base-uri'], "'none'")
   assert.equal(directives['form-action'], "'none'")
