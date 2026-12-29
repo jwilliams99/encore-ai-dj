@@ -32,7 +32,7 @@ test('every DJ has an intro and a quote for every accent', () => {
 
 test('Vex still shouts “Let’s go!” in every accent, so his song lands under it', () => {
   const vex = DJS.find((dj) => dj.id === 'vex')
-  for (const { id } of ACCENTS) assert.match(vex.intro[id], /Let’s go!$/, id)
+  for (const { id } of ACCENTS) assert.match(vex.intro[id], /Let’s (fucking )?go!$/i, id)
 })
 
 test('the lines are tailored to each accent', () => {
@@ -104,4 +104,18 @@ test('the American Gigi stops everything for her favorite song', () => {
     /^Oh my God, like, stop everything\. This is literally my favorite song right now\./,
   )
   for (const accent of ['au', 'uk']) assert.doesNotMatch(gigi.intro[accent], /Oh my God/)
+})
+
+// The owner's American lines for Rusty (Seattle) and Vex (New York), 29
+// December 2026, in American spelling.
+test('the American Rusty and Vex speak the owner’s lines', () => {
+  const [rusty, , vex] = DJS
+  assert.equal(
+    rusty.intro.us,
+    'Rusty Cole here. Another rainy night in Seattle. Good excuse to stay in and piss off the neighbors. This is “Gasoline Hearts”.',
+  )
+  assert.equal(
+    vex.intro.us,
+    'Yo, it’s Vex Mercer. You wanted something heavier? Yeah, I got you. This is “Shatterline”. LET’S FUCKING GO!',
+  )
 })
