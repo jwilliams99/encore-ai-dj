@@ -81,16 +81,16 @@ Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 �
 
 Priority follows risk: how many flags make up the machine, how scattered its transitions are, and whether it has already caused a bug.
 
-### ⏳ 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
+### 🔎 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
 
 ### Status
 
-⏳ In Progress
+🔎 Under Review: PR #370
 
 ### Implementation steps
 
 - Step: P13.1
-  Status: ⏳ In Progress
+  Status: 🔎 Under Review
   Implementation action:
   - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'announcing' | 'loading' | 'playing' | 'paused' | 'stopped' | 'finished'` and the song it applies to.
   - Fold in `expectedPaused` (`ui/app/page.tsx:329`) as the transport's pending command, so an outside pause or resume is "a state change the transport did not ask for".
@@ -101,7 +101,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing e2e transport assertions and `transport.test.ts` pass unchanged before and after.
   - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop during `announcing`, an outside pause while `playing`, and a stale generation ignored.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: _pending_
+    Evidence: PR #370 (open). Red `1f21b26`: 13 of 15 failed on assertions. At `81e3fa0`, `npm run check` gave 727 tests, 0 failures, and `npm run test:e2e` passed. Not yet merged.
 
 ### Validation boundary
 
@@ -370,7 +370,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 | Evidence required                                   | Merge unit | Current state       |
 | --------------------------------------------------- | ---------- | ------------------- |
-| Host transport in one reducer, outside controls in  | MU1        | ⏳ In Progress      |
+| Host transport in one reducer, outside controls in  | MU1        | 🔎 Under Review     |
 | Waiting suggestion behind one module                | MU2        | 📝 Pending Approval |
 | Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
