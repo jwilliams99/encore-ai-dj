@@ -22,7 +22,7 @@ export const DJS = [
     intro: {
       au: 'G’day, night owls. Rusty Cole here. Something to get everyone on their feet? No worries, mate. Leave it with me. Guitars loud, windows down. This is “Gasoline Hearts”.',
       uk: 'Evening, night owls. Rusty Cole here. Apologies to the neighbours in advance: guitars loud, windows down. This is “Gasoline Hearts”.',
-      us: 'What’s up, night owls? Rusty Cole here, and it’s time to crank this thing up. Brand-new one for you: guitars loud, windows rolled down. This is “Gasoline Hearts”.',
+      us: 'Rusty Cole here. Another rainy night in Seattle. Good excuse to stay in and piss off the neighbors. This is “Gasoline Hearts”.',
     },
   },
   {
@@ -62,7 +62,7 @@ export const DJS = [
     intro: {
       au: 'This is Vex Mercer. Clear some space. Find your crew. When this one drops, you’ll know about it. “Shatterline”. Let’s go!',
       uk: 'Vex Mercer here. Right, put your pint down, lad. You’re gonna want to belt this one out. Trust me, you’ll know when it drops. “Shatterline”. Let’s go!',
-      us: 'This is Vex Mercer. Clear some space. Find your people. When this one drops, you’ll know. “Shatterline”. Let’s go!',
+      us: 'Yo, it’s Vex Mercer. You wanted something heavier? Yeah, I got you. When this one drops, you’ll know. “Shatterline”. LET’S FUCKING GO!',
     },
   },
 ]

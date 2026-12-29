@@ -13,7 +13,7 @@ export const VOICE_IDS = {
   us: {
     rusty: 'f5gk6ENs9vgDBvfkTj7e', // J Thomas: warm, raspy and real
     gigi: '3TqYuWIf6SxDVdowChge', // Gia: upbeat host
-    vex: '5OIl3MClvHTQsNIdLybn', // Dean: low, raspy, dark
+    vex: 'CrnAdewtA3fMpomW673f', // Leonard: New York accent (owner direction, 29 December 2026)
   },
   // Owner direction, 29 December 2026.
   au: {
@@ -38,7 +38,11 @@ const SHARED_TAGS = {
   vex: { before: '[low, intense] ', shout: 'Let’s go!' },
 }
 export const INTRO_TAGS = {
-  us: SHARED_TAGS,
+  // The owner's New York Vex (29 December 2026): aggressive, shouting the end.
+  us: {
+    ...SHARED_TAGS,
+    vex: { before: '[aggressive, fast-talking] ', shout: 'LET’S FUCKING GO!' },
+  },
   au: SHARED_TAGS,
   uk: {
     rusty: { before: '[gritty, dry] ', also: { 'This is': '[enthusiastic] This is' } },

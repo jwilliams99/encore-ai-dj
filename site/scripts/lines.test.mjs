@@ -116,6 +116,6 @@ test('the American Rusty and Vex speak the owner’s lines', () => {
   )
   assert.equal(
     vex.intro.us,
-    'Yo, it’s Vex Mercer. You wanted something heavier? Yeah, I got you. This is “Shatterline”. LET’S FUCKING GO!',
+    'Yo, it’s Vex Mercer. You wanted something heavier? Yeah, I got you. When this one drops, you’ll know. “Shatterline”. LET’S FUCKING GO!',
   )
 })
