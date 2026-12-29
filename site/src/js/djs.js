@@ -20,7 +20,7 @@ export const DJS = [
     portrait: '/assets/djs/rusty.jpg',
     song: { title: 'Gasoline Hearts', cover: '/assets/covers/gasoline-hearts.jpg' },
     intro: {
-      au: 'G’day, night owls. Rusty Cole here, and it’s time to crank this thing right up. Fresh one for ya: guitars loud, windows down. This is “Gasoline Hearts”.',
+      au: 'G’day, night owls. Rusty Cole here. Something to get everyone on their feet? No worries, mate. Leave it with me. Guitars loud, windows down. This is “Gasoline Hearts”.',
       uk: 'Evening, night owls. Rusty Cole here. Apologies to the neighbours in advance: guitars loud, windows down. This is “Gasoline Hearts”.',
       us: 'What’s up, night owls? Rusty Cole here, and it’s time to crank this thing up. Brand-new one for you: guitars loud, windows rolled down. This is “Gasoline Hearts”.',
     },
