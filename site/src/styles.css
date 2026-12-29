@@ -145,6 +145,46 @@ figure {
   text-decoration: underline;
   text-underline-offset: 0.3em;
 }
+/* The DJ accent flags (accents.js): home page only, and only with
+   JavaScript, since they change what the DJs sound like. */
+.accents {
+  display: none;
+  margin-left: auto;
+  margin-right: 1.25rem;
+}
+.js .page-home .accents {
+  display: flex;
+}
+.accents button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 0.6rem;
+  background: none;
+  cursor: pointer;
+}
+.accents img {
+  width: 28px;
+  height: 18px;
+  object-fit: cover;
+  border-radius: 3px;
+  opacity: 0.6;
+  box-shadow: 0 0 0 1px #fcebd540;
+  transition:
+    opacity 200ms ease,
+    box-shadow 200ms ease;
+}
+.accents button:hover img {
+  opacity: 0.9;
+}
+.accents button[aria-pressed='true'] img {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--amber);
+}
+
 /* On the home page the header sits on the opening photo. */
 .page-home .site-header {
   position: absolute;
@@ -1173,6 +1213,9 @@ html.playing .eq i {
 @media (max-width: 860px) {
   .primary-nav .wide {
     display: none;
+  }
+  .accents {
+    margin-right: 0.5rem;
   }
   .hero {
     min-height: 0;

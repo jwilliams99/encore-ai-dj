@@ -3,7 +3,9 @@
 // the song" plays the song alone. Sound starts only when a visitor asks for
 // it, and starting another DJ cuts off whatever was playing. A song plays
 // once; onSongEnd hears when it finishes, so the page can reset its buttons.
+// Intros, their loudness and cues are listed by accent (accents.js), then DJ.
 
+import { DEFAULT_ACCENT } from './accents.js'
 import { songGain, voiceGain as voiceGainFor } from './loudness.js'
 
 const MASTER_VOLUME = 0.22
@@ -24,6 +26,7 @@ export function createSound({
   let context = null
   let master = null
   let dj = null
+  let accent = DEFAULT_ACCENT
   let track = null
   let trackGain = null
   let voiceGain = null
@@ -83,15 +86,15 @@ export function createSound({
       track.preload = 'auto'
       track.src = song
     }
-    const url = withIntro ? intros[dj.id] : null
+    const url = withIntro ? intros[accent]?.[dj.id] : null
     if (url) {
       announcer.src = url
-      voiceGain.gain.value = voiceGainFor(loudness.intros[dj.id])
+      voiceGain.gain.value = voiceGainFor(loudness.intros[accent]?.[dj.id])
       announcer.currentTime = 0
       const finished = spoken()
       try {
         await announcer.play()
-        await Promise.race([finished, cueReached(cues[dj.id], mine)])
+        await Promise.race([finished, cueReached(cues[accent]?.[dj.id], mine)])
       } catch {
         // The browser refused the intro: go straight to the song.
       }
@@ -101,9 +104,11 @@ export function createSound({
 
   return {
     playing: () => playing,
-    // The DJ's intro then their song, or with { intro: false } the song alone.
-    async start(nextDj, { intro = true } = {}) {
+    // The DJ's intro, in the chosen accent, then their song; or with
+    // { intro: false } the song alone.
+    async start(nextDj, { intro = true, accent: nextAccent = DEFAULT_ACCENT } = {}) {
       dj = nextDj
+      accent = nextAccent
       if (!context) {
         const AudioContext = window.AudioContext ?? window.webkitAudioContext
         if (!AudioContext) return false

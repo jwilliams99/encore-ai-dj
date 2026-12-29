@@ -2,9 +2,21 @@
 // exist under site/src/audio/. Edit the plan, not this file.
 export const AUDIO = {
   intros: {
-    rusty: '/audio/intros/rusty.mp3',
-    gigi: '/audio/intros/gigi.mp3',
-    vex: '/audio/intros/vex.mp3',
+    au: {
+      rusty: '/audio/intros/au/rusty.mp3',
+      gigi: '/audio/intros/au/gigi.mp3',
+      vex: '/audio/intros/au/vex.mp3',
+    },
+    uk: {
+      rusty: '/audio/intros/uk/rusty.mp3',
+      gigi: '/audio/intros/uk/gigi.mp3',
+      vex: '/audio/intros/uk/vex.mp3',
+    },
+    us: {
+      rusty: '/audio/intros/us/rusty.mp3',
+      gigi: '/audio/intros/us/gigi.mp3',
+      vex: '/audio/intros/us/vex.mp3',
+    },
   },
   songs: {
     rusty: '/audio/songs/rusty.mp3',

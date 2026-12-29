@@ -1,5 +1,6 @@
 // The marketing site's interactions. Everything here is an enhancement: the
 // pages read and work without it, and reduced motion keeps things still.
+import { DEFAULT_ACCENT, accentById } from './accents.js'
 import { AUDIO } from './audio-manifest.js'
 import { mountPartyChat, mountQuietChat } from './chat.js'
 import { SONG_CUES } from './cues.js'
@@ -16,6 +17,8 @@ root.classList.add('js')
 const all = (selector) => document.querySelectorAll(selector)
 
 let dj = DJS[0]
+// The DJs' accent, chosen with the flags at the top of the page.
+let accent = DEFAULT_ACCENT
 // The play button that is playing, if any.
 let playing = null
 
@@ -62,6 +65,16 @@ function choose(next) {
   for (const button of all('[data-dj]'))
     button.setAttribute('aria-pressed', String(button.dataset.dj === dj.id))
 }
+
+// The flags choose the DJs' accent. Changing it stops whatever is playing, as
+// choosing another DJ does.
+for (const button of all('button[data-accent]'))
+  button.addEventListener('click', () => {
+    if (playing) stop()
+    accent = accentById(button.dataset.accent).id
+    for (const flag of all('button[data-accent]'))
+      flag.setAttribute('aria-pressed', String(flag.dataset.accent === accent))
+  })
 
 // The opening card moves to the next DJ every 3 seconds while it is on screen.
 // It pauses while the pointer or keyboard focus is on it, waits while anything
@@ -126,7 +139,7 @@ for (const button of all('[data-play]'))
     playing = button
     button.setAttribute('aria-pressed', 'true')
     root.classList.add('playing')
-    const started = await sound.start(dj, { intro: button.dataset.play === 'intro' })
+    const started = await sound.start(dj, { intro: button.dataset.play === 'intro', accent })
     if (!started) reset()
   })
 
