@@ -21,8 +21,7 @@ export async function checkSpectrum(browser, origin) {
         window.media.push(this)
       }
     }
-    window.heights = () =>
-      [...document.querySelectorAll('.eq i')].map((bar) => bar.getBoundingClientRect().height)
+    window.heights = () => [...document.querySelectorAll('.eq i')].map((bar) => bar.offsetHeight)
   })
   await page.goto(origin + '/#djs')
   const idle = await page.evaluate(() => heights())
@@ -43,7 +42,7 @@ export async function checkSpectrum(browser, origin) {
       [id, kind],
       { timeout: 15000 },
     )
-    console.log(id, kind, await page.evaluate(() => heights().map(Math.round)))
+    console.log(id, kind, await page.evaluate(() => heights()))
   }
   for (const id of ['rusty', 'gigi', 'vex']) {
     await pick(id)

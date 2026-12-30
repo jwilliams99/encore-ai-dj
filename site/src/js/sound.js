@@ -7,6 +7,7 @@
 
 import { DEFAULT_ACCENT } from './accents.js'
 import { songGain, voiceGain as voiceGainFor } from './loudness.js'
+import { followSpectrum } from './spectrum.js'
 
 const MASTER_VOLUME = 0.22
 
@@ -21,6 +22,7 @@ export function createSound({
   loudness = { intros: {}, songs: {} },
   cues = {},
   trims = {},
+  onSpectrum,
   onSongEnd = () => {},
 } = {}) {
   let context = null
@@ -78,8 +80,7 @@ export function createSound({
     })
   // The DJ's intro, then their song: at their cue if they have one, otherwise
   // when the intro ends. The song loads while the DJ talks.
-  const announce = async (withIntro) => {
-    const mine = ++turn
+  const announce = async (withIntro, mine) => {
     silence()
     const song = tracks[dj.id]
     if (song && !track.src.endsWith(song)) {
@@ -121,7 +122,9 @@ export function createSound({
         track = new Audio()
         track.preload = 'none'
         track.addEventListener('ended', () => {
-          if (playing) onSongEnd(dj)
+          if (!playing) return
+          playing = false
+          onSongEnd(dj)
         })
         trackGain = context.createGain()
         context.createMediaElementSource(track).connect(trackGain).connect(musicBus)
@@ -130,10 +133,13 @@ export function createSound({
         voiceGain = context.createGain()
         context.createMediaElementSource(announcer).connect(voiceGain).connect(master)
       }
+      const mine = ++turn
       await context.resume()
+      if (mine !== turn) return
       playing = true
       // Not awaited: the intro takes a few seconds and the song follows it.
-      announce(intro)
+      announce(intro, mine)
+      if (onSpectrum) followSpectrum(context, master, () => playing && mine === turn, onSpectrum)
       return true
     },
     stop() {
