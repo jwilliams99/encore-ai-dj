@@ -24,13 +24,13 @@ Protect the static page and local audio. Only same-origin showcase MP3s enter th
 
 ### MU1 — Follow the live mix
 
-One branch `plan/site-spectrum/phase-1-MU1-live-bands` and one PR to main. Acceptance requires distinct low-to-high bands following speech, songs, fades and overlaps for each DJ. Silence and stop must settle the bars, with no stale display or movement under reduced motion.
+One branch `plan/site-spectrum/phase-1-MU1-live-bands` and [PR #373](https://github.com/jwilliams99/encore-ai-dj/pull/373) to main. Acceptance requires distinct low-to-high bands following speech, songs, fades and overlaps for each DJ. Silence and stop must settle the bars, with no stale display or movement under reduced motion.
 
 - Step: P1.1
-  Status: 🧪 Testing
+  Status: 🔎 Under Review
   Implementation action: Replace the decorative CSS loop with frequency measurements from the combined output.
   Verification action: Start with failing tests. Check known tones across sample rates, actual DJ playback in Chromium and Firefox, switching, stopping and reduced motion. Run npm run check, npm run test:e2e and verify the local Docker preview.
-  Evidence: At 2075588 the stale start replayed the intro twice and the spectrum callback received no frame. Chrome also showed seven equal heights during speech. With the fix, the sound tests passed (18), as did all 714 repository tests and both builds. Chrome and Firefox exercised all three voices and songs, the Vex overlap, seven calibration tones, master silence, stop and reduced motion. The Firefox stop check uses rendered pixels to avoid fractional rounding differences.
+  Evidence: At 2075588 the stale start replayed the intro twice and the spectrum callback received no frame. Chrome also showed seven equal heights during speech. With the fix, the sound tests passed (18), as did all 714 repository tests and both builds. Chrome and Firefox exercised all three voices and songs, the Vex overlap, seven calibration tones, master silence, stop and reduced motion. The Firefox stop check uses rendered pixels to avoid fractional rounding differences. The local Docker preview matched the tested build at 0504c3e. At 44.1, 48 and 96 kHz, Chrome mapped all seven tones correctly and tracked four decreasing gain levels to zero.
 
 ## Deviations
 

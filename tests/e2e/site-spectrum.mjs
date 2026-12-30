@@ -80,7 +80,7 @@ export async function checkSpectrum(browser, origin) {
   await page.waitForTimeout(150)
   assert.deepEqual(await page.evaluate(() => heights()), idle, 'stop clears the display')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.reload()
+  await page.reload({ waitUntil: 'domcontentloaded' })
   await pick('rusty')
   await page.waitForFunction(() => media.some((el) => el.currentTime > 0.3))
   assert.deepEqual(await page.evaluate(() => heights()), idle, 'reduced motion stays still')
