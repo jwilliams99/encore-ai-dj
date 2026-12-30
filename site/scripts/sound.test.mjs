@@ -44,6 +44,7 @@ const node = () => ({
   start() {},
   stop() {},
   connect: (next) => next,
+  disconnect() {},
   fftSize: 0,
   frequencyBinCount: 8,
   getByteFrequencyData() {},
@@ -352,4 +353,49 @@ test('a song trim raises that song on top of its loudness match (owner direction
     Math.abs(gainOf.get(song).gain.value - expected) < 1e-9,
     `Vex's song gain ${gainOf.get(song).gain.value}, expected ${expected}`,
   )
+})
+
+test('a stopped or superseded start cannot resume an old DJ after unlocking audio', async (t) => {
+  const { sound } = setup()
+  const unlock = Promise.withResolvers()
+  t.mock.method(FakeContext.prototype, 'resume', () => unlock.promise)
+  const first = sound.start(rusty)
+  sound.stop()
+  const second = sound.start(vex)
+  unlock.resolve()
+  await Promise.all([first, second])
+  assert.deepEqual(played, ['/intros/vex.mp3@0'])
+})
+
+test('post-gain bins use the context sample rate and retain peaks without normalising fades', async (t) => {
+  const frame = t.mock.fn()
+  t.mock.method(
+    globalThis.window,
+    'AudioContext',
+    class extends FakeContext {
+      sampleRate = 96000
+      createAnalyser = () => ({
+        ...node(),
+        get frequencyBinCount() {
+          return this.fftSize / 2
+        },
+        getByteFrequencyData(bins) {
+          bins.fill(0)
+          bins[Math.round((175 * this.fftSize) / this.sampleRate)] = 170
+          bins[Math.round((8500 * this.fftSize) / this.sampleRate)] = 85
+        },
+        sampleRate: this.sampleRate,
+      })
+    },
+  )
+  globalThis.window.requestAnimationFrame = frame
+  const levels = []
+  const sound = createSound({ onSpectrum: (bars) => levels.push([...bars]) })
+  await sound.start(rusty)
+  assert.equal(frame.mock.callCount(), 1)
+  frame.mock.calls[0].arguments[0]()
+  assert.deepEqual(levels, [[0, 170, 0, 0, 0, 0, 85]])
+  sound.stop()
+  frame.mock.calls[1].arguments[0]()
+  assert.equal(levels.length, 1, 'no stale frame')
 })

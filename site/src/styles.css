@@ -690,35 +690,6 @@ img.cover {
   background: var(--cream);
   opacity: 0.9;
 }
-html.playing .eq i {
-  animation: eq 0.9s ease-in-out infinite alternate;
-}
-.eq i:nth-child(2) {
-  animation-delay: -0.2s;
-}
-.eq i:nth-child(3) {
-  animation-delay: -0.5s;
-}
-.eq i:nth-child(4) {
-  animation-delay: -0.1s;
-}
-.eq i:nth-child(5) {
-  animation-delay: -0.7s;
-}
-.eq i:nth-child(6) {
-  animation-delay: -0.3s;
-}
-.eq i:nth-child(7) {
-  animation-delay: -0.6s;
-}
-@keyframes eq {
-  from {
-    height: 15%;
-  }
-  to {
-    height: 100%;
-  }
-}
 .dj-body {
   display: grid;
   align-content: center;
@@ -1340,6 +1311,9 @@ html.playing .eq i {
 
 /* Reduced motion: everything still; each chat shows in full. */
 @media (prefers-reduced-motion: reduce) {
+  .eq i {
+    height: 30% !important;
+  }
   *,
   *::before,
   *::after {

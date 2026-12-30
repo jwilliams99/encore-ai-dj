@@ -24,9 +24,15 @@ let accent = DEFAULT_ACCENT
 // The play button that is playing, if any.
 let playing = null
 
+const bars = all('.eq i')
+const drawSpectrum = (levels) => {
+  bars.forEach((bar, i) => {
+    bar.style.height = `${15 + (85 * levels[i]) / 255}%`
+  })
+}
 const reset = () => {
   for (const button of all('[data-play]')) button.setAttribute('aria-pressed', 'false')
-  root.classList.remove('playing')
+  for (const bar of bars) bar.style.height = ''
   playing = null
 }
 const sound = createSound({
@@ -35,6 +41,7 @@ const sound = createSound({
   loudness: LOUDNESS,
   cues: SONG_CUES,
   trims: SONG_TRIMS,
+  onSpectrum: still || !bars.length ? undefined : drawSpectrum,
   // The song finished: buttons go back from "Stop playing".
   onSongEnd: reset,
 })
@@ -173,9 +180,8 @@ for (const button of all('[data-play]'))
     stop()
     playing = button
     button.setAttribute('aria-pressed', 'true')
-    root.classList.add('playing')
     const started = await sound.start(dj, { intro: button.dataset.play === 'intro', accent })
-    if (!started) reset()
+    if (started === false) reset()
   })
 
 // The opening sentence keeps room for its longest scene line, so the headline
