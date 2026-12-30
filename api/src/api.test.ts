@@ -4644,6 +4644,7 @@ async function suggestionRoom(
     play,
     events,
     room,
+    roomRepo,
     queueRepo,
     holdRead,
     advance: stack.advance,
@@ -4833,3 +4834,26 @@ for (const operation of ['replace', 'switch'] as const) {
     )
   })
 }
+
+test('closing the room also invalidates a pick begun during the final database write #379', async () => {
+  const closing = holdOperation()
+  const pick = holdOperation()
+  const host = await suggestionRoom(async () => {
+    await pick.pause()
+    return { track: firstOffer, reason: 'Late.' }
+  })
+  const closeRoom = host.roomRepo.delete.bind(host.roomRepo)
+  host.roomRepo.delete = async (id) => {
+    await closing.pause()
+    return closeRoom(id)
+  }
+  const closed = host.close()
+  await closing.ready
+  const pending = host.recommend()
+  await pick.ready
+  closing.release()
+  assert.equal((await closed).status, 200)
+  pick.release()
+  assert.equal((await pending).status, 409)
+  assert.equal(host.held(), undefined)
+})
