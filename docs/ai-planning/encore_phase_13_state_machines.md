@@ -131,16 +131,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR: an independent review by a different model, and the owner's `Approved for merge` at the current head.
 
-### ⏳ 💡 MU2 · Waiting DJ suggestion (inventory item 2)
+### 🔎 💡 MU2 · Waiting DJ suggestion (inventory item 2)
 
 ### Status
 
-⏳ In Progress
+🔎 Under Review: PR #375
 
 ### Implementation steps
 
 - Step: P13.2
-  Status: ⏳ In Progress
+  Status: 🔎 Under Review
   Implementation action:
   - Create `api/src/suggestions.ts`, with per room `none | offered` (amended 30 December 2026; see Deviations). Whether the suggestion is queued is read from the room's queue and carried on the events; expiry is computed from the clock.
   - Events: `offer`, `play` (returns accepted, ignored or neither), `switchDj`, `replace` (a new suggestion is requested) and `close`.
@@ -149,7 +149,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: _pending_
+    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, `npm run check` gave 740 tests, 0 failures. Not yet merged.
 
 ### Validation boundary
 
@@ -390,7 +390,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 | Evidence required                                   | Merge unit | Current state       |
 | --------------------------------------------------- | ---------- | ------------------- |
 | Host transport in one reducer, outside controls in  | MU1        | ✅ Complete         |
-| Waiting suggestion behind one module                | MU2        | ⏳ In Progress      |
+| Waiting suggestion behind one module                | MU2        | 🔎 Under Review     |
 | Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
