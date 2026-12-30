@@ -10,6 +10,7 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SCENES } from '../../site/src/js/scenes.js'
 import { launchBrowser } from './browser.mjs'
+import { checkSpectrum } from './site-spectrum.mjs'
 
 const dist = fileURLToPath(new URL('../../site/dist/', import.meta.url))
 const TYPES = {
@@ -116,6 +117,7 @@ async function replays(width) {
 }
 
 try {
+  await checkSpectrum(browser, origin)
   for (const width of WIDTHS) {
     for (const textSize of [16, 32]) {
       const { scroll, inner, wide, headlineLines, padding, heights } = await measure(
