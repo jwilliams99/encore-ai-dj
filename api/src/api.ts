@@ -148,7 +148,12 @@ import type { SongPackager } from './dj/song-packages.ts'
 import type { CoverScout } from './dj/covers.ts'
 import { djVersion, type DjPicker } from './dj/picks.ts'
 import { isTrustedOrigin } from './auth.ts'
-import { createSuggestions, type Suggestion, type SuggestionEvent } from './suggestions.ts'
+import {
+  createSuggestions,
+  type Suggestion,
+  type SuggestionEvent,
+  type SuggestionState,
+} from './suggestions.ts'
 
 export { ensureInitialCustomDj, INITIAL_CUSTOM_DJ }
 
@@ -159,7 +164,7 @@ type ListeningConnection = { username: string; shareForAi: boolean }
 export type PlayerTokenBucket = { minute: number; count: number }
 // #147: temporary, server-issued attribution for current-track transitions,
 // held per room by suggestions.ts.
-export type PendingRecommendation = Suggestion
+export type PendingRecommendation = SuggestionState
 export type ApiOptions = {
   clock?: () => number
   fetcher?: typeof fetch
@@ -564,34 +569,26 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       djStyle: (await djStyleFor(room.ownerId, room.dj)) || null,
     }
   }
-  // Ends or keeps the room's waiting suggestion when another suggestion is
-  // requested, the current song changes or the DJ switches, records an ignored
-  // suggestion, and says whether the new song accepted it.
+  // Carry the offer captured before the first queue read through every await.
+  // Queue membership belongs to that offer alone, even for a repeated song.
   const settleSuggestion = async (
     room: RoomRecord,
     accountId: string,
     actorClass: PlaybackActorClass,
-    nowMs: number,
-    // played: the song now playing, which may be the suggestion itself.
-    // djChanged: the suggestion was the old DJ's, so it never carries over.
-    { played, djChanged = false }: { played?: string; djChanged?: boolean } = {},
-  ): Promise<boolean> => {
-    const pending = suggestions.waiting(room.id, nowMs)
-    // Whether it waits in Coming up comes from the queue (see suggestions.ts).
+    now: number,
+    pending: Suggestion | undefined,
+    action:
+      | { type: 'play'; trackId: string }
+      | { type: 'replace'; request: symbol }
+      | { type: 'switched' },
+  ) => {
     const queued =
       !!pending &&
-      pending.trackId !== played &&
+      (action.type !== 'play' || action.trackId !== pending.trackId) &&
       (await telemetryRead(false, async () =>
         (await queueRepo.getRequests(room.id, room.dj)).includes(pending.trackId),
       ))
-    const result = dispatchSuggestion(
-      room.id,
-      djChanged
-        ? { type: 'switchDj', now: nowMs, queued }
-        : played
-          ? { type: 'play', trackId: played, now: nowMs, queued }
-          : { type: 'replace', now: nowMs, queued },
-    )
+    const result = dispatchSuggestion(room.id, { ...action, offerId: pending?.id, now, queued })
     if (result.outcome?.kind === 'ignored') {
       await recordRoomEvent(room, accountId, actorClass, {
         trackId: result.outcome.trackId,
@@ -600,7 +597,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         origin: 'suggestion',
       })
     }
-    return result.outcome?.kind === 'accepted'
+    return result
   }
   const playlistRepo = options.playlistRepo ?? new InMemoryPlaylistRepository()
   const chatMessageRepo =
@@ -811,12 +808,20 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   }
   // Recommendation responses are recorded as pending acceptances for the room
   // before they are returned, so POST /api/party/current can attribute them.
-  const respondRecommendation = (roomId: string, recommendation: Recommendation, nowMs: number) => {
-    dispatchSuggestion(roomId, {
+  const staleRecommendation = () => error(409, 'This suggestion is no longer current.')
+  const respondRecommendation = (
+    roomId: string,
+    recommendation: Recommendation,
+    nowMs: number,
+    request: symbol,
+  ) => {
+    const result = dispatchSuggestion(roomId, {
+      request,
       type: 'offer',
       trackId: recommendation.track?.id ?? recommendation.trackId,
       expires: nowMs + config().rooms.pendingRecommendationTtlMs,
     })
+    if (result.rejected) return staleRecommendation()
     // Voice the announcement while the host decides whether to queue it.
     const track = recommendation.track
     if (track && options.packager) {
@@ -1781,6 +1786,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       // The song this one replaces, for telemetry; none means the room starts.
       const previousTrack = room.currentTrack
       if (!current && dj === room.dj) return Response.json(await partyState(room))
+      const pending = suggestions.waiting(room.id, now)
       const queuedRequests = current ? await queueRepo.getRequests(room.id, room.dj) : []
       const updated = await roomRepo.updateCurrentTrack(room.id, current?.id, dj, revision)
       if (!updated) {
@@ -1790,7 +1796,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         return missing()
       }
       if (dj !== room.dj) {
-        await settleSuggestion(room, account.id, actorClass, now, { djChanged: true })
+        const switched = dispatchSuggestion(room.id, { type: 'switchDj', now })
+        if (switched.state.phase === 'switching') {
+          await settleSuggestion(room, account.id, actorClass, now, switched.state, {
+            type: 'switched',
+          })
+        }
         await recordRoomEvent(updated, account.id, actorClass, {
           trackId: null,
           kind: 'dj-change',
@@ -1802,9 +1813,14 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (!current) return Response.json(await partyState(updated))
       // #147: an accepted DJ recommendation is attributed as 'recommendation';
       // the room-track entry source stays within its seed/host/request union.
-      const acceptedRecommendation = await settleSuggestion(room, account.id, actorClass, now, {
-        played: current.id,
-      })
+      const acceptedRecommendation =
+        dj === room.dj &&
+        (
+          await settleSuggestion(room, account.id, actorClass, now, pending, {
+            type: 'play',
+            trackId: current.id,
+          })
+        ).outcome?.kind === 'accepted'
       const source = acceptedRecommendation
         ? 'recommendation'
         : queuedRequests.includes(current.id)
@@ -1994,23 +2010,31 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       if (!isHost) return error(403, 'Host access required')
       // A proactive suggestion: only the current DJ's genre, like the queue
       // top-up. No chat history, listening taste or room history.
+      const pending = suggestions.waiting(room.id, now)
+      const request = Symbol()
+      dispatchSuggestion(room.id, { type: 'request', request })
       let result: ProactiveResult
       try {
         result = await proactivePick(room, req, now)
       } catch (err) {
+        dispatchSuggestion(room.id, { type: 'finish', request })
         if (err instanceof SpotifyRateLimitError) return spotifyBusy(err)
         logPickFailure(path, err)
         return error(502, 'The DJ could not reach Spotify. Try again shortly.')
       }
       const pick = result.pick
-      // A new suggestion replaces any still waiting; that one was ignored.
-      await settleSuggestion(room, account.id, actorClass, now)
+      await settleSuggestion(room, account.id, actorClass, now, pending, {
+        type: 'replace',
+        request,
+      })
       await recordRoomEvent(room, account.id, actorClass, {
         trackId: pick?.track.id ?? null,
         kind: 'suggestion-requested',
         origin: 'suggestion',
         trackSource: pick ? 'dj' : null,
       })
+      const checked = dispatchSuggestion(room.id, { type: pick ? 'picked' : 'finish', request })
+      if (checked.rejected) return staleRecommendation()
       if (!pick) {
         // Nothing fitting: the DJ says so rather than reaching outside its genre.
         return Response.json({
@@ -2039,6 +2063,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           revision: room.revision,
         },
         now,
+        request,
       )
     }
     return missing()
