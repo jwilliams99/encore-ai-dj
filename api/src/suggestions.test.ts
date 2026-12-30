@@ -155,3 +155,41 @@ test('pruning removes expired suggestions and the oldest rooms beyond capacity (
   suggestions.prune(NOW, 1)
   assert.deepEqual([...rooms.keys()], ['r2'])
 })
+
+test('stale queue results and pitches have no outcome and preserve the exact state', () => {
+  const id = Symbol()
+  const request = Symbol()
+  const old = Symbol()
+  const current = { ...states.offered, id, request }
+  const stale = [
+    { type: 'play', offerId: old, trackId: 'a', now: NOW, queued: false },
+    { type: 'replace', offerId: old, request, now: NOW, queued: false },
+    { type: 'replace', offerId: id, request: old, now: NOW, queued: false },
+    { type: 'offer', request: old, trackId: 'a', expires: LATER },
+  ] as const
+  for (const event of stale) {
+    const result = transition(current, event)
+    assert.equal(result.state, current, event.type)
+    assert.equal(result.outcome, undefined)
+    assert.deepEqual(result.rejected, { reason: 'stale', event })
+  }
+})
+
+test('a play consumes the offer without cancelling a newer pick', () => {
+  const request = Symbol()
+  const id = Symbol()
+  const current = { ...states.offered, id, request }
+  const play = { type: 'play', offerId: id, trackId: 'a', now: NOW, queued: false } as const
+  assert.deepEqual(transition(current, play), {
+    state: { phase: 'none', request },
+    outcome: { kind: 'accepted', trackId: 'a' },
+  })
+})
+
+test('a switch immediately hides the old offer and cancels the pick before the queue read', () => {
+  const current = { ...states.offered, id: Symbol(), request: Symbol() }
+  const result = transition(current, { type: 'switchDj', now: NOW, queued: false })
+  assert.equal(result.state.phase, 'switching')
+  assert.ok(!('request' in result.state))
+  assert.equal(result.outcome, undefined)
+})
