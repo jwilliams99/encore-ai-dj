@@ -1710,8 +1710,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       await queueRepo.clearByRoom(room.id)
       await roomTrackRepo.deleteByRoom(room.id)
       await chatMessageRepo.deleteByRoom(room.id)
-      dispatchSuggestion(room.id, { type: 'close' })
       await roomRepo.delete(room.id)
+      // Include any selection started while the room was still discoverable.
+      dispatchSuggestion(room.id, { type: 'close' })
       return Response.json({ closed: true })
     }
     // Room-scoped chat message endpoints (MU1b): member-scoped reads within the

@@ -159,16 +159,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR: an independent review by a different model, and the owner's `Approved for merge` at the current head.
 
-### ⏳ 💡 MU2 · Waiting DJ suggestion (inventory item 2)
+### 🔎 💡 MU2 · Waiting DJ suggestion (inventory item 2)
 
 ### Status
 
-⏳ In Progress: PR #375
+🔎 Under Review: PR #375
 
 ### Implementation steps
 
 - Step: P13.2
-  Status: ⏳ In Progress
+  Status: 🔎 Under Review
   Implementation action:
   - Create `api/src/suggestions.ts`, with per room `none | offered | switching` (amended 30 December 2026; see Deviations). Whether the suggestion is queued is read from the room's queue and carried on the events; expiry is computed from the clock.
   - Track independent in-flight work from request to completion. Bind queue reads to the original offer, including repeat offers of the same song. Retire the old offer on a DJ switch before awaiting queue membership.
@@ -178,7 +178,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, `npm run check` gave 740 tests, 0 failures. Not yet merged.
+    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case. See [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) for checks at the latest head. Not yet merged.
 
 ### Validation boundary
 
@@ -419,7 +419,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 | Evidence required                                   | Merge unit | Current state       |
 | --------------------------------------------------- | ---------- | ------------------- |
 | Host transport in one machine, outside controls in  | MU1        | ⛔ Blocked          |
-| Waiting suggestion behind one module                | MU2        | ⏳ In Progress      |
+| Waiting suggestion behind one module                | MU2        | 🔎 Under Review     |
 | Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
