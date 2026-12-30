@@ -133,6 +133,12 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     format: settings.server.logFormat,
     level: settings.server.logLevel,
   })
+  const { spotifyClientId: clientId, spotifyClientSecret: clientSecret } = settings.secrets
+  const missing = []
+  if (!clientId) missing.push('SPOTIFY_CLIENT_ID')
+  if (!clientSecret) missing.push('SPOTIFY_CLIENT_SECRET')
+  if (missing.length) djLog.warn('spotify_catalogue_unavailable', { missing })
+
   const djPicker = createDjPicker({
     // A proactive pick knows only the DJ's genre and persona.
     // A seed (no room yet) is the account's: it counts against the owner's
@@ -272,9 +278,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   // MU2 wires the conversational DJ engine onto its pipeline entry point.
   let serverTokenCache: { token: string; expiresAt: number } | null = null
   const getServerSpotifyToken = async (): Promise<string | null> => {
-    const clientId = settings.secrets.spotifyClientId
-    const clientSecret = settings.secrets.spotifyClientSecret
-    if (!clientId || !clientSecret) return null
+    if (missing.length) return null
     const now = Date.now()
     if (serverTokenCache && serverTokenCache.expiresAt > now + 60000) {
       return serverTokenCache.token

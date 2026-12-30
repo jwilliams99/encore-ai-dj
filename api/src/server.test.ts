@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Server } from 'node:http'
-import { createDb, createDbConfig, getDb } from './db/connection.ts'
+import { closeDb, createDb, createDbConfig, getDb } from './db/connection.ts'
+import { resetConfigForTesting, setConfigForTesting } from './config/index.ts'
 import { startServer } from './server.ts'
 
 test('startServer executes pending database migrations before listening', async () => {
@@ -132,5 +133,41 @@ test('shutdown handles stop rejection cleanly without unhandled rejection', asyn
     }
     await testDb.destroy().catch(() => {})
     await rootDb.raw(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`)
+  }
+})
+
+test('Spotify catalogue diagnostics name missing settings once at startup without exposing values', async (t) => {
+  const root = getDb()
+  const schema = 'catalogue_startup_' + Date.now()
+  await root.schema.createSchema(schema)
+  const db = createDb({ ...createDbConfig(), searchPath: [schema] })
+  t.after(async () => {
+    resetConfigForTesting()
+    await db.destroy()
+    await root.raw('DROP SCHEMA IF EXISTS ?? CASCADE', [schema])
+    await closeDb()
+  })
+  const warnings = t.mock.method(console, 'error', () => {})
+  for (const [spotifyClientId, spotifyClientSecret, missing] of [
+    ['example-client', '', 'SPOTIFY_CLIENT_SECRET'],
+    ['', 'example-secret', 'SPOTIFY_CLIENT_ID'],
+    ['example-client', 'example-secret', ''],
+  ]) {
+    setConfigForTesting({
+      secrets: { spotifyClientId, spotifyClientSecret },
+      server: { logLevel: 'warn', logFormat: 'json' },
+    })
+    warnings.mock.resetCalls()
+    const server = await startServer({ db, port: 0, host: '127.0.0.1', onClose: async () => {} })
+    try {
+      assert.ok(server.listening)
+      const logs = warnings.mock.calls.map(({ arguments: args }) => args.join(' '))
+      const diagnostic = logs.filter((line) => line.includes('spotify_catalogue_unavailable'))
+      assert.equal(diagnostic.length, missing ? 1 : 0)
+      if (missing) assert.deepEqual(JSON.parse(diagnostic[0]).missing, [missing])
+      assert.doesNotMatch(logs.join(' '), /example-client|example-secret/)
+    } finally {
+      await server.stop()
+    }
   }
 })

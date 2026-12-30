@@ -11,7 +11,7 @@ import {
   SPOTIFY_SEARCH_MAX_LIMIT,
 } from '@encore/contracts'
 import { defaultConfig } from './defaults.ts'
-import { ConfigError, DEFAULT_CONFIG_FILE, envNameFor, loadConfig } from './load.ts'
+import { ConfigError, DEFAULT_CONFIG_FILE, ENV_ALIASES, envNameFor, loadConfig } from './load.ts'
 import {
   config,
   configSources,
@@ -389,4 +389,12 @@ test('cached Spotify answers and DJ batches are kept long, to save Spotify calls
     issues.join('; '),
   )
   assert.equal(load({ ENCORE_DJ_BATCH_TTL_MS: '5000' }).config.dj.batchTtlMs, 5000)
+})
+
+test('the environment example documents every server alias and leaves Spotify credentials blank', () => {
+  const example = readFileSync(new URL('../../../.env.example', import.meta.url), 'utf8')
+  const assignments = [...example.matchAll(/^(?:# *)?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1])
+  assert.deepEqual(assignments.sort(), [...Object.values(ENV_ALIASES), 'ENCORE_CONFIG'].sort())
+  assert.match(example, /^SPOTIFY_CLIENT_SECRET=$/m)
+  assert.match(example, /^SPOTIFY_CLIENT_ID=$/m)
 })

@@ -4,7 +4,7 @@ Encore is a social music app built around an AI DJ. A host plays music in the br
 
 The independent static marketing site lives in [`site/`](site/README.md). Run `npm run build:site` to generate `site/dist` for Cloudflare Pages; the Encore application and its Docker deployment remain separate.
 
-This is the **MySubscriptions take-home project**. Phase 1 foundation work is implemented locally in this checkout: Spotify registration, the sample party flow, display-only Spotify recent plays, MetaBrainz OAuth → ListenBrainz listens (for Musical DNA), server-side OpenRouter DJ picks limited to the DJ's genre with a Spotify genre-search fallback, Concerts/Merch stubs, and a Docker Compose environment with PostgreSQL. It is not deployed, not pushed and not yet verified with a live account-to-model run in this checkout. See the [private handoff](Encore-Handoff.md) for recovery history and interview notes.
+This is the **MySubscriptions take-home project**. Phase 1 foundation work is implemented locally in this checkout: Spotify registration, the sample party flow, display-only Spotify recent plays, MetaBrainz OAuth → ListenBrainz listens (for Musical DNA), server-side OpenRouter DJ picks limited to the DJ's genre with a Spotify genre-search fallback, Concerts/Merch stubs, and a Docker Compose environment with PostgreSQL. It is not deployed, not pushed and not yet verified with a live account-to-model run in this checkout.
 
 ## First experience
 
@@ -79,7 +79,7 @@ Requirements: Node ≥ 24.12, npm ≥ 10, Docker with Compose.
 
 Copy `.env.example` to `.env` and set local values. Never commit `.env`.
 
-Required variables:
+### Local settings and optional integrations
 
 - `HOST`, `PORT` (defaults `127.0.0.1`, `3000`).
 - `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD` (generate locally; Compose runs PostgreSQL on `127.0.0.1:5433` with the `postgres-data` volume).
@@ -87,9 +87,9 @@ Required variables:
 - `SPOTIFY_CLIENT_ID`, `SPOTIFY_REDIRECT_URI` (default `http://127.0.0.1:3000/api/auth/spotify/callback`).
 - `METABRAINZ_CLIENT_ID`, `METABRAINZ_CLIENT_SECRET`, `METABRAINZ_REDIRECT_URI` (default `http://127.0.0.1:3000/api/auth/musicbrainz/callback`; it must match the redirect URI registered with the MetaBrainz application).
 - `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`.
-- `SPOTIFY_CLIENT_SECRET` is not read by the current PKCE flow; keep it out of the app unless the client exchange is changed.
+- `SPOTIFY_CLIENT_SECRET` is optional for Spotify sign-in (PKCE). Set it on the server alongside `SPOTIFY_CLIENT_ID` so the DJ can confirm song requests in chat, AI picks and covers against the Spotify catalogue. If either credential is missing, the server logs `spotify_catalogue_unavailable` at startup with the missing variable names and skips these lookups. Sign-in still requires the client ID and registered redirect URI. Never send the secret to the browser.
 
-Docker (primary local run path):
+### Run locally with Docker
 
 ```sh
 docker compose up --build -d --wait
@@ -97,7 +97,9 @@ docker compose up --build -d --wait
 docker compose down
 ```
 
-Host verification only (use a disposable PostgreSQL database for tests):
+### Verify on the host
+
+Use a disposable PostgreSQL database for tests.
 
 ```sh
 npm ci
@@ -116,7 +118,7 @@ The server reads every setting through one validated, read-only interface (`conf
 
 1. Built-in defaults, taken from the shared constants. The app runs with no configuration file.
 2. An optional YAML file: `config/encore.yaml`, or the path in `ENCORE_CONFIG`. Copy `config/encore.example.yaml`, which lists every setting with its default. The local file is gitignored because it may hold a private operator prompt. Compose mounts `./config` read-only into the container.
-3. Environment variables. Each setting maps to `ENCORE_` plus its key path in upper snake case; for example, `chat.presenceGraceMs` becomes `ENCORE_CHAT_PRESENCE_GRACE_MS`. The existing names (`HOST`, `PORT`, `POSTGRES_*`, `SPOTIFY_*`, `OPENROUTER_*` and so on) keep working.
+3. Environment variables. For YAML settings, use `ENCORE_` plus the key path in upper snake case. For example, `chat.presenceGraceMs` becomes `ENCORE_CHAT_PRESENCE_GRACE_MS`. For server, database and secret settings, use the variable names in `.env.example` directly.
 
 Secrets and database settings come from the environment only; the server refuses to start if the file contains them. Unknown keys and invalid values also stop startup, with an error that names the setting and where it came from, but never its value. The startup log lists which file and variables applied. Changes take effect on restart.
 
