@@ -81,7 +81,12 @@ test('every phase against every event with a pick in flight', () => {
 })
 
 test('missing offers reject inapplicable moves and late results never restore them', () => {
-  for (const event of [events.switchDj, events.close, { ...events.play, offerId: undefined }]) {
+  for (const event of [events.switchDj, events.close]) {
+    // Even when the picker has not yet started, a room lookup may be outstanding.
+    assert.deepEqual(transition(NO_SUGGESTION, event), { state: NO_SUGGESTION })
+  }
+  {
+    const event = { ...events.play, offerId: undefined }
     assert.deepEqual(transition(NO_SUGGESTION, event), {
       state: NO_SUGGESTION,
       rejected: { reason: 'invalid', event },
@@ -181,4 +186,25 @@ test('a switch immediately hides the old offer and cancels the pick before the q
   assert.equal(result.state.phase, 'switching')
   assert.ok(!('request' in result.state))
   assert.equal(result.outcome, undefined)
+})
+
+test('a superseded room lookup is rejected before registering a request', () => {
+  const lookup = { ...events.request, started: 1, previous: 2 }
+  for (const state of Object.values(states)) {
+    assert.deepEqual(transition(state, lookup), {
+      state,
+      rejected: { reason: 'stale', event: lookup },
+    })
+  }
+})
+
+test('late lookups stay stale after room history fills while independent work is preserved', () => {
+  const store = createSuggestions()
+  store.prune(NOW, 2)
+  const lookup = { ...events.request, started: 1 }
+  store.dispatch('first', events.switchDj)
+  assert.equal(store.dispatch('other', lookup).rejected, undefined)
+  store.dispatch('third', events.close)
+  assert.equal(store.dispatch('first', lookup).rejected?.reason, 'stale')
+  assert.equal(store.dispatch('other', events.picked).rejected, undefined)
 })

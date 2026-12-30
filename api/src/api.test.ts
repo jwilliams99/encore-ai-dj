@@ -4646,6 +4646,20 @@ async function suggestionRoom(
     room,
     roomRepo,
     queueRepo,
+    openAnother: () => createRoom(stack, cookie),
+    recommendLatest: () =>
+      stack.api(makeRequest('/api/party/recommendation', { method: 'POST', cookie, body: {} })),
+    holdRoomRead: () => {
+      const gate = holdOperation()
+      const find = roomRepo.findById.bind(roomRepo)
+      roomRepo.findById = async (id) => {
+        roomRepo.findById = find
+        const snapshot = await find(id)
+        await gate.pause()
+        return snapshot
+      }
+      return gate
+    },
     holdRead,
     advance: stack.advance,
     recommend: () => post('recommendation', {}),
@@ -4855,5 +4869,178 @@ test('closing the room also invalidates a pick begun during the final database w
   assert.equal((await closed).status, 200)
   pick.release()
   assert.equal((await pending).status, 409)
+  assert.equal(host.held(), undefined)
+})
+
+for (const change of ['switch', 'switch back', 'close', 'evict', 'newer request'] as const) {
+  test(`an older room lookup cannot start a pick after ${change} #379`, async (t) => {
+    setConfigForTesting({ tiers: { free: { maxActiveRooms: 1 } } })
+    t.after(resetConfigForTesting)
+    let picks = 0
+    const host = await suggestionRoom(async () => {
+      picks++
+      return { track: firstOffer, reason: 'Fits.' }
+    })
+    const read = host.holdRoomRead()
+    const old = host.recommend()
+    await read.ready
+    if (change === 'evict') await host.openAnother()
+    else if (change === 'close') assert.equal((await host.close()).status, 200)
+    else if (change === 'newer request') assert.equal((await host.recommend()).status, 200)
+    else {
+      const switched = await host.post('current', { dj: 'Gigi', revision: host.room.revision })
+      assert.equal(switched.status, 200)
+      if (change === 'switch back')
+        assert.equal(
+          (await host.post('current', { dj: 'Rusty', revision: (await switched.json()).revision }))
+            .status,
+          200,
+        )
+    }
+    const held = host.held()
+    read.release()
+    assert.equal((await old).status, 409)
+    assert.equal(host.held(), held)
+    assert.equal(picks, change === 'newer request' ? 1 : 0)
+    assert.ok(host.stale().includes('request'))
+  })
+}
+
+test('a delayed implicit latest-room lookup cannot displace an offer already played #379', async () => {
+  const host = await suggestionRoom()
+  const read = holdOperation()
+  const find = host.roomRepo.findActiveByOwner.bind(host.roomRepo)
+  host.roomRepo.findActiveByOwner = async (owner) => {
+    host.roomRepo.findActiveByOwner = find
+    const snapshot = await find(owner)
+    await read.pause()
+    return snapshot
+  }
+  const old = host.recommendLatest()
+  await read.ready
+  assert.equal((await host.recommend()).status, 200)
+  assert.equal((await host.play(firstOffer)).status, 200)
+  read.release()
+  assert.equal((await old).status, 409)
+  assert.equal(host.held(), undefined)
+})
+
+for (const stage of ['waiting', 'pitch'] as const) {
+  test(`automatic room archival withdraws a ${stage} suggestion #379`, async (t) => {
+    setConfigForTesting({ tiers: { free: { maxActiveRooms: 1 } } })
+    t.after(resetConfigForTesting)
+    const pitch = holdOperation()
+    const host = await suggestionRoom(
+      async () => ({ track: firstOffer }),
+      async () => {
+        await pitch.pause()
+        return 'Fits.'
+      },
+    )
+    const old = host.recommend()
+    await pitch.ready
+    if (stage === 'waiting') {
+      pitch.release()
+      assert.equal((await old).status, 200)
+    }
+    await host.openAnother()
+    assert.equal(await host.roomRepo.findById(host.room.id), null)
+    pitch.release()
+    if (stage === 'pitch') assert.equal((await old).status, 409)
+    assert.equal(host.held(), undefined)
+  })
+}
+
+async function holdOffer() {
+  const gate = holdOperation()
+  const host = await suggestionRoom(
+    async () => ({ track: firstOffer }),
+    async () => {
+      await gate.pause()
+      return 'Fits.'
+    },
+  )
+  const pending = host.recommend()
+  await gate.ready
+  const publish = async () => {
+    gate.release()
+    assert.equal((await pending).status, 200)
+  }
+  return { host, publish }
+}
+
+for (const queued of [false, true]) {
+  test(`a play held at room lookup cannot accept a later offer (queued=${queued}) #378`, async () => {
+    const { host, publish } = await holdOffer()
+    let revision = host.room.revision
+    if (queued)
+      revision = (await (await host.post('requests', { track: firstOffer, revision })).json())
+        .revision
+    const read = host.holdRoomRead()
+    const playing = host.play(firstOffer, 'Rusty', revision)
+    await read.ready
+    await publish()
+    const held = host.held()
+    read.release()
+    assert.equal((await playing).status, 200)
+    const play = (await host.events()).find((e) => e.kind === 'accept' || e.kind === 'play')
+    assert.deepEqual([play?.kind, play?.trackSource], ['play', queued ? 'request' : 'host'])
+    assert.equal(host.held(), held)
+    assert.ok(host.stale().includes('play'))
+  })
+}
+
+test('a queue add begun before a live offer cannot inherit its origin #378', async () => {
+  const { host, publish } = await holdOffer()
+  const gate = holdOperation()
+  const add = host.queueRepo.addTrack.bind(host.queueRepo)
+  host.queueRepo.addTrack = async (...args) => {
+    const result = await add(...args)
+    await gate.pause()
+    return result
+  }
+  const queued = host.post('requests', { track: firstOffer, revision: host.room.revision })
+  await gate.ready
+  await publish()
+  gate.release()
+  assert.equal((await queued).status, 200)
+  assert.equal((await host.events()).find((e) => e.kind === 'queue-add')?.origin, null)
+  assert.equal(host.held()?.trackId, firstOffer.id)
+})
+
+for (const superseded of [true, false]) {
+  test(`a failing pick reports the current request status (superseded=${superseded}) #379`, async () => {
+    const host = await suggestionRoom()
+    const read = holdOperation()
+    const get = host.queueRepo.getRequests.bind(host.queueRepo)
+    host.queueRepo.getRequests = async () => {
+      host.queueRepo.getRequests = get
+      await read.pause()
+      throw new Error('Queue unavailable')
+    }
+    const old = host.recommend()
+    await read.ready
+    if (superseded) assert.equal((await host.recommend()).status, 200)
+    read.release()
+    assert.equal((await old).status, superseded ? 409 : 502)
+    assert.equal(host.held()?.trackId, superseded ? firstOffer.id : undefined)
+    assert.deepEqual(host.stale(), superseded ? ['finish'] : [])
+  })
+}
+
+test('a pick in flight when the owner opens two other rooms cannot return an archived offer #379', async () => {
+  const pick = holdOperation()
+  const host = await suggestionRoom(async () => {
+    await pick.pause()
+    return { track: firstOffer, reason: 'Fits.' }
+  })
+  const old = host.recommend()
+  await pick.ready
+  await host.openAnother()
+  assert.ok(await host.roomRepo.findById(host.room.id))
+  await host.openAnother()
+  assert.equal(await host.roomRepo.findById(host.room.id), null)
+  pick.release()
+  assert.equal((await old).status, 409)
   assert.equal(host.held(), undefined)
 })
