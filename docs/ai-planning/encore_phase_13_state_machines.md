@@ -122,6 +122,16 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Re-approved by: Jason Williams (in chat)
   - Re-approved date: 2026-12-30 Australia/Sydney (recorded at 14:20, exact approval time unavailable)
 
+- Date: 2026-12-30 14:46 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: extend the existing #378 and #379 corrections back to entry into the API. Protect plays and implicit queue origins from later offers. Reject superseded room lookups and failed selections with 409. Retire work when the owner’s room limit archives a room, using the IDs from the existing repository operation.
+  - Reason: the [independent review of `9b41a45`](https://github.com/jwilliams99/encore-ai-dj/pull/375#issuecomment-8208994277) found earlier waits and a second closure path that the first fix missed.
+  - Impact: P13.2 only. Both room repositories notify the API of committed quota closures. No new storage, permission, quota rule or telemetry field. Explicit queue origins retain priority.
+  - Remedy: test held room reads, failed picks, queue writes and quota changes before implementation. Keep both issues open for independent verification after the next push.
+  - Requires re-approval: no (within the owner’s existing remediation approval)
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
 ## Agent work queue
 
 Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 → MU9 → MU10**. One branch and one PR per merge unit (`plan/state-machines/mu<n>-<short-name>`), each started from the merged predecessor. All units start at 📝 Pending Approval.
