@@ -97,6 +97,10 @@ docker compose up --build -d --wait
 docker compose down
 ```
 
+### Temporary exception for PR #375
+
+On 30 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) only. Jason Williams owns this exception until 6 January 2027. Record the local results against the exact PR commit in the PR description. Failed checks still apply. This exception leaves all other PRs and the repository settings unchanged.
+
 ### Verify on the host
 
 Use a disposable PostgreSQL database for tests.
