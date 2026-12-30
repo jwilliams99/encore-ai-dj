@@ -37,6 +37,7 @@ export type CreateRoomOptions = {
   reuseLatest?: boolean
   maxPerOwner?: number
   maxTotal?: number
+  onArchived?: (roomId: string) => void
 }
 
 export interface RoomRepository {
@@ -84,7 +85,8 @@ export class KnexRoomRepository implements RoomRepository {
   async create(input: CreateRoomInput, options: CreateRoomOptions = {}): Promise<RoomRecord> {
     const { maxPerOwner = MAX_ACTIVE_ROOMS_PER_OWNER, maxTotal = MAX_TOTAL_ACTIVE_ROOMS } = options
 
-    return this.db.transaction(async (trx) => {
+    const archived: string[] = []
+    const created = await this.db.transaction(async (trx) => {
       // Before the first room exists, only the owner's row can serialise opens.
       await trx('accounts').where({ id: input.ownerId }).forUpdate().first('id')
       const ownerRooms = await live(trx, 'rooms')
@@ -99,6 +101,7 @@ export class KnexRoomRepository implements RoomRepository {
       if (ownerRooms.length >= maxPerOwner) {
         const toEvictCount = ownerRooms.length - maxPerOwner + 1
         const toEvictIds = ownerRooms.slice(0, toEvictCount).map((r) => r.id)
+        archived.push(...toEvictIds)
         // Evicting closes the room: it is archived, never erased.
         await live(trx, 'rooms').whereIn('id', toEvictIds).update({ closed_at: trx.fn.now() })
       }
@@ -126,6 +129,9 @@ export class KnexRoomRepository implements RoomRepository {
       await new KnexInvitationRepository(trx).recordMembership(id, input.ownerId, 'host')
       return mapRoomRow(row)
     })
+    // A failed quota check rolls back the closures as well as the open.
+    for (const id of archived) options.onArchived?.(id)
+    return created
   }
 
   async findById(id: string): Promise<RoomRecord | null> {
@@ -211,7 +217,10 @@ export class InMemoryRoomRepository implements RoomRepository {
       ;(err as Error & { statusCode: number }).statusCode = 429
       throw err
     }
-    for (const room of evicted) this.rooms.delete(room.id)
+    for (const room of evicted) {
+      this.rooms.delete(room.id)
+      options.onArchived?.(room.id)
+    }
 
     const id = input.id ?? randomBytes(16).toString('base64url')
     const nowIso = new Date().toISOString()

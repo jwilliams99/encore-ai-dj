@@ -6,6 +6,7 @@ import { MAX_TOTAL_ACTIVE_ROOMS } from '@encore/contracts'
 export type Suggestion = {
   phase: 'offered' | 'switching'
   id: symbol
+  offeredAt: number
   trackId: string
   expires: number
 }
@@ -14,10 +15,10 @@ export type SuggestionState = ({ phase: 'none'; trackId?: never } | Suggestion) 
 }
 type QueueRead = { offerId: symbol | undefined; now: number; queued: boolean }
 export type SuggestionEvent =
-  | { type: 'request'; request: symbol }
+  | { type: 'request'; request: symbol; started: number; previous?: number }
   | { type: 'picked'; request: symbol }
   | { type: 'finish'; request: symbol }
-  | { type: 'offer'; request: symbol; trackId: string; expires: number }
+  | { type: 'offer'; request: symbol; offeredAt: number; trackId: string; expires: number }
   | ({ type: 'replace'; request: symbol } & QueueRead)
   | ({ type: 'play'; trackId: string } & QueueRead)
   | { type: 'switchDj'; now: number }
@@ -36,8 +37,8 @@ const expired = (suggestion: Suggestion, now: number) => suggestion.expires <= n
 
 function withoutRequest(state: SuggestionState): SuggestionState {
   if (state.phase === 'none') return NO_SUGGESTION
-  const { phase, id, trackId, expires } = state
-  return { phase, id, trackId, expires }
+  const { phase, id, offeredAt, trackId, expires } = state
+  return { phase, id, offeredAt, trackId, expires }
 }
 
 export function transition(state: SuggestionState, event: SuggestionEvent): SuggestionResult {
@@ -45,7 +46,10 @@ export function transition(state: SuggestionState, event: SuggestionEvent): Sugg
     state,
     rejected: { reason, event },
   })
-  if (event.type === 'request') return { state: { ...state, request: event.request } }
+  if (event.type === 'request') {
+    if (event.previous !== undefined && event.started <= event.previous) return reject('stale')
+    return { state: { ...state, request: event.request } }
+  }
   if ('request' in event && event.request !== state.request) return reject('stale')
   if (event.type === 'picked') return { state }
   if (event.type === 'finish') return { state: withoutRequest(state) }
@@ -54,18 +58,24 @@ export function transition(state: SuggestionState, event: SuggestionEvent): Sugg
       state: {
         phase: 'offered',
         id: event.request,
+        offeredAt: event.offeredAt,
         trackId: event.trackId,
         expires: event.expires,
       },
     }
   }
   if (event.type === 'close' || event.type === 'switchDj') {
-    if (state.phase === 'none' && !state.request) return reject('invalid')
     // Withdraw the old DJ's offer immediately. Only its queue result can
     // decide whether to record an ignore, never a play by the new DJ.
     if (event.type === 'switchDj' && state.phase === 'offered' && !expired(state, event.now)) {
       return {
-        state: { phase: 'switching', id: state.id, trackId: state.trackId, expires: state.expires },
+        state: {
+          phase: 'switching',
+          id: state.id,
+          offeredAt: state.offeredAt,
+          trackId: state.trackId,
+          expires: state.expires,
+        },
       }
     }
     return { state: NO_SUGGESTION }
@@ -90,37 +100,57 @@ export function transition(state: SuggestionState, event: SuggestionEvent): Sugg
 }
 
 export type Suggestions = {
+  stamp(): number
   dispatch(roomId: string, event: SuggestionEvent): SuggestionResult
-  waiting(roomId: string, now: number): Suggestion | undefined
+  waiting(roomId: string, now: number, started?: number): Suggestion | undefined
   prune(now: number, capacity: number): void
 }
 
-// The active room limit bounds both offers and unfinished requests. Eviction
-// needs no tombstone because late results still carry their original identity.
+// A lookup can be outstanding before we even know the room ID. Order these
+// requests and publications independently of the clock (which can tie). Only
+// authorised requests and committed room changes advance a room's boundary.
 export function createSuggestions(rooms = new Map<string, SuggestionState>()): Suggestions {
   let limit = MAX_TOTAL_ACTIVE_ROOMS
-  const trim = () => {
-    while (rooms.size > limit) {
-      const oldest = rooms.keys().next().value
-      if (oldest === undefined) break
-      rooms.delete(oldest)
+  let sequence = 0
+  const stamp = () => ++sequence
+  const latest = new Map<string, number>()
+  let forgotten = 0
+  const trim = (entries: Map<string, SuggestionState> | Map<string, number>) => {
+    while (entries.size > limit) {
+      const [oldest, value] = entries.entries().next().value!
+      // If history overflows, never admit a lookup older than a discarded
+      // boundary for an unknown room. Live offers and picks keep their IDs.
+      if (typeof value === 'number') forgotten = Math.max(forgotten, value)
+      entries.delete(oldest)
     }
   }
   return {
+    stamp,
     dispatch(roomId, event) {
-      const result = transition(rooms.get(roomId) ?? NO_SUGGESTION, event)
+      const stateBefore = rooms.get(roomId) ?? NO_SUGGESTION
+      const result = transition(
+        stateBefore,
+        event.type === 'request' ? { ...event, previous: latest.get(roomId) ?? forgotten } : event,
+      )
       if (result.rejected) return result
+      if (event.type === 'request' || event.type === 'switchDj' || event.type === 'close') {
+        latest.delete(roomId)
+        latest.set(roomId, event.type === 'request' ? event.started : stamp())
+        trim(latest)
+      }
       const { state } = result
       if (state.phase === 'none' && !state.request) rooms.delete(roomId)
       else {
         rooms.set(roomId, state)
-        trim()
+        trim(rooms)
       }
       return result
     },
-    waiting(roomId, now) {
+    waiting(roomId, now, started = Infinity) {
       const held = rooms.get(roomId)
-      return held?.phase === 'offered' && !expired(held, now) ? held : undefined
+      return held?.phase === 'offered' && held.offeredAt < started && !expired(held, now)
+        ? held
+        : undefined
     },
     prune(now, capacity) {
       for (const [roomId, state] of rooms) {
@@ -129,7 +159,8 @@ export function createSuggestions(rooms = new Map<string, SuggestionState>()): S
         if (!state.request && state.phase !== 'none' && expired(state, now)) rooms.delete(roomId)
       }
       limit = capacity
-      trim()
+      trim(rooms)
+      trim(latest)
     },
   }
 }

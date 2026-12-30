@@ -20,7 +20,7 @@ const EARLIER = 500
 
 const id = Symbol()
 const request = Symbol()
-const offered = { phase: 'offered', trackId: 'a', expires: LATER, id } as const
+const offered = { phase: 'offered', offeredAt: 2, trackId: 'a', expires: LATER, id } as const
 const states = {
   none: NO_SUGGESTION,
   offered,
@@ -30,10 +30,10 @@ const states = {
 
 const read = { offerId: id, now: NOW, queued: false }
 const events = {
-  request: { type: 'request', request },
+  request: { type: 'request', request, started: 1 },
   picked: { type: 'picked', request },
   finish: { type: 'finish', request },
-  offer: { type: 'offer', request, trackId: 'b', expires: LATER },
+  offer: { type: 'offer', offeredAt: 2, request, trackId: 'b', expires: LATER },
   replace: { type: 'replace', request, ...read },
   play: { type: 'play', trackId: 'a', ...read },
   switchDj: { type: 'switchDj', now: NOW },
@@ -111,7 +111,7 @@ test('a new request supersedes the previous pick without disturbing a queued son
   const played = transition(queued.state, { ...events.play, queued: true })
   assert.deepEqual(played.outcome, { kind: 'accepted', trackId: 'a' })
   assert.deepEqual(transition(played.state, events.offer), {
-    state: { phase: 'offered', trackId: 'b', expires: LATER, id: request },
+    state: { phase: 'offered', offeredAt: 2, trackId: 'b', expires: LATER, id: request },
   })
 })
 
@@ -136,14 +136,14 @@ test('the room store keeps concurrent picks separate, removes ended work and bou
   assert.equal(store.waiting('r2', LATER), undefined)
   store.prune(NOW, 1)
   assert.deepEqual([...rooms.keys()], ['r2'])
-  store.dispatch('r2', events.request)
+  store.dispatch('r2', { ...events.request, started: 3 })
   store.prune(LATER, 1)
   assert.equal(store.waiting('r2', LATER), undefined)
   assert.equal(store.dispatch('r2', events.offer).rejected, undefined)
   store.dispatch('r2', events.close)
   assert.equal(rooms.size, 0)
-  store.dispatch('r3', events.request)
-  store.dispatch('r4', events.request)
+  store.dispatch('r3', { ...events.request, started: 4 })
+  store.dispatch('r4', { ...events.request, started: 5 })
   assert.equal(rooms.size, 1)
   assert.equal(store.dispatch('r3', events.offer).rejected?.reason, 'stale')
   store.dispatch('r4', events.finish)
@@ -159,7 +159,7 @@ test('stale queue results and pitches have no outcome and preserve the exact sta
     { type: 'play', offerId: old, trackId: 'a', now: NOW, queued: false },
     { type: 'replace', offerId: old, request, now: NOW, queued: false },
     { type: 'replace', offerId: id, request: old, now: NOW, queued: false },
-    { type: 'offer', request: old, trackId: 'a', expires: LATER },
+    { type: 'offer', offeredAt: 2, request: old, trackId: 'a', expires: LATER },
   ] as const
   for (const event of stale) {
     const result = transition(current, event)
@@ -201,7 +201,7 @@ test('a superseded room lookup is rejected before registering a request', () => 
 test('late lookups stay stale after room history fills while independent work is preserved', () => {
   const store = createSuggestions()
   store.prune(NOW, 2)
-  const lookup = { ...events.request, started: 1 }
+  const lookup = { ...events.request, started: store.stamp() }
   store.dispatch('first', events.switchDj)
   assert.equal(store.dispatch('other', lookup).rejected, undefined)
   store.dispatch('third', events.close)

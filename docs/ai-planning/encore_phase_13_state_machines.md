@@ -126,7 +126,7 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Recorded by: Codex
   - Deviation: extend the existing #378 and #379 corrections back to entry into the API. Protect plays and implicit queue origins from later offers. Reject superseded room lookups and failed selections with 409. Retire work when the owner’s room limit archives a room, using the IDs from the existing repository operation.
   - Reason: the [independent review of `9b41a45`](https://github.com/jwilliams99/encore-ai-dj/pull/375#issuecomment-8208994277) found earlier waits and a second closure path that the first fix missed.
-  - Impact: P13.2 only. Both room repositories notify the API of committed quota closures. No new storage, permission, quota rule or telemetry field. Explicit queue origins retain priority.
+  - Impact: P13.2 only. Both room repositories notify the API of committed quota closures. No change to persistent storage, permissions, quota rules or telemetry fields. Explicit queue origins retain priority.
   - Remedy: test held room reads, failed picks, queue writes and quota changes before implementation. Keep both issues open for independent verification after the next push.
   - Requires re-approval: no (within the owner’s existing remediation approval)
   - Re-approved by: n/a
@@ -181,6 +181,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   Status: 🔎 Under Review
   Implementation action:
   - Create `api/src/suggestions.ts`, with per room `none | offered | switching` (amended 30 December 2026; see Deviations). Whether the suggestion is queued is read from the room's queue and carried on the events; expiry is computed from the clock.
+  - Order requests before the first asynchronous operation and stamp offers at publication. Keep the latest authorised request or committed switch or closure per room, bounded by the active room limit. If history fills, reject lookups for unknown rooms that predate a discarded entry.
   - Track independent in-flight work from request to completion. Bind queue reads to the original offer, including repeat offers of the same song. Retire the old offer on a DJ switch before awaiting queue membership.
   - Events include `offer`, `play` (returns accepted, ignored or neither), `switchDj`, `replace` (a new suggestion is requested) and `close`.
   - Replace the `pendingRecommendations` map and its five call sites in `api/src/api.ts` (:585, :632, :790, :813, :817, :1696, and the queue-add check). The `suggestion-ignored` telemetry is emitted from the transition's result.
@@ -188,7 +189,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case. See [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) for checks at the latest head. Not yet merged.
+    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. See [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) for checks at the latest head. Not yet merged.
 
 ### Validation boundary
 

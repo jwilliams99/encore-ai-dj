@@ -818,6 +818,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     const result = dispatchSuggestion(roomId, {
       request,
       type: 'offer',
+      offeredAt: suggestions.stamp(),
       trackId: recommendation.track?.id ?? recommendation.trackId,
       expires: nowMs + config().rooms.pendingRecommendationTtlMs,
     })
@@ -847,6 +848,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (isMutating && !isTrustedOrigin(req)) {
       return error(403, 'Untrusted request origin')
     }
+    // Before the first await, capture order only. The authorised room ID
+    // may come from the owner's latest room instead of a URL parameter.
+    const started = suggestions.stamp()
     const authResponse = await auth.handle(req)
     if (authResponse) return authResponse
     const account = await auth.current(req)
@@ -1549,6 +1553,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           },
           {
             reuseLatest,
+            onArchived: (id) => dispatchSuggestion(id, { type: 'close' }),
             maxPerOwner: (await entitlementsFor(account.id)).maxActiveRooms,
             maxTotal: config().rooms.maxTotalActive,
           },
@@ -1787,7 +1792,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       // The song this one replaces, for telemetry; none means the room starts.
       const previousTrack = room.currentTrack
       if (!current && dj === room.dj) return Response.json(await partyState(room))
-      const pending = suggestions.waiting(room.id, now)
+      const pending = suggestions.waiting(room.id, now, started)
       const queuedRequests = current ? await queueRepo.getRequests(room.id, room.dj) : []
       const updated = await roomRepo.updateCurrentTrack(room.id, current?.id, dj, revision)
       if (!updated) {
@@ -1921,7 +1926,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         )
         const added = parsed.data.track.id
         // Queueing the waiting suggestion takes it up (see suggestions.ts).
-        const suggested = suggestions.waiting(room.id, now)?.trackId === added
+        const suggested = suggestions.waiting(room.id, now, started)?.trackId === added
         await recordRoomEvent(room, account.id, actorClass, {
           trackId: added,
           kind: actorClass === 'host' ? 'queue-add' : 'request',
@@ -2013,12 +2018,14 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       // top-up. No chat history, listening taste or room history.
       const pending = suggestions.waiting(room.id, now)
       const request = Symbol()
-      dispatchSuggestion(room.id, { type: 'request', request })
+      if (dispatchSuggestion(room.id, { type: 'request', request, started }).rejected)
+        return staleRecommendation()
       let result: ProactiveResult
       try {
         result = await proactivePick(room, req, now)
       } catch (err) {
-        dispatchSuggestion(room.id, { type: 'finish', request })
+        if (dispatchSuggestion(room.id, { type: 'finish', request }).rejected)
+          return staleRecommendation()
         if (err instanceof SpotifyRateLimitError) return spotifyBusy(err)
         logPickFailure(path, err)
         return error(502, 'The DJ could not reach Spotify. Try again shortly.')
