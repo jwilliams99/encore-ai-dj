@@ -16,6 +16,8 @@ Today these machines live in clusters of booleans, refs, maps, timers and nullab
 
 - 2026-12-28 (in chat): plan the remediation of every implicit state machine found, in priority order.
 - 2026-12-30 (in chat): plan approved; start MU1. The MU3 behaviour change (the invitation held on the server during sign-in) is decided when MU3 starts, not now.
+- 2026-12-30 (in chat): the owner merged PR #370 (MU1); MU2 starts next, in the execution order below.
+- 2026-12-30 (in chat): Jason Williams authorised the fixes for the blockers on PR #375. He accepted the wording difference on #370 only and left its listening check open. He allowed an exception for unavailable remote checks on #375 only, owned by Jason Williams until 6 January 2027, with local results documented. No failed check or merge is approved by these decisions.
 
 ## Phase status
 
@@ -83,6 +85,52 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Requires re-approval: no
   - Re-approved by: n/a
   - Re-approved date: n/a
+- Date: 2026-12-30 12:20 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: MU2 uses two phases (`none | offered`), not `none | offered | queued`. Whether the suggestion waits in Coming up stays a fact read from the room's queue, which is already stored in PostgreSQL, and is carried on the events that need it (`replace`, `play`, `switchDj`). There is no `queue` event: queueing the suggestion doesn't change its state, and the queue route only asks whether a song is the waiting suggestion. There is no `expire` event either: expiry is computed from the clock (global rule: time-based stages are never stored), so every event treats an expired suggestion as none, and the map is still pruned on each party request. A `close` event, which the plan didn't name, covers closing the room.
+  - Reason: an in-memory `queued` flag would copy the queue and could drift from it: a queued suggestion removed from Coming up, removed by a mute, or already queued before it was suggested. Today's code reads the queue each time, so reading it keeps behaviour identical.
+  - Impact: MU2 only. Acceptance criteria are unchanged.
+  - Remedy: n/a
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+- Date: 2026-12-30 14:20 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: correction to the preceding MU2 entry (#381). Its 12:20 timestamp is unreliable. The entry already appears in `7ad8a9c`, authored at 11:42:22 and committed at 11:49:14 on 30 December 2026 Australia/Sydney. The exact decision time is unknown.
+  - Reason: Git establishes the order before characterisation and implementation.
+  - Impact: MU2 audit record only.
+  - Remedy: retain the original entry and use the commit order.
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+- Date: 2026-12-30 14:20 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: correct attribution during overlapping requests (#378, #379). Identify each offer independently of its song and each request from before selection through the pitch. A switch withdraws the old offer while its queue check settles. Reject obsolete work without attributing a play, ignoring a later offer or preparing a stale announcement. Return a conflict for a superseded recommendation. Keep the expiry-aware implicit queue origin even when a late offer arrives after pruning (#376).
+  - Reason: the reviews on #375 reproduced false acceptances, incorrect ignores and old offers surviving a switch or close. An expired suggestion must not supply a missing origin.
+  - Impact: P13.2, in-memory state and overlapping responses only. Event fields, storage, access checks and trust boundaries stay the same. Reuse the existing transition, trace, clock, capacity and queue lookup. Test the real card fields, explicit origin precedence, expiry and controlled interleavings.
+  - Remedy: red-first transition and API tests, full local checks, browser tests and independent re-review.
+  - Requires re-approval: yes
+  - Re-approved by: Jason Williams (blocker remediation in chat)
+  - Re-approved date: 2026-12-30 Australia/Sydney (recorded at 14:20, exact approval time unavailable)
+- Date: 2026-12-30 14:20 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Jason Williams accepted the wording of his earlier #370 comment for MU1 only (#380). He left the manual listen open. He also authorised the time-limited PR #375 exception in the README (#382).
+  - Reason: the MU1 record overstated approval evidence and the remote workflow is disabled.
+  - Impact: P13.1 historical wording and P13.2 unavailable remote checks only.
+  - Remedy: keep the listening requirement open, report local checks separately and keep all failures visible.
+  - Requires re-approval: yes
+  - Re-approved by: Jason Williams (in chat)
+  - Re-approved date: 2026-12-30 Australia/Sydney (recorded at 14:20, exact approval time unavailable)
+
+- Date: 2026-12-30 14:46 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: extend the existing #378 and #379 corrections back to entry into the API. Protect plays and implicit queue origins from later offers. Reject superseded room lookups and failed selections with 409. Retire work when the owner’s room limit archives a room, using the IDs from the existing repository operation.
+  - Reason: the [independent review of `9b41a45`](https://github.com/jwilliams99/encore-ai-dj/pull/375#issuecomment-8208994277) found earlier waits and a second closure path that the first fix missed.
+  - Impact: P13.2 only. Both room repositories notify the API of committed quota closures. No change to persistent storage, permissions, quota rules or telemetry fields. Explicit queue origins retain priority.
+  - Remedy: test held room reads, failed picks, queue writes and quota changes before implementation. Keep both issues open for independent verification after the next push.
+  - Requires re-approval: no (within the owner’s existing remediation approval)
+  - Re-approved by: n/a
+  - Re-approved date: n/a
 
 ## Agent work queue
 
@@ -90,16 +138,16 @@ Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 �
 
 Priority follows risk: how many flags make up the machine, how scattered its transitions are, and whether it has already caused a bug.
 
-### 🔎 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
+### ⛔ 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
 
 ### Status
 
-🔎 Under Review: PR #370
+⛔ Blocked: PR #370 merged as `0c52214`. The manual listening evidence remains open in #380.
 
 ### Implementation steps
 
 - Step: P13.1
-  Status: 🔎 Under Review
+  Status: ⛔ Blocked (manual listen, #380)
   Implementation action:
   - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'loading' | 'playing' | 'paused'` and the song it applies to (amended 30 December 2026; see Deviations).
   - Fold in `expectedPaused` (`ui/app/page.tsx:329`) as the transport's pending command, so an outside pause or resume is "a state change the transport did not ask for".
@@ -110,7 +158,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing e2e transport assertions and `transport.test.ts` pass unchanged before and after.
   - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop while the DJ chooses, an outside pause while `playing`, a stale generation ignored, and a pause result from before a Stop rejected for the next song.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: PR #370 (open). Red `1f21b26`: 13 of 15 failed on assertions. At `81e3fa0`, `npm run check` gave 727 tests, 0 failures, and `npm run test:e2e` passed. Not yet merged.
+    Evidence: PR #370, merged 30 December 2026 as `0c52214`. Red `1f21b26`: 13 of 15 failed on assertions; red `f5b968a` (the late pause result, issue #371): 1 of 16 failed on its assertion. At the PR head `bf52738`, `npm run check` gave 728 tests, 0 failures, and `npm run test:e2e` passed. At `0c52214` on `main`, `npm run check` gave 730 tests, 0 failures. The [independent re-review](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8203095544) was conditional on owner approval. The [owner’s comment](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8205032429) after `bf52738` said “approved to merge”. The owner accepted the wording difference on 30 December 2026 for #370 alone. The PR reported the manual Spotify listen in Chrome and Firefox outstanding. Neither browser has confirmed listening evidence (#380).
 
 ### Validation boundary
 
@@ -121,30 +169,32 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR: an independent review by a different model, and the owner's `Approved for merge` at the current head.
 
-### 📝 💡 MU2 · Waiting DJ suggestion (inventory item 2)
+### 🔎 💡 MU2 · Waiting DJ suggestion (inventory item 2)
 
 ### Status
 
-📝 Pending Approval
+🔎 Under Review: PR #375
 
 ### Implementation steps
 
 - Step: P13.2
-  Status: 📝 Pending Approval
+  Status: 🔎 Under Review
   Implementation action:
-  - Create `api/src/suggestions.ts`, with per room `none | offered | queued`.
-  - Events: `offer`, `queue`, `play` (returns accepted or not), `switchDj`, `replace` (a new suggestion) and `expire`.
+  - Create `api/src/suggestions.ts`, with per room `none | offered | switching` (amended 30 December 2026; see Deviations). Whether the suggestion is queued is read from the room's queue and carried on the events; expiry is computed from the clock.
+  - Order requests before the first asynchronous operation and stamp offers at publication. Keep the latest authorised request or committed switch or closure per room, bounded by the active room limit. If history fills, reject lookups for unknown rooms that predate a discarded entry.
+  - Track independent in-flight work from request to completion. Bind queue reads to the original offer, including repeat offers of the same song. Retire the old offer on a DJ switch before awaiting queue membership.
+  - Events include `offer`, `play` (returns accepted, ignored or neither), `switchDj`, `replace` (a new suggestion is requested) and `close`.
   - Replace the `pendingRecommendations` map and its five call sites in `api/src/api.ts` (:585, :632, :790, :813, :817, :1696, and the queue-add check). The `suggestion-ignored` telemetry is emitted from the transition's result.
     Verification action:
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: _pending_
+    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. See [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) for checks at the latest head. Not yet merged.
 
 ### Validation boundary
 
 - No route touches the suggestion state except through `suggestions.ts`.
-- Acceptance attribution and the ignored and requested telemetry are unchanged.
+- Keep normal acceptance, ignore and request telemetry. Reject stale results and omit implicit origin at expiry as recorded in Deviations.
 
 ### Merge boundary
 
@@ -379,8 +429,8 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 | Evidence required                                   | Merge unit | Current state       |
 | --------------------------------------------------- | ---------- | ------------------- |
-| Host transport in one reducer, outside controls in  | MU1        | 🔎 Under Review     |
-| Waiting suggestion behind one module                | MU2        | 📝 Pending Approval |
+| Host transport in one machine, outside controls in  | MU1        | ⛔ Blocked          |
+| Waiting suggestion behind one module                | MU2        | 🔎 Under Review     |
 | Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |

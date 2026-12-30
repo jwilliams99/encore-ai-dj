@@ -553,6 +553,18 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
       },
       { maxPerOwner: 2, maxTotal: 100 },
     )
+    const archived: string[] = []
+    const limits = {
+      maxPerOwner: 2,
+      maxTotal: 100,
+      onArchived: (roomId: string) => archived.push(roomId),
+    }
+    await assert.rejects(
+      roomRepo.create({ ...room2, id: 'blocked' }, { ...limits, maxTotal: 1 }),
+      /Party limit reached/,
+    )
+    assert.deepEqual(archived, [])
+    assert.ok(await roomRepo.findById(room.id))
     const room3 = await roomRepo.create(
       {
         id: 'room3-' + Date.now(),
@@ -562,8 +574,9 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
         dj: 'Rusty',
         currentTrack: 'sp-red-1',
       },
-      { maxPerOwner: 2, maxTotal: 100 },
+      limits,
     )
+    assert.deepEqual(archived, [room.id])
     // First room should have been evicted
     assert.equal(await roomRepo.findById(room.id), null)
     assert.ok(await roomRepo.findById(room2.id))
