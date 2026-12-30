@@ -1,0 +1,397 @@
+Created: 2026-12-28 Australia/Sydney\
+Completed: Not completed\
+Approved by: Jason Williams\
+Approved date: 2026-12-30 Australia/Sydney\
+Mirrors: None
+
+# Encore phase 13 · Make the app's state machines explicit
+
+## Outcome
+
+Every state machine in Encore that is currently implicit gets one explicit home. Its state lives in one value, each event is named, and every allowed move between states sits in a single function with a test for each transition. The machines come from the inventory taken on `main` at `3411483` (28 December 2026).
+
+Today these machines live in clusters of booleans, refs, maps, timers and nullable fields, and each caller decides the next state for itself. That is where recent regressions came from: issue #329 (a waiting suggestion that survived a DJ switch), issue #321 (the DJ seed edit race) and the "failed Next must not record a skip" guard. Remediation should make impossible states unrepresentable, and make the next change to each flow land in one place.
+
+## Owner decisions
+
+- 2026-12-28 (in chat): plan the remediation of every implicit state machine found, in priority order.
+- 2026-12-30 (in chat): plan approved; start MU1. The MU3 behaviour change (the invitation held on the server during sign-in) is decided when MU3 starts, not now.
+
+## Phase status
+
+🟡 In Progress
+
+## Principles (apply to every merge unit)
+
+- **One module per machine.** A discriminated-union `State`, a union of named `Event`s, and a pure `transition(state, event)` that returns the next state. Side effects (network calls, audio, timers, telemetry) stay in the caller, which reacts to the new state.
+- **Invalid moves are explicit.** `transition` returns `{ state, rejected?: { reason: 'invalid' | 'stale'; event } }` (global rule `IMPLICIT_STATE_MACHINES.md`). An event that does not apply leaves the state unchanged with `reason: 'invalid'`; a result from a superseded request or generation is `reason: 'stale'`. The caller logs rejections at trace level; the pure function never logs, and never applies an event in part. In a React reducer, the last rejection is kept in state.
+- **Behaviour-preserving by default.** Each unit first adds characterisation tests that pin down today's behaviour and pass against the old code. It then adds the transition-table tests, red-first, because the module does not exist yet. Only then is the code moved over. Any behaviour change, including bug fixes found on the way, is named in the PR body and recorded below as a deviation.
+- **Exhaustive tests.** Each module's test file walks the full table: every state against every event, with the expected next state or "no change".
+- **No new storage.** State that is in memory today stays in memory. Moving any of it to PostgreSQL or Redis is out of scope.
+- **Telemetry unchanged.** Every event recorded today is still recorded, with the same fields.
+- **Constants** follow AGENTS.md: shared limits and timings live in `shared/src/index.ts`.
+
+## Out of scope
+
+- Persisting in-memory server state (pending suggestions, presence, pick batches) across restarts.
+- New features. The mobile guest flow and joining without Spotify are tracked separately. MU3 only makes the existing admission flow explicit and keeps it alive across a browser switch.
+- Changing which machines exist. Merging overlapping machines is in scope only where a unit says so (MU1 and MU4).
+
+## Pre-implementation gates
+
+### Prior-art and reuse check
+
+Checked against `main` at `e6a42b7` on 30 December 2026:
+
+- **No state-machine pattern exists yet.** No module in `ui/app`, `api/src` or `shared/src` has a `transition` function or a `useReducer`. MU1 introduces the pattern; later units copy its shape (a `State` union, an `Event` union, `transition(state, event)` returning `{ state, rejected? }`, and a table test). This is the global rule's required shape, so it isn't a new local invention.
+- **Reused, not replaced:**
+  - `ui/app/transport.ts`: `togglePauseResume`, `applyTransportVolume`, `emitPlaybackEvent` and `createDebouncedEmitter` stay as the side-effect helpers that MU1's caller runs.
+  - `ui/app/external.ts`: `externalControl` keeps its snapshot comparison; MU1 only changes where the expected command comes from.
+  - `ui/app/completion.ts` and `continuity.ts` (MU4), `api/src/dj/picks.ts` (MU5), `api/src/dj/song-packages.ts` (MU6), `api/src/chat.ts` (MU7), `api/src/auth.ts` (MU3, MU8) and the repositories (MU9): each machine moves into a module beside the code it serves, and the existing tests are kept as characterisation tests.
+  - Shared limits and timings stay in `shared/src/index.ts`; no unit inlines a new one.
+- **New abstractions:** one module per machine, as listed in each unit. Each replaces scattered flags, so the net number of places that decide a stage goes down.
+- **Cross-surface equivalents checked:** yes. MU9 unifies the UI's `spotifyLimitUntil` with `api/src/providers/rate-limit.ts` in `shared`; the other machines live on one side only.
+
+### Threat model
+
+- **MU1, MU2, MU4, MU5, MU6, MU7, MU10: n/a.** These move in-memory state into explicit modules without changing what is stored, sent or authorised. Checked: no change to authentication, authorisation, user data, external surfaces, secrets, infrastructure or dependencies. Telemetry fields are unchanged (Principles).
+- **MU3 and MU8 touch sign-in:**
+  - **Assets:** the OAuth `state` value, session cookies, encrypted Spotify tokens, and invitation tokens.
+  - **Trust boundary:** the Spotify OAuth round trip (browser → Spotify → `/api/auth/callback`).
+  - **New surface (MU3):** an invitation reference held with the pending OAuth state on the server.
+  - **Mitigations:** the invitation is re-validated at the callback (revoked, expired or replaced invitations are refused exactly as today); the OAuth state stays single-use with its current lifetime and cap; nothing new is written to cookies or URLs; no raw invitation token is logged. Session and token storage (hashed keys, AES-256-GCM) is unchanged and its tests still pass.
+  - **Out of scope:** joining without Spotify, and any change to cookie attributes or token encryption.
+- **MU9:** reads stored stages through single functions without changing the schema or what is stored; data is still kept forever with soft deletes.
+
+## Deviations
+
+- Date: 2026-12-30 10:05 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: MU1 uses five phases (`idle | choosing | loading | playing | paused`), not the eight in P13.1. `stopped` and `finished` are folded into `idle`, because the UI treats all three the same (global rule: merge stages the UI treats identically). `announcing` is dropped: `isAnnouncing` has never been set true since `abed92d` (26 December 2026), so the stage can't be reached. The "Stop during announcing" verification case doesn't apply. `playbackGeneration` (`page.tsx:371`), which the plan didn't name, is folded in as the playback request counter.
+  - Reason: an unreachable or indistinguishable stage would be an invented state, not a modelled one.
+  - Impact: MU1 only. Acceptance criteria are unchanged.
+  - Remedy: n/a
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+- Date: 2026-12-30 12:10 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: two changes, both from the independent review of PR #370. (1) Bug fix, a behaviour change: a pause or resume result that arrives after Stop and a new start used to pause or resume the new song (issue #371; the old code did the same). The `toggled` event now carries the playback request and is rejected as stale. (2) P13.1's wording now matches what was built: no `useReducer` (the machine runs through `use-machine.ts`), both counters carried on the state, and "Stop while the DJ chooses" in place of "Stop during announcing" (issue #372).
+  - Reason: the review found the race and the stale wording before MU2 copies the pattern.
+  - Impact: MU1 only. Acceptance criteria are unchanged.
+  - Remedy: Verified by the red test in the PR and the full gates.
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
+## Agent work queue
+
+Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 → MU9 → MU10**. One branch and one PR per merge unit (`plan/state-machines/mu<n>-<short-name>`), each started from the merged predecessor. All units start at 📝 Pending Approval.
+
+Priority follows risk: how many flags make up the machine, how scattered its transitions are, and whether it has already caused a bug.
+
+### 🔎 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
+
+### Status
+
+🔎 Under Review: PR #370
+
+### Implementation steps
+
+- Step: P13.1
+  Status: 🔎 Under Review
+  Implementation action:
+  - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'loading' | 'playing' | 'paused'` and the song it applies to (amended 30 December 2026; see Deviations).
+  - Fold in `expectedPaused` (`ui/app/page.tsx:329`) as the transport's pending command, so an outside pause or resume is "a state change the transport did not ask for".
+  - Replace `playing`, `paused`, `transportReady`, `openerBusy` and `isAnnouncing` (`page.tsx:187, 194, 273, 296, 297`) with one machine, run in the page by `ui/app/use-machine.ts`, and derive the button labels from `phase`.
+  - Carry `queueGeneration` (`:303`) and `playbackGeneration` (`:371`) on the state as `generation` and `request`, so a stale start or pause result is rejected by `transition` rather than by checks at each call site.
+  - `external.ts` reads the expected command from the state.
+    Verification action:
+  - Characterisation: the existing e2e transport assertions and `transport.test.ts` pass unchanged before and after.
+  - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop while the DJ chooses, an outside pause while `playing`, a stale generation ignored, and a pause result from before a Stop rejected for the next song.
+  - `npm run check` and `npm run test:e2e`.
+    Evidence: PR #370 (open). Red `1f21b26`: 13 of 15 failed on assertions. At `81e3fa0`, `npm run check` gave 727 tests, 0 failures, and `npm run test:e2e` passed. Not yet merged.
+
+### Validation boundary
+
+- Every combination that is impossible today but representable (paused without playing, announcing while stopped) is no longer representable.
+- The transport telemetry (play, pause, resume, skip, stop, complete, queue-empty, outside controls) is identical, as the e2e telemetry assertions show.
+
+### Merge boundary
+
+- One PR: an independent review by a different model, and the owner's `Approved for merge` at the current head.
+
+### 📝 💡 MU2 · Waiting DJ suggestion (inventory item 2)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.2
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Create `api/src/suggestions.ts`, with per room `none | offered | queued`.
+  - Events: `offer`, `queue`, `play` (returns accepted or not), `switchDj`, `replace` (a new suggestion) and `expire`.
+  - Replace the `pendingRecommendations` map and its five call sites in `api/src/api.ts` (:585, :632, :790, :813, :817, :1696, and the queue-add check). The `suggestion-ignored` telemetry is emitted from the transition's result.
+    Verification action:
+  - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
+  - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- No route touches the suggestion state except through `suggestions.ts`.
+- Acceptance attribution and the ignored and requested telemetry are unchanged.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.3
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Create `ui/app/admission.ts` with `none | invited | signing-in | admitted | invalid`. This replaces the two sessionStorage keys and the empty-string "invalid" convention (`page.tsx:397–460`).
+  - **Behaviour change (to approve):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts:91`. The callback then returns the guest to the room even when Spotify sends them back in a different tab or browser, as it often does on phones.
+    Verification action:
+  - Characterisation: the existing invite and guest e2e journey passes unchanged.
+  - Red-first `ui/app/admission.test.ts` (full table) and an auth test showing the invite survives a callback with empty browser storage.
+  - `npm run check` and `npm run test:e2e`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- A guest who signs in from an invite lands in that room, whether or not the browser kept its tab storage.
+- Invalid, expired and revoked invites still show the invalid-invitation message.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above. It coordinates with the separate mobile guest work if that starts first.
+
+### 📝 ⏱️ MU4 · Song-end detection (inventory item 3)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.4
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Rewrite `completion()` in `ui/app/completion.ts:18–30` as explicit states: `watching | resetting | revised | done`. They replace the ten loose variables (`armed`, `done`, `pendingHistory`, `resetAt`, `samples`, `since`, `firstPosition`, `last`, `anchor`, `revised`).
+  - Merge `trackCompletion`'s `expectedEnd` and `consumed` (`continuity.ts:51`) into the same machine, so one module decides when a song has ended.
+    Verification action:
+  - **First**, golden tests: record the Spotify player state sequences that `completion.test.ts` and `continuity.test.ts` exercise, and assert the same `ResetSignal` sequence and end decision before and after.
+  - Red-first table tests for each state.
+  - `npm run check` and `npm run test:e2e`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- Identical end decisions and signals on every recorded sequence.
+- A single module decides when a song has ended.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🎚️ MU5 · DJ pick batches and seeding (inventory item 5)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.5
+  Status: 📝 Pending Approval
+  Implementation action:
+  - In `api/src/dj/picks.ts:95–121`, model each room's batch as `empty | building | ready | topping-up | exhausted`, together with the wanted DJ version. This replaces `batch`, `building`, `topUp`, `wanted`, `emptyAt` and `busy`.
+  - Model seeding (`seeding` and `seedGenerations`, `:226–228`) per owner and DJ as `idle | seeding(generation)`, so an edit during a seed is a named `invalidate` event.
+    Verification action:
+  - Characterisation: the existing picker tests, including the #321 edit race, pass unchanged.
+  - Red-first table tests.
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- No change to which songs are picked or how often Spotify is called.
+- The cache keys and the 14-day cache are unchanged.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🎙️ MU6 · DJ announcements (inventory item 6)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.6
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Give `AnnouncementStatus` (`api/src/dj/song-packages.ts:23`) a transition function: `writing → rendering → ready | text-only | failed`, plus `expired` for the `PACKAGE_TTL_MS` case.
+  - Async renders carry the announcement's id, and a stale result is rejected by the transition. This replaces the `status === 'rendering'` re-checks (`:130–145`).
+    Verification action:
+  - Characterisation: the existing song-package tests pass.
+  - Red-first table tests, including a render that finishes after expiry or replacement.
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- The same announcements are spoken, with the same voice rate limits.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 👥 MU7 · Chat presence (inventory item 8)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.7
+  Status: 📝 Pending Approval
+  Implementation action: in `api/src/chat.ts:89–93, 295`, model each person in a room as `absent | present(n connections) | departing(timer)`. This replaces the `connections` and `pendingDepartures` maps' implicit pairing. Broadcasts follow from the transitions.
+  Verification action:
+  - Characterisation: the existing presence and grace-window tests pass.
+  - Red-first table tests: reconnect inside the grace window, a second tab, and a departure after the grace window.
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- Presence counts and broadcasts are unchanged, with no flap on reconnect.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🔐 MU8 · Sign-in and session states (inventory item 9)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.8
+  Status: 📝 Pending Approval
+  Implementation action:
+  - In `api/src/auth.ts:91–92`, name the OAuth attempt states (`issued | used | expired`), the token refresh states (`fresh | refreshing | failed`, with in-flight requests merged) and the session states (`active | expired | signed-out`).
+  - Pure helpers replace the inline checks. This unit builds on MU3's invite-carrying pending state.
+    Verification action:
+  - Characterisation: the existing auth tests pass.
+  - Red-first table tests, including a reused state, an expired state and concurrent refreshes.
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- No change to cookies, token storage or encryption.
+- Every security check in AGENTS.md still holds.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🗃️ MU9 · Stored lifecycles: invitations, rooms, queue items, soft deletes, rate limits (inventory items 10–14)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.9
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Write one documented lifecycle per stored record, each with a single function for its computed state:
+    - invitation: `active | revoked | expired`, with replaced meaning revoke and issue;
+    - room: `active-idle | active-playing | closed`, plus cap eviction and the revision lock;
+    - queue item: `queued → played | removed | cleared`;
+    - soft-deleted row: `live → deleted → revived`.
+  - Repositories call these functions instead of repeating the conditions.
+  - Unify the UI's `spotifyLimitUntil` (`page.tsx:219`) and the server back-off in `providers/rate-limit.ts` as one `ready | cooling-down(until)` contract in `shared`.
+    Verification action:
+  - Characterisation: the repository, soft-delete and queue-history tests pass.
+  - Red-first lifecycle tests.
+  - `npm run check`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- No schema change.
+- Data is still kept forever, and every delete is still soft.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+### 📝 🧹 MU10 · Low-risk local machines (inventory items 15–18)
+
+### Status
+
+📝 Pending Approval
+
+### Implementation steps
+
+- Step: P13.10
+  Status: 📝 Pending Approval
+  Implementation action:
+  - Add transition functions to the machines that are already explicit types: the chat socket (`ui/app/chat.ts:10`), the playback mode (`spotify-player.ts:12`), `dnaStatus` (`page.tsx:264`) and `session` (`:184`).
+  - Turn the DJ editor's `editingDjId`, `creatingDj` and `updatingDj` (`:285–289`) into one reducer.
+  - Make the DJ voice's module-level `current` (`ui/app/dj-voice.ts:31`) an explicit `idle | starting | speaking` state. This picks up the boost edge cases in issue #340 and the missing tests in #339.
+  - Leave the small timers (volume debounce, top-up retries, cover look-ups, chat rate buckets) as they are, with a comment naming their states.
+    Verification action:
+  - Red-first table tests for each new reducer.
+  - `npm run check` and `npm run test:e2e`.
+    Evidence: _pending_
+
+### Validation boundary
+
+- No visible change, apart from the #340 fixes named in the PR.
+
+### Merge boundary
+
+- One PR, reviewed and approved as above.
+
+## 📊 Verification matrix
+
+| Evidence required                                   | Merge unit | Current state       |
+| --------------------------------------------------- | ---------- | ------------------- |
+| Host transport in one reducer, outside controls in  | MU1        | 🔎 Under Review     |
+| Waiting suggestion behind one module                | MU2        | 📝 Pending Approval |
+| Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
+| One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
+| Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
+| Announcement transitions reject stale renders       | MU6        | 📝 Pending Approval |
+| Presence as named states                            | MU7        | 📝 Pending Approval |
+| Sign-in, refresh and session states named           | MU8        | 📝 Pending Approval |
+| Stored lifecycles in single functions               | MU9        | 📝 Pending Approval |
+| Low-risk machines tidied, #339 and #340 picked up   | MU10       | 📝 Pending Approval |
+
+## Risks
+
+- **MU1 and MU4 touch timing-sensitive playback code.** The golden and characterisation tests come first, and each unit runs the full e2e suite, plus a manual listen in Chrome and Firefox before merge.
+- **MU3 changes behaviour** (the invite carried on the server). It needs the owner's approval of that change, and it overlaps with the mobile guest work.
+- **Merge order:** MU1, MU3 and MU10 all touch `ui/app/page.tsx`. They merge in plan order, each rebased on the last.

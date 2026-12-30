@@ -62,6 +62,14 @@ import {
 } from './continuity'
 import { PLAYBACK_POLL_MS, trackObserver, transportLabel } from './completion'
 import { externalControl, type PlayerSnapshot } from './external'
+import {
+  INITIAL_TRANSPORT,
+  expectedPaused,
+  isCurrent,
+  transition,
+  transportView,
+} from './transport-state'
+import { useMachine } from './use-machine'
 import { ChatPane } from './chat-pane'
 import { DEFAULT_HERO_TINT, sampleHeroTint } from './tint'
 import {
@@ -184,14 +192,23 @@ export default function Home() {
   const [session, setSession] = useState<'loading' | 'signed-out' | 'signed-in'>('loading')
   const [user, setUser] = useState<SessionInfo['user']>(null)
   const [tab, setTab] = useState<Tab>('room')
-  const [openerBusy, setOpenerBusy] = useState(false)
   const [guest, setGuest] = useState(false)
   const [party, update] = useState<Party>()
   const [roomError, setRoomError] = useState('')
   const roomId = party?.id
   const partyRef = useRef<Party | undefined>(undefined)
   partyRef.current = party
-  const [playing, setPlaying] = useState(false)
+  // Phase 13 MU1: the transport's phase, the song it applies to and the
+  // counters that make late results stale, in one machine (transport-state.ts).
+  const transport = useMachine(transition, INITIAL_TRANSPORT, (rejected) =>
+    tracePlayback({ transport: rejected.reason, event: rejected.event.type }),
+  )
+  const {
+    playing,
+    paused,
+    controllable: transportReady,
+    choosing: openerBusy,
+  } = transportView(transport.state)
   // The status bar: every message shows for at most five seconds.
   const [status, setStatus] = useState<StatusBar>(EMPTY_STATUS)
   const message = status.text
@@ -270,7 +287,6 @@ export default function Home() {
   const voiceEnabledRef = useRef(voiceEnabled)
   voiceEnabledRef.current = voiceEnabled
   const [announcement, setAnnouncement] = useState<string | null>(null)
-  const [isAnnouncing, setIsAnnouncing] = useState(false)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState('')
@@ -293,14 +309,11 @@ export default function Home() {
   // no controls and the UI never pretends otherwise.
   const playbackRef = useRef<PlaybackResult | null>(null)
   const lastPlayedTrackId = useRef<string | null>(null)
-  const [paused, setPaused] = useState(false)
-  const [transportReady, setTransportReady] = useState(false)
   const [volume, setVolume] = useState(() => Math.round(DEFAULT_PLAYER_VOLUME * 100))
   const volumeRef = useRef(volume)
   volumeRef.current = volume
   // When the current song started on this device, to estimate when it ends.
   const trackStartedAt = useRef(0)
-  const queueGeneration = useRef(0)
   const playerHandleRef = useRef<SpotifyPlayerHandle | null>(null)
   // MU0b: the host's in-browser Web Playback SDK device, when one is connected.
   const spotifyDeviceId = useRef<string | null>(null)
@@ -324,9 +337,6 @@ export default function Home() {
       })
     }, VOLUME_TELEMETRY_DEBOUNCE_MS),
   ).current
-  // What Encore itself last asked the player to do, so a pause or resume made
-  // outside Encore (the Spotify app, media keys) can be told apart.
-  const expectedPaused = useRef<boolean | null>(null)
   // Host telemetry: the UI reports what only the player knows (positions,
   // volume, controls used outside Encore); the acting account, actor class,
   // DJ, style and the song's source are derived server-side.
@@ -368,7 +378,6 @@ export default function Home() {
   const [djSearching, setDjSearching] = useState(false)
   // The SDK can report playing before the HTTP play request resolves.
   const initialState = useRef<unknown>(null)
-  const playbackGeneration = useRef(0)
   const sdkState = useRef<((value: unknown) => void) | null>(null)
   const preparing = useRef<Promise<void> | null>(null)
   const cursors = useRef(new Map<string, RotationMemory>())
@@ -788,12 +797,12 @@ export default function Home() {
   }, [guest, party?.id, party?.revision, playing, voiceEnabled])
 
   async function advance(session: PlaybackResult, trackId: string, alreadyPlayingUri?: string) {
-    const generation = queueGeneration.current
+    const generation = transport.current.current.generation
     const dj = partyRef.current?.dj
     const active = () =>
       playbackRef.current === session &&
       roomId === partyRef.current?.id &&
-      generation === queueGeneration.current
+      isCurrent(transport.current.current, generation)
     if (!roomId || !active()) return
     if (guest) {
       stopPlayback()
@@ -831,8 +840,15 @@ export default function Home() {
       if (updated.current !== next.id || !updated.currentTrack)
         throw new Error('Unexpected current track')
       if (!applyRoom(updated)) return
-      if (alreadyPlayingUri) applyPlaybackResult(session, updated.currentTrack)
-      else await playTrack(updated.currentTrack, false)
+      if (alreadyPlayingUri) {
+        const handover = transport.dispatch({
+          type: 'handover',
+          trackId: updated.currentTrack.id,
+          playing: session.playing,
+          controllable: controllable(session),
+        })
+        if (!handover.rejected) applyPlaybackResult(session, updated.currentTrack)
+      } else await playTrack(updated.currentTrack, false)
     } catch {
       if (active()) {
         stopPlayback()
@@ -842,7 +858,7 @@ export default function Home() {
   }
 
   function stopPlayback() {
-    playbackGeneration.current++
+    transport.dispatch({ type: 'stop' })
     initialState.current = null
     sdkState.current = null
     preparing.current = null
@@ -851,22 +867,23 @@ export default function Home() {
     playbackRef.current = null
     lastPlayedTrackId.current = null
     volumeTelemetry.cancel()
-    setPlaying(false)
-    setPaused(false)
-    setTransportReady(false)
     setNeedsReconsent(false)
   }
 
-  // User transport during an in-flight announcement must stale the queue
-  // transition so it cannot race past cancel and start the queued track.
-  function invalidateInFlightQueueTransition() {
-    // A host transport action silences the DJ's voice as well.
-    stopDjVoice()
-    if (!isAnnouncing) return
-    queueGeneration.current += 1
-    cancelAnnouncement()
-    setAnnouncement(null)
-    setIsAnnouncing(false)
+  // A session exposes pause, resume and volume, or it can't be controlled.
+  const controllable = (result: PlaybackResult) =>
+    !!(result.pause && result.resume && result.setVolume)
+
+  // Tells the transport a requested start has its session; stale if the
+  // listener stopped or started something else meanwhile.
+  function startSession(request: number, track: RoomTrack, result: PlaybackResult) {
+    return transport.dispatch({
+      type: 'started',
+      request,
+      trackId: track.id,
+      playing: result.playing,
+      controllable: controllable(result),
+    })
   }
 
   // Wires the transport state for an active playback session. Only sessions
@@ -920,7 +937,7 @@ export default function Home() {
             at: performance.now(),
           }
           const control = externalControl(lastSnapshot, snapshot, {
-            paused: expectedPaused.current,
+            paused: expectedPaused(transport.current.current),
           })
           if (control) {
             const { kind, positionMs } = control
@@ -934,7 +951,7 @@ export default function Home() {
               ...(control.kind === 'external-skip' ? { relatedTrackId: control.relatedUri } : {}),
             })
           }
-          if (expectedPaused.current === snapshot.paused) expectedPaused.current = null
+          transport.dispatch({ type: 'reported', paused: snapshot.paused })
           lastSnapshot = snapshot
         }
         const art = s?.track_window?.current_track?.album?.images?.[0]?.url
@@ -973,9 +990,6 @@ export default function Home() {
     lastPlayedTrackId.current = trackId
     trackStartedAt.current = performance.now()
     trackPlaybackStop.current = result.stop ?? null
-    setPlaying(result.playing)
-    setPaused(false)
-    setTransportReady(!!(result.pause && result.resume && result.setVolume))
     setPlaybackStatus(result.label)
     setNeedsReconsent(result.needsReconsent === true)
   }
@@ -985,23 +999,23 @@ export default function Home() {
   // explicit user action — room transitions record their own server-side events.
   async function playTrack(track: RoomTrack, emitPlay = true) {
     cancelAnnouncement()
-    setIsAnnouncing(false)
     stopPlayback()
     setPlaybackStatus('Starting playback…')
+    const request = transport.dispatch({ type: 'start', trackId: track.id }).state.request
     try {
-      const playbackId = playbackGeneration.current
       const result = await initiateTrackPlayback({
         uri: track.uri,
         previewUrl: track.previewUrl,
         deviceId: spotifyDeviceId.current,
       })
-      if (playbackId !== playbackGeneration.current) {
+      if (startSession(request, track, result).rejected) {
         if (!playbackRef.current || result.mode === 'audio-preview') result.stop?.()
         return
       }
       applyPlaybackResult(result, track)
       if (result.playing && emitPlay) emitManipulation('play', track.id)
     } catch {
+      transport.dispatch({ type: 'failed', request })
       setPlaybackStatus('')
       tell('Audio could not start.')
     }
@@ -1012,12 +1026,14 @@ export default function Home() {
   // host play endpoint.
   async function playGuestPreview(track: RoomTrack) {
     cancelAnnouncement()
-    setIsAnnouncing(false)
     stopPlayback()
     setPlaybackStatus('Starting playback…')
-    const playbackId = playbackGeneration.current
+    const request = transport.dispatch({ type: 'start', trackId: track.id }).state.request
     const result = await initiatePreviewPlayback(track.previewUrl)
-    if (playbackId !== playbackGeneration.current || partyRef.current?.current !== track.id) {
+    // The host moved the room on while the preview loaded.
+    const moved = partyRef.current?.current !== track.id
+    if (moved) transport.dispatch({ type: 'failed', request })
+    if (moved || startSession(request, track, result).rejected) {
       result.stop?.()
       return
     }
@@ -1031,31 +1047,30 @@ export default function Home() {
       else await startWithDjPick()
       return
     }
-    invalidateInFlightQueueTransition()
+    // A transport action silences the DJ's voice as well.
+    stopDjVoice()
     if (!playing) {
       if (guest) await playGuestPreview(currentTrack)
       else await playTrack(currentTrack)
       return
     }
     const position = await playerPosition()
-    expectedPaused.current = !paused
-    const nextPaused = await togglePauseResume(playbackRef.current, paused, (kind) =>
-      emitManipulation(kind, undefined, { ...position, origin: 'player' }),
+    const { request } = transport.dispatch({ type: 'toggle' }).state
+    const nextPaused = await togglePauseResume(
+      playbackRef.current,
+      transportView(transport.current.current).paused,
+      (kind) => emitManipulation(kind, undefined, { ...position, origin: 'player' }),
     )
-    // A control that failed changed nothing, so nothing is expected from it.
-    if (nextPaused === null || nextPaused === paused) expectedPaused.current = null
-    if (nextPaused === null) {
-      tell('This playback session cannot be controlled.')
-      return
-    }
-    setPaused(nextPaused)
+    transport.dispatch({ type: 'toggled', request, paused: nextPaused })
+    if (nextPaused === null) tell('This playback session cannot be controlled.')
   }
 
   function stopTransport() {
     // Where the song was stopped is read first; the event follows the stop.
     const trackId = lastPlayedTrackId.current
     const position = playing && trackId ? playerPosition() : null
-    invalidateInFlightQueueTransition()
+    // A transport action silences the DJ's voice as well.
+    stopDjVoice()
     stopPlayback()
     setPlaybackStatus('')
     if (trackId && position)
@@ -1097,7 +1112,8 @@ export default function Home() {
   function skipLocalPlayback() {
     const trackId = lastPlayedTrackId.current
     const position = playerPosition()
-    invalidateInFlightQueueTransition()
+    // A transport action silences the DJ's voice as well.
+    stopDjVoice()
     void position.then((report) =>
       emitManipulation('skip', trackId, { ...report, origin: 'player' }),
     )
@@ -1137,12 +1153,11 @@ export default function Home() {
     if (guest || !party || partyRef.current?.id !== party.id) return false
     // Where the replaced song had got to, read before it stops.
     const report = playing ? playerPosition() : Promise.resolve({})
-    const generation = ++queueGeneration.current
+    const generation = transport.dispatch({ type: 'supersede' }).state.generation
     cancelAnnouncement()
-    setIsAnnouncing(false)
     try {
       const accepted = await setCurrent(party, track, { report, origin })
-      if (generation !== queueGeneration.current) return false
+      if (!isCurrent(transport.current.current, generation)) return false
       setAnnouncement(null)
       if (start) await playTrack(accepted, false)
       else {
@@ -1151,7 +1166,7 @@ export default function Home() {
       }
       return true
     } catch {
-      if (generation === queueGeneration.current) tell('Could not update this party.')
+      if (isCurrent(transport.current.current, generation)) tell('Could not update this party.')
       return false
     }
   }
@@ -1212,9 +1227,8 @@ export default function Home() {
   }
 
   function clearRoom() {
-    queueGeneration.current += 1
+    transport.dispatch({ type: 'supersede' })
     cancelAnnouncement()
-    setIsAnnouncing(false)
     stopPlayback()
     setPlaybackStatus('')
     partyRef.current = undefined
@@ -1391,9 +1405,10 @@ export default function Home() {
 
   // With nothing on deck, Play asks the DJ to choose the opener, in its style.
   async function startWithDjPick() {
-    if (!party || guest || openerBusy) return
+    if (!party || guest) return
+    if (transport.dispatch({ type: 'choose' }).rejected) return
     const room = party
-    setOpenerBusy(true)
+    let started = false
     tell('Your DJ is choosing the first song…')
     try {
       const pick = rotation(style, cursors.current.get(preferenceKey))
@@ -1404,11 +1419,13 @@ export default function Home() {
         return
       }
       cursors.current.set(preferenceKey, pick)
-      if (await change(track, true, 'dj-pick')) tell('')
+      started = await change(track, true, 'dj-pick')
+      if (started) tell('')
     } catch {
       tell('Your DJ could not start the party. Please try again.')
     } finally {
-      setOpenerBusy(false)
+      // A started song has already moved the transport on from choosing.
+      if (!started) transport.dispatch({ type: 'opener-ended' })
     }
   }
 
@@ -1642,7 +1659,8 @@ export default function Home() {
 
   async function selectRoomDj(name: string) {
     if (!party || guest) return
-    invalidateInFlightQueueTransition()
+    // A transport action silences the DJ's voice as well.
+    stopDjVoice()
     try {
       const updated = await call<Party>('party/current', party.id, {
         dj: name,
@@ -1672,7 +1690,7 @@ export default function Home() {
   }, [tintSource, failedArt])
 
   async function signOut() {
-    queueGeneration.current += 1
+    transport.dispatch({ type: 'supersede' })
     try {
       const response = await fetch('/api/auth/logout', { method: 'POST' })
       if (!response.ok) throw new Error('Sign-out failed')
@@ -2380,7 +2398,6 @@ export default function Home() {
                       cancelAnnouncement()
                       // Silence the DJ immediately and bring the music back up.
                       stopDjVoice()
-                      setIsAnnouncing(false)
                     }
                   }}
                 >
@@ -2565,9 +2582,7 @@ export default function Home() {
                 </div>
                 {announcement && (
                   <div className="announcement-banner" role="status" aria-live="polite">
-                    <span className="eyebrow">
-                      {isAnnouncing ? 'DJ Announcing…' : 'DJ Announcement'}
-                    </span>
+                    <span className="eyebrow">DJ Announcement</span>
                     <p className="announcement-text">{announcement}</p>
                   </div>
                 )}
