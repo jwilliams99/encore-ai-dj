@@ -4527,6 +4527,45 @@ test('a telemetry failure never fails what the host did', async () => {
   assert.deepEqual((await queued.json()).requests, ['sp-broken-1'])
 })
 
+// The same-DJ case the review of PR #328 found untested: queueing the
+// suggestion from its card and then playing it is still an acceptance.
+test('a suggestion queued and then played under the same DJ counts as accepted', async () => {
+  const offer = muteTrack('sp-wait-2', 'Waiting', 'Band')
+  const picker: DjPicker = {
+    next: async () => ({ track: offer, reason: 'Fits.' }),
+    warm: () => {},
+    reset: () => true,
+    seed: async () => {},
+    forget: async () => {},
+  }
+  const stack = setup({ picker })
+  const host = await signIn(stack, 'same-dj-host')
+  const cookie = host.sessionCookie
+  const post = (path: string, body: object) =>
+    stack.api(makeRequest(`/api/party/${path}`, { method: 'POST', cookie, body }))
+  let room = await (
+    await stack.api(
+      makeRequest('/api/party', {
+        method: 'POST',
+        cookie,
+        body: { dj: 'Rusty', current: realTrack() },
+      }),
+    )
+  ).json()
+  assert.equal((await post('recommendation', {})).status, 200)
+  room = await (await post('requests', { track: offer, revision: room.revision })).json()
+  const played = await post('current', { dj: 'Rusty', current: offer, revision: room.revision })
+  assert.equal(played.status, 200)
+  const kinds = (
+    await (await stack.api(makeRequest('/api/playback/events', { cookie }))).json()
+  ).events.map(
+    (event: { kind: string; trackId: string | null }) => `${event.kind}:${event.trackId}`,
+  )
+  assert.ok(kinds.includes('accept:sp-wait-2'), 'accepted: ' + kinds)
+  assert.ok(kinds.includes('queue-add:sp-wait-2'), 'queued from its card first: ' + kinds)
+  assert.ok(!kinds.includes('suggestion-ignored:sp-wait-2'), 'never ignored: ' + kinds)
+})
+
 test("switching DJs drops a suggestion waiting in the old DJ's queue", async () => {
   const offer = muteTrack('sp-wait-1', 'Waiting', 'Band')
   const picker: DjPicker = {
