@@ -14,11 +14,15 @@ Checked `main` at `ba46401`. The brand generator reads the outline masters and p
 
 The logger masks credentials by key and token shape. The conversational DJ filters distinctive prompt markers. Room tests compare the stored key against the original and its hash. Preserve these assertions with synthetic values generated during tests. Refer to the variable by name in the site instructions. The existing Gitleaks and Semgrep scans provide the failing checks for static examples. Cross-surface checks covered shared contracts, API, UI, site, scripts and CI. No worker or runtime dependency is required.
 
+The approved extension reuses the local scanner script, npm scripts, Git hooks and Node guards in `tools/guards/`. The old `scan:secrets` catches errors and succeeds. Neither the local hooks nor the shared check command enforce Python checks. Share one local check command across commits and pushes. Use an isolated Python environment for the three brand scripts. Check the scanner exit codes in a disposable Git index without any live inputs.
+
 ### Threat model
 
 Treat local XML inputs as untrusted at the parser boundary. Reject document type declarations and entity processing before writing derived files. Verify both scripts with harmless declarations in temporary fixtures, plus normal assets. This does not make arbitrary SVG safe to render. Keep the existing trust boundary for reviewed master paths and native renderers. Never print scanner matches or store credentials in source. Do not change runtime authentication, grants, application data, cloud resources, CI settings, detection rules or Git history. Report full-history and current-file results separately under [#291](https://github.com/jwilliams99/encore-ai-dj/issues/291).
 
 The local checks follow the secrets and dependency controls in `SECURITY_BY_DEFAULT.md`. Run `scripts/test-tracked-secrets.sh` from a checkout with `origin/main` fetched. It scans the full Git index and changed files offline in temporary read-only Docker mounts. The separate history check still applies. The logger generates database URLs with random passwords on a reserved domain and checks the exact redacted output. No test contacts that domain.
+
+The hooks execute project code and pinned development tools in a trusted checkout. Keep scanner containers offline with read-only copies of tracked files. Never send candidate credentials for verification. Fail on a missing scanner, a non-zero scanner exit, a missing comparison base or a broken Python check. The checks require local Docker and Python tooling. Install only the declared tool versions in an isolated environment. Keep remote CI disabled.
 
 ### Baseline at ba46401
 
@@ -49,8 +53,8 @@ Status: 🟡 In Progress
 
 - Step: S1 — `plan/security/phase-1-S1-scanner-findings`\
   Status: ⏳ In Progress\
-  Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Keep the scope separate from MI.\
-  Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed.\
+  Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Enforce secret scanning and the brand quality and regression checks in the local hooks and shared command. Keep the scope separate from MI.\
+  Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed. Prove failure propagation, staged input isolation and a successful local hook. Run Black, isort, Ruff and mypy against the brand scripts.\
   Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Verification below covers the implementation at `cd18abe`. Remote CI is disabled and remains outstanding.
 
 **Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
@@ -65,4 +69,12 @@ Status: 🟡 In Progress
 
 ## Deviations
 
-None recorded.
+- Date: 2026-12-31 16:53 Australia/Sydney
+- Recorded by: Codex S1 implementer
+- Deviation: Extend S1 on [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) to include the shared local command, pre-commit hook, pinned Python development tools and brand quality fixes.
+- Reason: [The supplementary checks](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8245744988) found inherited and new Python failures. The local command could return success after a scanner failure.
+- Impact: Local setup, scripts and tests in this repository only. No workflow, remote settings, runtime, artwork, release or historical exception changes.
+- Remedy: Add red-first regression tests and enforce the local checks. Maintain the separate remote blocker.
+- Requires re-approval: yes
+- Re-approved by: Jason Williams
+- Re-approved date: 2026-12-31 16:53 Australia/Sydney
