@@ -514,15 +514,6 @@ nav button.soon:first-of-type {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.announcement-banner {
-  margin-top: 16px;
-  background: rgb(28 16 41 / 45%);
-  border-radius: 18px;
-  padding: 12px 16px;
-}
-.announcement-text {
-  margin: 4px 0 0;
-}
 
 /* Song lists (Coming up, Spotify recent tracks, Muted): one panel style.
    The list shows exactly five 62px rows; longer lists scroll under the

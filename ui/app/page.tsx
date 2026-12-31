@@ -50,7 +50,6 @@ import {
   createDebouncedEmitter,
   VOLUME_TELEMETRY_DEBOUNCE_MS,
 } from './transport'
-import { cancelAnnouncement } from './announcements'
 import { playDjVoice, stopDjVoice } from './dj-voice'
 import {
   DJ_SEARCH_INDICATOR_DELAY_MS,
@@ -306,7 +305,6 @@ export default function Home() {
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const voiceEnabledRef = useRef(voiceEnabled)
   voiceEnabledRef.current = voiceEnabled
-  const [announcement, setAnnouncement] = useState<string | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState('')
@@ -490,7 +488,6 @@ export default function Home() {
       window.removeEventListener('pageshow', restoreFromHistory)
       window.removeEventListener('hashchange', reopenInvitation)
       trackPlaybackStop.current?.()
-      cancelAnnouncement()
     }
   }, [])
 
@@ -1064,7 +1061,6 @@ export default function Home() {
   // clip, then an honest unavailable label. 'play' telemetry fires only for an
   // explicit user action — room transitions record their own server-side events.
   async function playTrack(track: RoomTrack, emitPlay = true) {
-    cancelAnnouncement()
     stopPlayback()
     setPlaybackStatus('Starting playback…')
     const request = transport.dispatch({ type: 'start', trackId: track.id }).state.request
@@ -1091,7 +1087,6 @@ export default function Home() {
   // degrading to an honest unavailable label. Guests never touch the SDK or the
   // host play endpoint.
   async function playGuestPreview(track: RoomTrack) {
-    cancelAnnouncement()
     stopPlayback()
     setPlaybackStatus('Starting playback…')
     const request = transport.dispatch({ type: 'start', trackId: track.id }).state.request
@@ -1220,11 +1215,9 @@ export default function Home() {
     // Where the replaced song had got to, read before it stops.
     const report = playing ? playerPosition() : Promise.resolve({})
     const generation = transport.dispatch({ type: 'supersede' }).state.generation
-    cancelAnnouncement()
     try {
       const accepted = await setCurrent(party, track, { report, origin })
       if (!isCurrent(transport.current.current, generation)) return false
-      setAnnouncement(null)
       if (start) await playTrack(accepted, false)
       else {
         stopPlayback()
@@ -1294,13 +1287,11 @@ export default function Home() {
 
   function clearRoom() {
     transport.dispatch({ type: 'supersede' })
-    cancelAnnouncement()
     stopPlayback()
     setPlaybackStatus('')
     partyRef.current = undefined
     update(undefined)
     setInvitation(undefined)
-    setAnnouncement(null)
     setRecommendation(undefined)
     setSdkArt(undefined)
     setFailedArt(undefined)
@@ -2501,7 +2492,6 @@ export default function Home() {
                       valueAfter: nextVoice ? 'on' : 'off',
                     })
                     if (!nextVoice) {
-                      cancelAnnouncement()
                       // Silence the DJ immediately and bring the music back up.
                       stopDjVoice()
                     }
@@ -2686,12 +2676,6 @@ export default function Home() {
                     <small>Previews play on your device · the host controls the room queue.</small>
                   )}
                 </div>
-                {announcement && (
-                  <div className="announcement-banner" role="status" aria-live="polite">
-                    <span className="eyebrow">DJ Announcement</span>
-                    <p className="announcement-text">{announcement}</p>
-                  </div>
-                )}
               </div>
             </section>
             <div className="room-tabs" role="tablist" aria-label="Room sections">
