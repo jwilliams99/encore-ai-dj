@@ -55,7 +55,7 @@ Status: 🟡 In Progress
   Status: ⏳ In Progress\
   Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Enforce secret scanning and the brand quality and regression checks in the local hooks and shared command. Keep the scope separate from MI.\
   Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed. Prove failure propagation, staged input isolation and a successful local hook. Run Black, isort, Ruff and mypy against the brand scripts.\
-  Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Verification below covers the implementation at `cd18abe`. Remote CI is disabled and remains outstanding.
+  Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Initial verification covers `cd18abe`. The approved extension addresses the local checks from the [first review](https://github.com/jwilliams99/encore-ai-dj/pull/395#pullrequestreview-6570863948). The changed head needs fresh review. Remote CI is disabled and remains outstanding.
 
 **Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
 
@@ -66,6 +66,10 @@ Status: 🟡 In Progress
 - At `cd18abe`, `npm run check` passed 785 tests with zero skipped, 0.97% duplicated lines and both builds using isolated PostgreSQL. No browser behaviour changed.
 - Gitleaks found zero in the index and branch commits. The full scan returned 11 matches, identical by commit, file, line and rule to the register. TruffleHog found none in changed files with verification off. No scanner rules changed.
 - Semgrep reported zero errors, eight inherited warnings and one inherited informational finding. A scanner pattern lexical diagnostic persisted. npm audit reported two moderate advisories. The pinned Python audit confirmed the Pillow advisory above and no defusedxml advisory.
+
+### Local enforcement
+
+At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned success from npm and the pre-commit hook was missing. Both guards passed after wiring the hook and shared command. They exercise both scanners with an isolated index, a file containing a space, an unstaged edit and an untracked local settings file. The brand checks passed Black, isort, Ruff, mypy, the XML tests and the original verifier. The pinned development dependency audit reported only the existing Pillow advisory. The final push check and review status belong on the PR.
 
 ## Deviations
 

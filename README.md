@@ -119,14 +119,18 @@ Jason Williams owns a temporary exception through 7 January 2027 (Australia/Sydn
 
 ### Verify on the host
 
-Use a disposable PostgreSQL database for tests.
+Use a disposable PostgreSQL database for tests. Install Docker, Git and `uv` and fetch `origin/main` before running the local checks. The first run downloads the pinned scanner images and builds an isolated Python 3.14 environment with the dependencies in `brand/requirements-dev.txt`.
 
 ```sh
 npm ci
-npm run hooks:install  # once per clone: commit-message and pre-push hooks
+npm run hooks:install  # once per clone: pre-commit, commit-message and pre-push hooks
 npm run check      # formatting, lint, typecheck, duplication scan, tests, production build
 npm run test:e2e   # browser checks (requires a Playwright browser)
 ```
+
+The pre-commit hook and `npm run check` both run `npm run check:local`. It checks the Git index with Gitleaks, runs TruffleHog offline on indexed files changed since the common ancestor with `origin/main`, then checks formatting, lint, types and brand assets in the working tree. The secret checks exclude untracked files and unstaged edits. Keep running full-history checks separately. A missing scanner or failed check stops the command.
+
+Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests and the asset verifier. No native renderer is needed for verification.
 
 `npm run check` also runs the repository guards in `tools/guards/`. They check plan governance in `docs/ai-planning/`, look for conflict markers and machine paths in tracked files, and confirm compose publishes only on loopback. ESLint enforces workspace boundaries and parameterised raw SQL. `AGENTS.md` lists each rule beside the check that enforces it.
 

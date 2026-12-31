@@ -1,11 +1,12 @@
 """Exercise the two brand CLIs in disposable copies, without rendering assets."""
-from pathlib import Path
+
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 BRAND = Path(__file__).resolve().parents[1]
 
@@ -22,6 +23,7 @@ class BrandXmlTests(unittest.TestCase):
         return subprocess.run(
             [sys.executable, self.root / "scripts" / name],
             env={**os.environ, "PATH": ""},
+            check=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -44,7 +46,9 @@ class BrandXmlTests(unittest.TestCase):
                 sample = self.root / f"example.{suffix}"
                 sample.write_text(f"<!DOCTYPE {tag}><{tag}/>", encoding="utf-8")
                 try:
-                    self.assertNotEqual(self.run_script("verify-assets.py").returncode, 0)
+                    self.assertNotEqual(
+                        self.run_script("verify-assets.py").returncode, 0
+                    )
                 finally:
                     sample.unlink()
 

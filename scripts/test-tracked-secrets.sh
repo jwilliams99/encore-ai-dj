@@ -12,7 +12,8 @@ docker run --rm --network none -v "$snapshot:/repo:ro" -w /repo \
 # Scan changed files offline. The scanner reports counts on stderr and returns
 # a failing status for matches. Keep potentially sensitive JSON off the console.
 mkdir "$snapshot/changed"
-git diff --cached --name-only --diff-filter=ACMR -z origin/main |
+base=$(git merge-base origin/main HEAD)
+git diff --cached --name-only --no-renames --diff-filter=AMT -z "$base" |
   git checkout-index --stdin -z --prefix="$snapshot/changed/"
 docker run --rm --network none -v "$snapshot/changed:/changed:ro" \
   trufflesecurity/trufflehog:3.88.23 filesystem /changed \
