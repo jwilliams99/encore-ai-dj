@@ -22,6 +22,7 @@ Today these machines live in clusters of booleans, refs, maps, timers and nullab
 - 2026-12-30 (in chat): Jason Williams authorised the fixes for the blockers on PR #375. He accepted the wording difference on #370 only and left its listening check open. He allowed an exception for unavailable remote checks on #375 only, owned by Jason Williams until 6 January 2027, with local results documented. No failed check or merge is approved by these decisions.
 
 - 2026-12-31 (in chat): Jason Williams authorised the #383 remediation, accepted the original test-order deviation (item 6), allowed the time-limited exception for unavailable remote checks and approved enforcing the existing session token tag length. See the dated amendments below. Merge approval remains separate.
+- 2026-12-31 14:35 Australia/Sydney (in chat): Jason Williams directed that MU3 be marked complete after the merge of #383 and approved MU4 (song-end detection) for implementation.
 
 ## Phase status
 
@@ -219,6 +220,16 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Re-approved by: n/a
   - Re-approved date: n/a
 
+- Date: 2026-12-31 14:37 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: the owner merged [#383](https://github.com/jwilliams99/encore-ai-dj/pull/383) without a recorded independent merge decision on the final head. The [owner’s comment](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242970342) said “approved to merge”. The required wording was “Approved for merge”.
+  - Reason: the [last independent review](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242451616) covered `a24cd70`. The fix for #394 moved the head to `5f07420` and the [request for a fresh review](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242867325) had no decision before merge.
+  - Impact: the completion record for MU3 reflects the merge and verification. The final review gap remains documented.
+  - Remedy: retain the evidence below and verify both decisions on the final head before future merges.
+  - Requires re-approval: no (the owner directed the status update only, with no change to merge requirements)
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
 ## Agent work queue
 
 Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 → MU9 → MU10**. One branch and one PR per merge unit (`plan/state-machines/mu<n>-<short-name>`), each started from the merged predecessor. All units start at 📝 Pending Approval.
@@ -287,16 +298,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR, reviewed and approved as above.
 
-### 🔎 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
+### ✅ 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
 
 ### Status
 
-🔎 Under Review: PR #383
+✅ Complete — [PR #383](https://github.com/jwilliams99/encore-ai-dj/pull/383) merged on 31 December 2026 as [`6823c46`](https://github.com/jwilliams99/encore-ai-dj/commit/6823c46cae1285ee0998c23721c678632f5cf8c3).
 
 ### Implementation steps
 
 - Step: P13.3
-  Status: 🔎 Under Review
+  Status: ✅ Complete
   Implementation action:
   - Create `ui/app/admission.ts` with `none | invited | signing-in | admitted | invalid | unavailable`. This replaces the two sessionStorage keys and the empty-string "invalid" convention (`page.tsx:397–460`).
   - **Behaviour change (approved 30 December 2026):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts`. The callback then returns the guest to the room even when Spotify sends them back in a new tab of the same browser, as it often does on phones (amended 31 December 2026; see Deviations).
@@ -305,11 +316,13 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Verify the existing session token format round-trips and decryption rejects a shortened authentication tag (31 December amendment).
   - Red-first `ui/app/admission.test.ts` (full table) and an auth test showing the invite survives a callback with empty browser storage.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: At `a24cd70`, [the implementer’s run](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242245915) and [the reviewer’s detached run](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242451616) both passed `npm run check` with 798 tests, zero failures, zero skipped and both builds. Both passed `npm run test:e2e` including the browser journey and six site widths at 16 px and 32 px text. The implementer’s working tree reported 30 clones and the reviewer’s clean checkout reported 29. Both were below the duplication threshold. The implementer also ran Gitleaks, offline TruffleHog, Semgrep at error severity and the high-severity npm audit gate. All passed with two moderate dependency advisories. The browser used mock providers. No live Spotify or physical phone verification.
+    Evidence: The [post-merge handover](https://github.com/jwilliams99/encore-ai-dj/discussions/387#discussioncomment-20933077) records passing runs on both the final head `5f07420` and merge `6823c46`. Both commits have the same file tree. On each, `npm run check` passed all 798 tests with none skipped and built both apps. `npm run test:e2e` passed in Chromium with mock providers, including the new-tab return and six site widths at 16 px and 32 px text. Live Spotify and physical phones were outside these runs.
 
-    Follow-up for #394: at red `ac20532`, the transition table received no stale rejection and Chromium recorded `unavailable` instead of `admitted`. The browser case checks that the room reopens by ID and that a subsequent 404 still ends admission.
+    Earlier review: At `a24cd70`, [the implementer’s run](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242245915) and [the reviewer’s detached run](https://github.com/jwilliams99/encore-ai-dj/pull/383#issuecomment-8242451616) both passed `npm run check` with 798 tests, zero failures, zero skipped and both builds. Both passed `npm run test:e2e` including the browser journey and six site widths at 16 px and 32 px text. The implementer’s working tree reported 30 clones and the reviewer’s clean checkout reported 29. Both were below the duplication threshold. The implementer also ran Gitleaks, offline TruffleHog, Semgrep at error severity and the high-severity npm audit gate. All passed with two moderate dependency advisories. The browser used mock providers. No live Spotify or physical phone verification.
 
-    Earlier evidence: Red `ce8ace4`: admission table 5 of 6, sign-in 5 of 5 and API 2 of 2 failed on assertions or the missing post-based start; red `be0e59e` (admission failure; at that commit alone it fails earlier, on the missing post-based start) and `8c22b01` (lost room and older tabs; 6 of 7 fail at that commit alone because the stub is still in place, 2 of 7 against the working-tree module) failed before their fixes. The first independent reviews (#383): Sonnet ready to merge with minor #384–#386; Codex not ready, with blockers remediated below. Second round at `e50dfdf`: Sonnet ready to merge on the code (#384 and #385 closed); Codex not ready, with four further high findings. Re-review red `51b710e`: admission table and sign-in on the missing failure path, the closed-room race in the API (`?joined` and a new membership) and in PostgreSQL (`true`), and three e2e scenarios each observed red in isolation (re-sign-in got the invite button; no failed-admission message; two starts sent); the cancelled sign-in and typed unknown-room e2e checks passed on the unfixed code (coverage for #386). Remediation red `d18484b`: 5 sign-in and 2 API tests on the new start contract, the late sign-in race (404 once the contract passed), the missing locked repository write, the sign-in retry, and the e2e with Spotify on a second origin (the invited guest never signed in). At `67cbdd4`, `npm run check` gave 790 tests, 0 failures, and `npm run test:e2e` passed, including a new scenario returning the guest in a second tab. PR #383 remains open. The review of `80ad21b` found three more admission defects. At remediation red `bc4b519`, the PostgreSQL callback reported a join and wrote a membership on expiry. The auth response lacked an attempt ID and five admission tests failed. In isolated Chromium cases against the pre-fix UI, an unrelated tab requested a room, two starts reached the API during navigation, reopening the link timed out and the provider route survived timeout. The matching attempt recovered. After correction, ten targeted API, authentication and repository cases and all ten admission machine cases passed. On Node 24.24.0 the isolated decryption tests at red `3669639` accepted a shortened tag. Requiring the full length on the existing writer and reader passed all three cases. The browser tests now use Back from a loaded mock provider and a normal redirect for a matching return. Aborting navigation before reloading or returning in that tab had raced the browser’s error page.
+    Follow-up for #394: at red `ac20532`, the transition table received no stale rejection and Chromium recorded `unavailable` instead of `admitted`. At `5f07420`, both tests passed. Chromium reopened the room by ID and a subsequent 404 still ended admission.
+
+    Earlier evidence: Red `ce8ace4`: admission table 5 of 6, sign-in 5 of 5 and API 2 of 2 failed on assertions or the missing post-based start; red `be0e59e` (admission failure; at that commit alone it fails earlier, on the missing post-based start) and `8c22b01` (lost room and older tabs; 6 of 7 fail at that commit alone because the stub is still in place, 2 of 7 against the working-tree module) failed before their fixes. The first independent reviews (#383): Sonnet ready to merge with minor #384–#386; Codex not ready, with blockers remediated below. Second round at `e50dfdf`: Sonnet ready to merge on the code (#384 and #385 closed); Codex not ready, with four further high findings. Re-review red `51b710e`: admission table and sign-in on the missing failure path, the closed-room race in the API (`?joined` and a new membership) and in PostgreSQL (`true`), and three e2e scenarios each observed red in isolation (re-sign-in got the invite button; no failed-admission message; two starts sent); the cancelled sign-in and typed unknown-room e2e checks passed on the unfixed code (coverage for #386). Remediation red `d18484b`: 5 sign-in and 2 API tests on the new start contract, the late sign-in race (404 once the contract passed), the missing locked repository write, the sign-in retry, and the e2e with Spotify on a second origin (the invited guest never signed in). At `67cbdd4`, `npm run check` gave 790 tests, 0 failures, and `npm run test:e2e` passed, including a new scenario returning the guest in a second tab. The review of `80ad21b` found three more admission defects. At remediation red `bc4b519`, the PostgreSQL callback reported a join and wrote a membership on expiry. The auth response lacked an attempt ID and five admission tests failed. In isolated Chromium cases against the pre-fix UI, an unrelated tab requested a room, two starts reached the API during navigation, reopening the link timed out and the provider route survived timeout. The matching attempt recovered. After correction, ten targeted API, authentication and repository cases and all ten admission machine cases passed. On Node 24.24.0 the isolated decryption tests at red `3669639` accepted a shortened tag. Requiring the full length on the existing writer and reader passed all three cases. The browser tests now use Back from a loaded mock provider and a normal redirect for a matching return. Aborting navigation before reloading or returning in that tab had raced the browser’s error page.
 
 ### Validation boundary
 
@@ -320,16 +333,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR, reviewed and approved as above. It coordinates with the separate mobile guest work if that starts first.
 
-### 📝 ⏱️ MU4 · Song-end detection (inventory item 3)
+### 🟪 ⏱️ MU4 · Song-end detection (inventory item 3)
 
 ### Status
 
-📝 Pending Approval
+🟪 Other — approved for implementation on 31 December 2026. Work has yet to start.
 
 ### Implementation steps
 
 - Step: P13.4
-  Status: 📝 Pending Approval
+  Status: 🟪 Other — approved, awaiting the first golden tests
   Implementation action:
   - Rewrite `completion()` in `ui/app/completion.ts:18–30` as explicit states: `watching | resetting | revised | done`. They replace the ten loose variables (`armed`, `done`, `pendingHistory`, `resetAt`, `samples`, `since`, `firstPosition`, `last`, `anchor`, `revised`).
   - Merge `trackCompletion`'s `expectedEnd` and `consumed` (`continuity.ts:51`) into the same machine, so one module decides when a song has ended.
@@ -523,8 +536,8 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 | --------------------------------------------------- | ---------- | ------------------- |
 | Host transport in one machine, outside controls in  | MU1        | ✅ Complete         |
 | Waiting suggestion behind one module                | MU2        | ✅ Complete         |
-| Guest admission survives a new-tab return           | MU3        | 🔎 Under Review     |
-| One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
+| Guest admission survives a new-tab return           | MU3        | ✅ Complete         |
+| One song-end machine, identical on golden sequences | MU4        | 🟪 Approved         |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
 | Announcement transitions reject stale renders       | MU6        | 📝 Pending Approval |
 | Presence as named states                            | MU7        | 📝 Pending Approval |
@@ -535,5 +548,5 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 ## Risks
 
 - **MU1 and MU4 touch timing-sensitive playback code.** The golden and characterisation tests come first, and each unit runs the full e2e suite, plus a manual listen in Chrome and Firefox before merge.
-- **MU3 changes behaviour** (the invite carried on the server). It needs the owner's approval of that change, and it overlaps with the mobile guest work.
+- **MU3 changes behaviour** (the invite carried on the server). The owner approved this change on 30 December 2026. It overlaps with the mobile guest work.
 - **Merge order:** MU1, MU3 and MU10 all touch `ui/app/page.tsx`. They merge in plan order, each rebased on the last.
