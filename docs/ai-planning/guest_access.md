@@ -16,7 +16,7 @@ Approved registration rule for `AGENTS.md`
 
 > Hosts and personal account features require Spotify sign-in. A valid invitation may register a named guest for that room only, with access to room display, chat and song requests. Guest access ends on leaving, expiry, revocation, replacement or room closure. Never grant host, playback or personal account access through an invitation. Keep the sample party protected and separate music data consent unchanged.
 
-Keep the existing invitation lifetime (four hours by default). Anyone with a forwarded link can join while it is valid. Tell the host this when sharing. Limit guest chat replay to messages since that guest joined, including after a reload. Leave existing Spotify sign-in, guest playback previews and host behaviour intact. No new audio access, public lobby, QR code, account linking, marketing redesign or deployment.
+Keep the existing invitation lifetime (four hours by default). Anyone with a forwarded link can join while it is valid. Tell the host this when sharing. Limit named guests’ chat replay and the context behind any DJ replies they receive to messages since they joined, including after a reload. Leave existing Spotify sign-in, guest playback previews and host behaviour intact. No new audio access, public lobby, QR code, account linking, marketing redesign or deployment.
 
 ## Pre-implementation gates
 
@@ -39,15 +39,19 @@ Cross-surface check completed for API, shared contracts, UI, DJ processing, stor
 | Guest cookie leaks, outlives access or grants broader rights                   | Use a distinct opaque HttpOnly, SameSite cookie with Secure on HTTPS. Persist only the key hash. Keep secrets out of logs and URLs. Recheck session and invitation on reads, writes, WebSocket upgrade, replay, send and delivery. Reject mismatched rooms and stale sockets. Prevent a guest request from silently using a host session in another tab. Test both cookie types together. |
 | A chosen name or crafted request impersonates another person or the DJ         | Derive identity, role, room and attribution on the server. Render names as text, distinguish duplicate names and reject empty, deceptive or overlong input. Deny role fields, forged tracks, host operations, account APIs and access to another room by default.                                                                                                                         |
 | Repeated joins bypass limits or consume DJ and catalogue budgets               | Bound joins by source and invitation before issuing credentials. Retain room and sender limits, bound song lookups and test repeated joins, parallel requests and rejected requests with no downstream effects.                                                                                                                                                                           |
-| Room history, private listening or credentials reach another guest or provider | Scope replay to membership start, room and current DJ. Restrict guest output to shared room fields. Preserve existing AI consent boundaries, exclude private evidence from guest requests and test with two rooms under one host. Retain messages and sign-in telemetry under existing policy. Delete credentials on leave or expiry.                                                     |
+| Room history, private listening or credentials reach another guest or provider | Scope replay and DJ context to the room, current DJ and admission boundary described below. Restrict guest output to shared room fields. Preserve existing AI consent boundaries, exclude private evidence from guest requests and test with two rooms under one host. Retain messages and sign-in telemetry under existing policy. Delete credentials on leave or expiry.                |
 
-### Proposed privacy correction awaiting owner approval
+### Privacy of DJ replies
 
-The review found a second path for earlier messages. The DJ reads room history independently of chat replay. G1 is blocked pending a decision on this correction.
+The DJ reads room history independently of chat replay. Both paths must respect when each named guest joined.
 
 Apply the same admission boundary to replay and to the chat sent to the DJ. When a named guest asks the DJ a question, exclude messages from before that guest joined. For any reply shared with named guests, including one triggered by the host, use the latest admission among the guests who can receive it and the existing retention cutoff, whichever is later. Scope the query to the room and current DJ before applying the history limit. If a guest joins during generation, withhold any reply based on older context from that guest, including on replay. Treat uncertain message ordering as ineligible.
 
 Test with distinct messages before and after admission. Capture the mock provider request and assert that the earlier text is absent and eligible later text is present. Cover two guests arriving at different times, a host question, a join during generation and a reconnect. Verify both live delivery and replay. Never send real chat to a provider in these tests.
+
+## Temporary verification exception
+
+For documentation-only [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397), Jason Williams approved and owns the [temporary exception](../../README.md#temporary-exception-for-pr-397) until 7 January 2027 Australia/Sydney. It covers disabled remote CI and only the 11 existing historical Gitleaks matches. Keep the scanners enabled. Require a clean local suite and no new findings at the exact head. No exception applies to G1, review, merge approval or deployment.
 
 ## Phase 0 — Record the decision
 
@@ -98,7 +102,17 @@ Acceptance requires a Spotify host and a fresh browser with no Spotify session. 
   - Deviation: Proposed extension of the admission boundary to DJ context and delivery, pending owner approval.
   - Reason: A DJ reply could disclose earlier messages even when replay hides them.
   - Impact: G1 threat model, data handling and acceptance tests. No change to the running app.
-  - Remedy: Apply the proposed privacy correction above only after approval.
+  - Remedy: The owner approved the correction. Apply the privacy boundary and provider payload tests above.
   - Requires re-approval: yes
-  - Re-approved by: n/a
-  - Re-approved date: n/a
+  - Re-approved by: Jason Williams
+  - Re-approved date: 2026-12-31 17:29 Australia/Sydney
+
+- Date: 2026-12-31 17:29 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Allow the temporary verification exception above for PR #397 only.
+  - Reason: GitHub reports CI as manually disabled. Gitleaks flagged 11 historical matches and none in the three commits at `08ec652`.
+  - Impact: G0 documentation only. All local checks remain required. Any new finding blocks merge.
+  - Remedy: Jason Williams owns the exception until 7 January 2027 Australia/Sydney. Keep [#291](https://github.com/jwilliams99/encore-ai-dj/issues/291) open.
+  - Requires re-approval: yes
+  - Re-approved by: Jason Williams
+  - Re-approved date: 2026-12-31 17:29 Australia/Sydney

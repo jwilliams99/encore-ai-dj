@@ -113,6 +113,10 @@ Record the full local suite and scan results on the exact PR head. Any new findi
 
 On 31 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #383](https://github.com/jwilliams99/encore-ai-dj/pull/383) only. Jason Williams owns the exception until 6 January 2027. Record local security scans and both verification suites against the PR commit. Any failed check still blocks merge. The exception leaves repository settings and all other PRs unchanged.
 
+### Temporary exception for PR #397
+
+On 31 December 2026 Jason Williams approved an exception for [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397), which documents [guest access](docs/ai-planning/guest_access.md). Jason Williams owns it until 7 January 2027 Australia/Sydney. It covers only disabled remote CI and the 11 existing [historical scan matches](https://github.com/jwilliams99/encore-ai-dj/issues/291). Record the local checks and scans on the exact head. Any failed local check outside this exception or new finding blocks merge. Independent review and the owner’s GitHub merge approval remain required. The exception excludes implementation and deployment.
+
 ### Verify on the host
 
 Use a disposable PostgreSQL database for tests.
