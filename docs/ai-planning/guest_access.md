@@ -46,10 +46,10 @@ Cross-surface check completed for API, shared contracts, UI, DJ processing, stor
 Status: 🟡 In Progress
 
 - Step: G0
-  Status: ⏳ In Progress
+  Status: 🔎 Under Review
   Implementation action: On approval, publish this plan on `plan/guest-access/phase-0-G0-plan` in one PR. Record the rule change separately in its own commit and resolve the open guest decision in `PRODUCT.md`. Distinguish intended access from the currently shipped experience.
   Verification action: Check the plan, repository text, formatting, scope and security wording. Run the repository checks and obtain independent review and owner merge approval before G1.
-  Evidence: _pending_
+  Evidence: [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397) opened at `e403d60`. The pre-push check passed with 785 tests, no skips or failures and both builds. Gitleaks found no leaks in the staged patches. Independent review requested.
 
 ## Phase 1 — Join, chat and request a song
 
