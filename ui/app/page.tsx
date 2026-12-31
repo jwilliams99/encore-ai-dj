@@ -70,6 +70,15 @@ import {
   transportView,
 } from './transport-state'
 import { useMachine } from './use-machine'
+import {
+  NO_ADMISSION,
+  admissionView,
+  loadAdmission,
+  saveAdmission,
+  signInRequest,
+  transition as admissionTransition,
+  type AdmissionEvent,
+} from './admission'
 import { ChatPane } from './chat-pane'
 import { DEFAULT_HERO_TINT, sampleHeroTint } from './tint'
 import {
@@ -110,12 +119,9 @@ const titles = {
 }
 const invalidInvitation = 'This invitation is invalid or has expired.'
 const closedRoom = 'Party closed. The link has expired.'
+const unavailableInvitation =
+  'Could not open the invited room. Open your invite link again to try again.'
 const syncError = 'Could not refresh the room. Retrying…'
-
-function leaveInvitation() {
-  sessionStorage.removeItem('encore-invite')
-  sessionStorage.removeItem('encore-guest-room')
-}
 
 async function call<T>(
   path: string,
@@ -203,6 +209,20 @@ export default function Home() {
   const transport = useMachine(transition, INITIAL_TRANSPORT, (rejected) =>
     tracePlayback({ transport: rejected.reason, event: rejected.event.type }),
   )
+  // The guest's admission from an invite link (phase 13 MU3). It is restored
+  // from this tab's storage on mount, and every change is saved there at once.
+  const [restoredAdmission] = useState(() =>
+    typeof window === 'undefined' ? NO_ADMISSION : loadAdmission(sessionStorage),
+  )
+  const admission = useMachine(admissionTransition, restoredAdmission, (rejected) =>
+    tracePlayback({ admission: rejected.reason, event: rejected.event.type }),
+  )
+  const admit = (event: AdmissionEvent) => {
+    const result = admission.dispatch(event)
+    if (!result.rejected) saveAdmission(sessionStorage, result.state)
+    return result
+  }
+  const leaveInvitation = () => admit({ type: 'leave' })
   const {
     playing,
     paused,
@@ -406,10 +426,46 @@ export default function Home() {
     sessionStorage.removeItem('encore-room-keys')
     if (new URLSearchParams(location.hash.slice(1)).has('invite')) {
       // An invalid invite is still an explicit request to join, not an owner open.
-      leaveInvitation()
-      sessionStorage.setItem('encore-invite', inviteToken(location.hash) ?? '')
+      admit({ type: 'link', token: inviteToken(location.hash) })
       history.replaceState(history.state, '', location.pathname + location.search)
     }
+    // Back from Spotify sign-in: the server says which room the invite it held
+    // admitted the guest to, or that it refused it, even in a new tab.
+    const returned = new URLSearchParams(location.search)
+    const joinedRoom = returned.get('joined')
+    const failedAdmission = returned.get('invite') === 'failed'
+    if (joinedRoom || failedAdmission || returned.get('invite') === 'invalid') {
+      admit(
+        failedAdmission
+          ? {
+              type: 'admissionFailed',
+              attempt: new URLSearchParams(location.hash.slice(1)).get('attempt'),
+            }
+          : { type: 'returned', roomId: joinedRoom || null },
+      )
+      returned.delete('joined')
+      returned.delete('invite')
+      const query = returned.toString()
+      history.replaceState(history.state, '', location.pathname + (query ? '?' + query : ''))
+    } else if (admission.current.current.phase === 'signing-in') {
+      // Denial, a reload or Back without completing the provider round trip.
+      admit({ type: 'signInFailed' })
+    }
+    function restoreFromHistory(event: PageTransitionEvent) {
+      if (event.persisted && admission.current.current.phase === 'signing-in')
+        admit({ type: 'signInFailed' })
+    }
+    function reopenInvitation() {
+      // Reopening the link at / changes only the fragment. Run the normal
+      // initialisation so it consumes the invitation and rechecks the session.
+      if (
+        admission.current.current.phase === 'unavailable' &&
+        new URLSearchParams(location.hash.slice(1)).has('invite')
+      )
+        location.reload()
+    }
+    window.addEventListener('pageshow', restoreFromHistory)
+    window.addEventListener('hashchange', reopenInvitation)
     if (isListeningView(location.search)) setTab('listening')
     if (isProfileView(location.search)) setTab('profile')
     const error = authMessage(new URLSearchParams(location.search).get('auth'))
@@ -431,6 +487,8 @@ export default function Home() {
         tell('Could not check your sign-in. Reload to retry.')
       })
     return () => {
+      window.removeEventListener('pageshow', restoreFromHistory)
+      window.removeEventListener('hashchange', reopenInvitation)
       trackPlaybackStop.current?.()
       cancelAnnouncement()
     }
@@ -438,25 +496,25 @@ export default function Home() {
 
   useEffect(() => {
     if (session !== 'signed-in') return
-    const invite = sessionStorage.getItem('encore-invite')
-    const joined = sessionStorage.getItem('encore-guest-room')
-    const invited = invite !== null || joined !== null
+    const view = admissionView(admission.current.current)
+    const { guest: invited, target } = view
     setGuest(invited)
-    if (invite === '') {
-      setRoomError(invalidInvitation)
+    if (view.notice) {
+      setRoomError(view.notice === 'invalid' ? invalidInvitation : unavailableInvitation)
       return
     }
     let active = true
-    const target = invite ? { invite } : (joined ?? undefined)
     call<Party>('party', target, undefined, invited ? 'GET' : 'PUT')
       .then((data) => {
         if (!active) return
         const room = partySchema.parse(data)
-        if (invited) {
-          // After admission the session and live membership suffice, including on reload.
-          sessionStorage.setItem('encore-guest-room', room.id)
-          sessionStorage.removeItem('encore-invite')
-        }
+        // After admission the session and live membership suffice, including on
+        // reload. A result for an invite the guest has since replaced is stale.
+        if (
+          typeof target === 'object' &&
+          admit({ type: 'joined', token: target.invite, roomId: room.id }).rejected
+        )
+          return
         partyRef.current = room
         update(room)
       })
@@ -466,8 +524,12 @@ export default function Home() {
           setSession('signed-out')
           tell('Your session has expired. Sign in again.')
         } else if (invited && (err.status === 403 || err.status === 404)) {
-          sessionStorage.setItem('encore-invite', '')
-          setRoomError(invalidInvitation)
+          const refused = admit(
+            typeof target === 'object'
+              ? { type: 'refused', token: target.invite }
+              : { type: 'lost', roomId: target ?? '' },
+          )
+          if (!refused.rejected) setRoomError(invalidInvitation)
         } else {
           setRoomError('Could not open the listening room.')
         }
@@ -490,6 +552,10 @@ export default function Home() {
         if (!active || partyRef.current?.id !== roomId) return
         const { status } = err as { status?: number }
         if (status === 401 || status === 403 || status === 404) {
+          // A guest who lost access (revoked, replaced or closed) stays refused
+          // on reload: the admission records it. A rejected loss (the guest has
+          // since moved on) changes nothing here.
+          if (status !== 401 && guest && roomId && admit({ type: 'lost', roomId }).rejected) return
           clearRoom()
           if (status === 401) {
             setSession('signed-out')
@@ -1689,6 +1755,32 @@ export default function Home() {
     }
   }, [tintSource, failedArt])
 
+  // With an invite (or a malformed one), sign-in posts it in a background
+  // request, so the token never appears in a URL and the server can admit the
+  // guest, or say the invite is invalid, even in a new tab. The page then
+  // navigates to Spotify itself: a form post redirected to another origin is
+  // blocked by the content security policy's form-action 'self'.
+  async function signInWithInvite() {
+    const request = signInRequest(admission.current.current)
+    if (!request || admit({ type: 'signIn' }).rejected) return
+    const { invite } = request
+    try {
+      const response = await fetch('/api/auth/spotify/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ invite }),
+      })
+      const { url, attempt } = (await response.json()) as { url?: unknown; attempt?: unknown }
+      if (!response.ok || typeof url !== 'string' || typeof attempt !== 'string' || !attempt)
+        throw new Error('Invalid sign-in response')
+      if (admit({ type: 'redirect', token: invite || null, attempt }).rejected) return
+      location.assign(url)
+    } catch {
+      if (!admit({ type: 'signInFailed' }).rejected)
+        tell('Could not start Spotify sign-in. Please try again.')
+    }
+  }
+
   async function signOut() {
     transport.dispatch({ type: 'supersede' })
     try {
@@ -1717,7 +1809,10 @@ export default function Home() {
 
   const activeAlbumArt =
     playerTrack?.albumArtUrl ?? (sdkArt && sdkArt.uri === playerTrack?.uri ? sdkArt.url : null)
-  const openOwnRoom = roomError === invalidInvitation || roomError === closedRoom
+  const openOwnRoom =
+    roomError === invalidInvitation ||
+    roomError === closedRoom ||
+    roomError === unavailableInvitation
 
   if (session !== 'signed-in')
     return (
@@ -1749,9 +1844,20 @@ export default function Home() {
               <span className="signin-wait">Checking your sign-in…</span>
             ) : (
               <div className="signin-actions">
-                <a className="signin" href="/api/auth/spotify/start">
-                  Continue with Spotify
-                </a>
+                {signInRequest(admission.state) ? (
+                  <button
+                    type="button"
+                    className="signin"
+                    onClick={signInWithInvite}
+                    disabled={admission.state.phase === 'signing-in'}
+                  >
+                    Continue with Spotify
+                  </button>
+                ) : (
+                  <a className="signin" href="/api/auth/spotify/start">
+                    Continue with Spotify
+                  </a>
+                )}
               </div>
             )}
             <small>

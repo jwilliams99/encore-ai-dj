@@ -1,5 +1,5 @@
 import type { ConnectionStatus, PlaylistTrack, RoomTrack, ListeningItem } from '@encore/contracts'
-import { MAX_CUSTOM_DJS_PER_ACCOUNT, presetDjs } from '@encore/contracts'
+import { INVITATION_TOKEN_PATTERN, MAX_CUSTOM_DJS_PER_ACCOUNT, presetDjs } from '@encore/contracts'
 
 const authMessages: Record<string, string> = {
   denied: 'Spotify sign-in was cancelled.',
@@ -79,7 +79,7 @@ export function roomDjOptions(custom: { name: string; style: string }[]): RoomDj
 
 export function inviteToken(hash: string): string | null {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('invite')
-  return token && /^[\w-]{32}$/.test(token) ? token : null
+  return token && INVITATION_TOKEN_PATTERN.test(token) ? token : null
 }
 
 // "Next" plays the first queued request — there is no fictional auto-rotation.

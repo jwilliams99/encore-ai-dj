@@ -35,7 +35,11 @@ import {
   type ListeningEventRepository,
 } from './repositories/listening-event-repository.ts'
 import { json } from './test-utils.ts'
-import { InMemoryRoomRepository } from './repositories/room-repository.ts'
+import {
+  InMemoryRoomRepository,
+  KnexRoomRepository,
+  type RoomRepository,
+} from './repositories/room-repository.ts'
 import { InMemoryQueueRepository } from './repositories/queue-repository.ts'
 
 const base = 'https://app.test'
@@ -67,7 +71,7 @@ function setup(
     pitch?: SuggestionPitch
     logger?: Logger
     djEventRepo?: DjEventRepository
-    roomRepo?: InMemoryRoomRepository
+    roomRepo?: RoomRepository
     pendingRecommendations?: Map<string, PendingRecommendation>
     queueRepo?: InMemoryQueueRepository
   } = {},
@@ -145,6 +149,7 @@ function setup(
     api,
     auth,
     listeningEventRepo,
+    clock: () => now,
     advance(ms: number) {
       now += ms
     },
@@ -335,6 +340,201 @@ async function createRoom(
   assert.equal(response.status, 201)
   return (await response.json()) as { guest: string; host: string }
 }
+
+// Phase 13 MU3: a guest signs in from an invite and Spotify returns them in a
+// new tab: the callback, not the page's tab storage, carries the invitation.
+async function signInFromInvite(stack: Stack, code: string, invite: string) {
+  const start = await stack.api(
+    new Request(base + '/api/auth/spotify/start', {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ invite }),
+    }),
+  )
+  assert.equal(start.status, 200)
+  const state = new URL((await start.json()).url).searchParams.get('state')!
+  const callback = await stack.api(
+    new Request(
+      `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`,
+      { headers: { cookie: readCookie(start, 'encore_oauth_state')! } },
+    ),
+  )
+  assert.equal(callback.status, 302)
+  return {
+    location: callback.headers.get('location'),
+    cookie: readCookie(callback, 'encore_session')!,
+  }
+}
+
+test('a guest signing in from an invite lands in the room without the page remembering it', async () => {
+  const stack = setup()
+  const host = await signIn(stack, 'tab-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const { location, cookie } = await signInFromInvite(stack, 'tab-guest', invite)
+  assert.equal(location, `/?joined=${hostRoom.id}`)
+  // A fresh tab has only the session and the room id: membership opens it.
+  const room = await stack.api(makeRequest(`/api/party?room=${hostRoom.id}`, { cookie }))
+  assert.equal(room.status, 200)
+  assert.equal((await room.json()).id, hostRoom.id)
+})
+
+test('an invite revoked while the guest is at Spotify is refused at the callback', async () => {
+  const stack = setup()
+  const host = await signIn(stack, 'revoke-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const start = await stack.api(
+    new Request(base + '/api/auth/spotify/start', {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ invite }),
+    }),
+  )
+  assert.equal(start.status, 200)
+  const revoked = await stack.api(
+    makeRequest('/api/party/invitations', { method: 'DELETE', cookie: host.sessionCookie }),
+  )
+  assert.equal(revoked.status, 200)
+  const state = new URL((await start.json()).url).searchParams.get('state')!
+  const callback = await stack.api(
+    new Request(
+      `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=revoke-guest`,
+      { headers: { cookie: readCookie(start, 'encore_oauth_state')! } },
+    ),
+  )
+  assert.equal(callback.headers.get('location'), '/?invite=invalid')
+  const cookie = readCookie(callback, 'encore_session')!
+  const room = await stack.api(makeRequest(`/api/party?room=${hostRoom.id}`, { cookie }))
+  assert.notEqual(room.status, 200, 'no membership from a revoked invite')
+})
+
+// An older sign-in that checked its invitation before the host replaced it
+// must not overwrite the membership the newer invitation recorded.
+test('a late sign-in with a replaced invite cannot undo the newer admission', async () => {
+  let hold: Promise<void> | null = null
+  let paused: () => void = () => {}
+  class HeldRoomRepository extends InMemoryRoomRepository {
+    async findById(id: string) {
+      const room = await super.findById(id)
+      if (hold) {
+        const waiting = hold
+        hold = null
+        paused()
+        await waiting
+      }
+      return room
+    }
+  }
+  const stack = setup({ roomRepo: new HeldRoomRepository() })
+  const host = await signIn(stack, 'late-host')
+  const { guest: first } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  // Sign-in A reaches the room lookup with the first invitation, then waits.
+  let release: () => void = () => {}
+  hold = new Promise<void>((resolve) => (release = resolve))
+  const reachedLookup = new Promise<void>((resolve) => (paused = resolve))
+  const late = signInFromInvite(stack, 'late-guest', first)
+  await reachedLookup
+  // The host replaces the invitation and the same guest joins with the new one.
+  const replaced = await stack.api(
+    makeRequest('/api/party/invitations', { method: 'POST', cookie: host.sessionCookie, body: {} }),
+  )
+  const { token: second } = await replaced.json()
+  const fresh = await signInFromInvite(stack, 'late-guest', second)
+  assert.equal(fresh.location, `/?joined=${hostRoom.id}`)
+  release()
+  await late
+  const room = await stack.api(
+    makeRequest(`/api/party?room=${hostRoom.id}`, { cookie: fresh.cookie }),
+  )
+  assert.equal(room.status, 200, 'the newer admission still lets the guest in')
+})
+
+test('a sign-in admitted after the host closed the room gets no membership', async () => {
+  let hold: Promise<void> | null = null
+  let paused: () => void = () => {}
+  class HeldRoomRepository extends InMemoryRoomRepository {
+    async findById(id: string) {
+      const room = await super.findById(id)
+      if (hold) {
+        const waiting = hold
+        hold = null
+        paused()
+        await waiting
+      }
+      return room
+    }
+  }
+  const roomRepo = new HeldRoomRepository()
+  const stack = setup({ roomRepo })
+  const host = await signIn(stack, 'closing-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const members = async () =>
+    (await roomRepo.invitations.findMembershipsByRoom(hostRoom.id, stack.clock())).length
+  const before = await members()
+  let release: () => void = () => {}
+  hold = new Promise<void>((resolve) => (release = resolve))
+  const reachedLookup = new Promise<void>((resolve) => (paused = resolve))
+  const late = signInFromInvite(stack, 'closing-guest', invite)
+  await reachedLookup
+  const closed = await stack.api(
+    makeRequest('/api/party', { method: 'DELETE', cookie: host.sessionCookie }),
+  )
+  assert.equal(closed.status, 200)
+  release()
+  const { location } = await late
+  assert.equal(location, '/?invite=invalid', 'the closed room refuses the late guest')
+  assert.equal(await members(), before, 'no membership is recorded in a closed room')
+})
+
+test('expiry as the invitation lock is acquired refuses the callback without a membership write', async () => {
+  const db = getDb()
+  const schema = 'admission_' + Date.now()
+  await db.schema.createSchema(schema)
+  const isolated = createDb({ ...createDbConfig(), searchPath: [schema] })
+  try {
+    await isolated.migrate.latest()
+    const roomRepo = new KnexRoomRepository(isolated)
+    const stack = setup({ roomRepo, accountRepo: new KnexAccountRepository(isolated) })
+    const { account } = await signIn(stack, 'expiry-host')
+    const room = await roomRepo.create({
+      ownerId: account.id,
+      dj: 'Rusty',
+      currentTrack: null,
+      hostKey: 'host',
+      guestKey: 'guest',
+    })
+    const token = 'e'.repeat(32)
+    const expiry = 1000
+    await roomRepo.invitations.createInvitation(room.id, token, expiry)
+    // Advance virtual time as PostgreSQL returns the locked invitation. No
+    // sleeps or wall-clock deadlines, even on a busy test runner.
+    isolated.on('query-response', (_rows, { sql }) => {
+      if (sql.includes('"invitations"') && sql.includes('for share')) stack.advance(expiry)
+    })
+    const { location } = await signInFromInvite(stack, 'expiry-guest', token)
+    assert.equal(stack.clock(), expiry)
+    const guests = await isolated('memberships').where({ room_id: room.id, role: 'guest' })
+    assert.deepEqual(
+      { location, writes: guests.length },
+      { location: '/?invite=invalid', writes: 0 },
+    )
+  } finally {
+    await isolated.destroy()
+    await db.raw('DROP SCHEMA IF EXISTS ?? CASCADE', [schema])
+    await closeDb()
+  }
+})
 
 async function beginListenBrainz(stack: Stack, cookie: string, shareForAi = true) {
   const response = await stack.api(

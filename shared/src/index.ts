@@ -6,6 +6,9 @@ export const MAX_CUSTOM_DJ_PROMPT_LENGTH = 4000
 export const MAX_DJ_REASON_LENGTH = 500
 export const MAX_HTTP_BODY_BYTES = 16384
 export const SESSION_TTL_MS = 4 * 60 * 60 * 1000
+// A room invitation's bearer token (24 random bytes, base64url): the one shape
+// the invite link, the party route and the sign-in start accept.
+export const INVITATION_TOKEN_PATTERN = /^[\w-]{32}$/
 // Storage ceilings shared by schemas, provider mapping and the database column
 // widths; the migrations test checks every bounded column against its schema.
 export const MAX_TRACK_URI_LENGTH = 128

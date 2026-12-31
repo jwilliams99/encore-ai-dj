@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   type Account,
   type AccountRepository,
@@ -16,6 +16,7 @@ import {
   buildStateCookie,
   prunePendingStates,
 } from './oauth.ts'
+import { INVITATION_TOKEN_PATTERN } from '@encore/contracts'
 import { config } from './config/index.ts'
 import {
   InMemorySignInEventRepository,
@@ -23,7 +24,17 @@ import {
 } from './repositories/sign-in-event-repository.ts'
 
 export type { Account }
-type Pending = { verifier: string; expires: number }
+// invite: a room invitation the guest started sign-in with (phase 13 MU3),
+// admitted at the callback so a return in a new tab still joins the room;
+// null when the posted invitation was malformed, so the return says so.
+// A retry identifier grants no access and is independent of the OAuth state.
+type HeldInvite = { invite: string | null; attempt: string }
+type Pending = { verifier: string; expires: number; held?: HeldInvite }
+export type AuthHooks = {
+  // Re-validates the invitation and admits the account; the room id, or null
+  // when the invitation is malformed, expired, revoked or replaced.
+  admit?: (accountId: string, invite: string) => Promise<string | null>
+}
 type SpotifyToken = { access_token: string; refresh_token?: string; expires_in: number }
 
 const json = (value: unknown, status = 200) => Response.json(value, { status })
@@ -60,6 +71,39 @@ export function isTrustedOrigin(request: Request): boolean {
 
   // Lenient fallback for direct non-browser requests (e2e/test harnesses without origin header)
   return true
+}
+
+// The invitation a guest posted with the sign-in start, or null when it is
+// malformed (only that fact is kept, never the malformed text).
+async function postedInvite(request: Request): Promise<string | null> {
+  const body: unknown = await request.json().catch(() => null)
+  const invite = body && typeof body === 'object' ? (body as { invite?: unknown }).invite : null
+  return typeof invite === 'string' && INVITATION_TOKEN_PATTERN.test(invite) ? invite : null
+}
+
+// The page navigates to Spotify itself: a form post redirected to another
+// origin is blocked by the content security policy's form-action 'self'.
+function authoriseAddress(url: string, cookie: string, attempt: string): Response {
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  headers.append('Set-Cookie', cookie)
+  return new Response(JSON.stringify({ url, attempt }), { status: 200, headers })
+}
+
+// Where the callback sends the browser: the room the held invitation admitted
+// the account to (its id grants nothing without membership), the invalid
+// invitation message, the failed admission message, or home.
+async function admitHeldInvite(
+  accountId: string,
+  held: HeldInvite | undefined,
+  { admit }: AuthHooks,
+): Promise<string> {
+  if (!held) return '/'
+  if (!held.invite) return '/?invite=invalid'
+  // Only the originating attempt may retry. The fragment never goes to
+  // Spotify or the HTTP server when the page loads.
+  const roomId = await admit?.(accountId, held.invite).catch(() => undefined)
+  if (roomId === undefined) return '/?invite=failed#attempt=' + held.attempt
+  return roomId ? `/?joined=${encodeURIComponent(roomId)}` : '/?invite=invalid'
 }
 
 export function createAuth(options: {
@@ -183,7 +227,7 @@ export function createAuth(options: {
     inFlightRefreshes.set(session.key, refreshPromise)
     return refreshPromise
   }
-  async function handle(request: Request): Promise<Response | null> {
+  async function handle(request: Request, hooks: AuthHooks = {}): Promise<Response | null> {
     const url = new URL(request.url)
     const path = url.pathname
     if (path === '/api/auth/session' && request.method === 'GET') {
@@ -195,10 +239,16 @@ export function createAuth(options: {
         user: session ? { id: session.account.id, name: session.account.name } : null,
       })
     }
+    const startWithInvite = path === '/api/auth/spotify/start' && request.method === 'POST'
     if (
-      (path === '/api/auth/spotify/start' || path === '/api/auth/spotify/reconsent') &&
-      request.method === 'GET'
+      ((path === '/api/auth/spotify/start' || path === '/api/auth/spotify/reconsent') &&
+        request.method === 'GET') ||
+      startWithInvite
     ) {
+      // A guest with an invitation posts it from the page in a background
+      // request, so the token never appears in a URL; only this site may.
+      if (startWithInvite && !isTrustedOrigin(request))
+        return json({ error: 'Untrusted request origin' }, 403)
       if (!clientId || !redirectUri)
         return json({ error: 'Spotify sign-in is not configured' }, 503)
       const now = clock()
@@ -206,7 +256,14 @@ export function createAuth(options: {
       await sessionRepo.sweepExpired(now)
       const state = randomBase64Url(24),
         verifier = randomBase64Url()
-      pending.set(state, { verifier, expires: clock() + 600000 })
+      const held = startWithInvite
+        ? { invite: await postedInvite(request), attempt: randomUUID() }
+        : undefined
+      pending.set(state, {
+        verifier,
+        expires: clock() + 600000,
+        held,
+      })
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const authorise = new URL(authorizeUrl)
       for (const [key, value] of Object.entries({
@@ -226,6 +283,7 @@ export function createAuth(options: {
       // MU0b: re-consent re-runs the current full scope list with show_dialog so
       // Spotify always prompts, even for sessions created before a scope expansion.
       if (path === '/api/auth/spotify/reconsent') authorise.searchParams.set('show_dialog', 'true')
+      if (held) return authoriseAddress(authorise.toString(), stateCookie(state, 600), held.attempt)
       return redirectResponse(authorise.toString(), [stateCookie(state, 600)])
     }
     if (path === '/api/auth/spotify/callback' && request.method === 'GET') {
@@ -292,7 +350,8 @@ export function createAuth(options: {
         tokenExpires: now + token.expires_in * 1000,
       })
       await recordSignIn(account.id)
-      return redirectResponse('/', [
+      const landing = await admitHeldInvite(account.id, saved.held, hooks)
+      return redirectResponse(landing, [
         cleared,
         sessionCookie(key, Math.floor(config().auth.sessionTtlMs / 1000)),
       ])

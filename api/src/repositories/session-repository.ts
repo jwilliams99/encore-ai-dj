@@ -31,6 +31,9 @@ export interface SessionRepository {
 
 export const hashSessionKey = hashSecret
 
+// The existing encrypted token format uses the full AES-GCM authentication tag.
+const TOKEN_AUTH_TAG_BYTES = 16
+
 // The production rules (required, placeholder rejected) and the development
 // fallback warning run once when configuration loads.
 export function resolveTokenEncryptionKey(tokenKey: string = config().secrets.tokenKey): Buffer {
@@ -42,7 +45,7 @@ export function resolveTokenEncryptionKey(tokenKey: string = config().secrets.to
 
 export function encryptToken(plain: string, key = resolveTokenEncryptionKey()): string {
   const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const cipher = createCipheriv('aes-256-gcm', key, iv, { authTagLength: TOKEN_AUTH_TAG_BYTES })
   const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()])
   const tag = cipher.getAuthTag()
   return `${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`
@@ -63,7 +66,9 @@ export function decryptToken(
     const iv = Buffer.from(ivStr, 'base64url')
     const tag = Buffer.from(tagStr, 'base64url')
     const ciphertext = Buffer.from(cipherStr, 'base64url')
-    const decipher = createDecipheriv('aes-256-gcm', key, iv)
+    const decipher = createDecipheriv('aes-256-gcm', key, iv, {
+      authTagLength: TOKEN_AUTH_TAG_BYTES,
+    })
     decipher.setAuthTag(tag)
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
   } catch {
