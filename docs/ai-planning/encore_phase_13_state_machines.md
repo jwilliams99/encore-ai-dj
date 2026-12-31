@@ -37,7 +37,7 @@ Today these machines live in clusters of booleans, refs, maps, timers and nullab
 ## Out of scope
 
 - Persisting in-memory server state (pending suggestions, presence, pick batches) across restarts.
-- New features. The mobile guest flow and joining without Spotify are tracked separately. MU3 only makes the existing admission flow explicit and keeps it alive across a browser switch.
+- New features. The mobile guest flow and joining without Spotify are tracked separately. MU3 only makes the existing admission flow explicit and keeps it alive when Spotify returns the guest in a new tab of the same browser.
 - Changing which machines exist. Merging overlapping machines is in scope only where a unit says so (MU1 and MU4).
 
 ## Pre-implementation gates
@@ -61,8 +61,8 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
 - **MU3 and MU8 touch sign-in:**
   - **Assets:** the OAuth `state` value, session cookies, encrypted Spotify tokens, and invitation tokens.
   - **Trust boundary:** the Spotify OAuth round trip (browser → Spotify → `/api/auth/callback`).
-  - **New surface (MU3):** an invitation token held with the pending OAuth state on the server, in memory, for the state's existing 10-minute lifetime. The browser sends it in the body of a same-origin form post to the sign-in start (amended 31 December 2026; see Deviations).
-  - **Mitigations:** the invitation is re-validated at the callback (revoked, expired or replaced invitations are refused exactly as today); the OAuth state stays single-use with its current lifetime and cap, and its cookie binding to the browser that started sign-in is unchanged; the post-based start accepts only trusted origins, and a malformed token is dropped rather than stored; the invitation token is never written to cookies, URLs or logs; the callback redirect carries only the room id, which grants nothing on its own (room access still needs membership). Session and token storage (hashed keys, AES-256-GCM) is unchanged and its tests still pass.
+  - **New surface (MU3):** an invitation token held with the pending OAuth state on the server, in memory, for the state's existing 10-minute lifetime. The page sends it in the JSON body of a same-origin background request to the sign-in start, which answers with the Spotify address for the page to navigate to; a malformed invitation is held only as the fact that it was invalid (amended 31 December 2026; see Deviations).
+  - **Mitigations:** the invitation is re-validated at the callback (revoked, expired or replaced invitations are refused exactly as today); the OAuth state stays single-use with its current lifetime and cap, and its cookie binding to the browser that started sign-in is unchanged; the post-based start accepts only trusted origins and answers with `Cache-Control: no-store`; the content security policy (including `form-action 'self'`) is unchanged; a guest's membership is recorded only while the invitation is still valid, in one step locked against revocation; the invitation token is never written to cookies, URLs or logs; the callback redirect carries only the room id, which grants nothing on its own (room access still needs membership). Session and token storage (hashed keys, AES-256-GCM) is unchanged and its tests still pass.
   - **Out of scope:** joining without Spotify, and any change to cookie attributes or token encryption.
 - **MU9:** reads stored stages through single functions without changing the schema or what is stored; data is still kept forever with soft deletes.
 
@@ -135,13 +135,23 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
 
 - Date: 2026-12-31 Australia/Sydney
   - Recorded by: implementer (Claude Opus)
-  - Deviation: MU3 scope and wording. (1) The invitation survives a return from Spotify in a new tab of the same browser, not in a different browser. The callback only accepts the browser holding the OAuth state cookie, which is the login-CSRF protection, so a different browser fails sign-in today and still will; MU3 doesn't weaken it. (2) While a guest holds an invitation and is signed out, "Continue with Spotify" is a same-origin form post carrying the invitation, so the token stays out of URLs and logs. One e2e line changes from the sign-in link to that button. (3) The admission machine keeps its state in one sessionStorage key behind `ui/app/admission.ts`, replacing the two keys, and its async results carry the invitation they were for, so a result for an older invitation is rejected as stale. (4) One server function admits a guest with an invitation, used by both the party route and the callback.
+  - Deviation: MU3 scope and wording. (1) The invitation survives a return from Spotify in a new tab of the same browser, not in a different browser. The callback only accepts the browser holding the OAuth state cookie, which is the login-CSRF protection, so a different browser fails sign-in today and still will; MU3 doesn't weaken it. (2) While a guest holds an invitation and is signed out, "Continue with Spotify" sends it to the server in a same-origin request body, so the token stays out of URLs and logs (superseded in detail by the remediation entry below). One e2e line changes from the sign-in link to that button. (3) The admission machine keeps its state in one sessionStorage key behind `ui/app/admission.ts`, replacing the two keys, and its async results carry the invitation they were for, so a result for an older invitation is rejected as stale. (4) One server function admits a guest with an invitation, used by both the party route and the callback.
   - Reason: found while checking the threat model against `api/src/auth.ts` before implementation; (3) applies the PR #375 lesson on async results.
   - Impact: MU3 only. The validation boundary now says "a new tab of the same browser".
   - Remedy: n/a
   - Requires re-approval: no (narrower than the owner's approved behaviour change)
   - Re-approved by: n/a
   - Re-approved date: n/a
+
+- Date: 2026-12-31 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: remediation of the Codex review of PR #383. (1) The invited sign-in start is a background request answered with the Spotify address, replacing the form post, whose cross-origin redirect `form-action 'self'` blocked in Chromium; the content security policy is unchanged. (2) A malformed posted invitation is held as invalid, so a new tab shows the invalid-invitation message instead of opening the account's own room. (3) `recordGuestMembership` records a guest only while the invitation is valid, in one transaction locked against revocation, so a late sign-in with a replaced invitation can't undo a newer admission; the party route uses it too. (4) The page applies admission results only when the machine accepts them, records a guest's lost room, and allows signing in again from `signing-in`. (5) The e2e Spotify mock moves to a second origin for every sign-in. (6) The first new-tab e2e scenario was added with the implementation (`67cbdd4`) rather than in a red commit; this needs the owner's acceptance. Every remediation test was red first (`d18484b`).
+  - Reason: independent review findings (Codex, Spec 1–2, Standards 1–2 and 4; Sonnet #384–#386).
+  - Impact: MU3 only. No schema change; one repository method added; the start contract changes only for the new invite path.
+  - Remedy: red-first regressions, full check and e2e, fresh independent re-review.
+  - Requires re-approval: yes, for item (6) only
+  - Re-approved by: pending
+  - Re-approved date: pending
 
 ## Agent work queue
 
@@ -200,7 +210,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. A verifier on a different model reported 17 failures at `13bdb74` and 43 of 43 selected tests passing at the final head `26c647e`. The full independent re-review at `26c647e` was interrupted by a platform safety flag, so there was no explicit full-review merge decision at that head. The owner commented "approved to merge" and merged on 30 December 2026 as `d30889d`. At `d30889d` on `main`, `npm run check` gave 775 tests, 0 failures.
+    Evidence: PR #375. Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. A verifier on a different model reported 17 failures at `13bdb74` and 43 of 43 selected tests passing at the final head `26c647e`. The full independent re-review at `26c647e` was interrupted by a platform safety flag, so there was no explicit full-review merge decision at that head. The owner commented "approved to merge" and merged on 30 December 2026 as `d30889d`. At `d30889d` on `main`, `npm run check` gave 775 tests, 0 failures.
 
 ### Validation boundary
 
@@ -223,12 +233,12 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   Status: 🔎 Under Review
   Implementation action:
   - Create `ui/app/admission.ts` with `none | invited | signing-in | admitted | invalid`. This replaces the two sessionStorage keys and the empty-string "invalid" convention (`page.tsx:397–460`).
-  - **Behaviour change (to approve):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts:91`. The callback then returns the guest to the room even when Spotify sends them back in a different tab or browser, as it often does on phones.
+  - **Behaviour change (approved 30 December 2026):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts`. The callback then returns the guest to the room even when Spotify sends them back in a new tab of the same browser, as it often does on phones (amended 31 December 2026; see Deviations).
     Verification action:
   - Characterisation: the existing invite and guest e2e journey passes unchanged.
   - Red-first `ui/app/admission.test.ts` (full table) and an auth test showing the invite survives a callback with empty browser storage.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: Red `ce8ace4`: admission table 5 of 6, sign-in 5 of 5 and API 2 of 2 failed on assertions or the missing post-based start; red `be0e59e` (admission failure) and `8c22b01` (lost room, older tabs: 2 of 7) failed before their fixes. At `67cbdd4`, `npm run check` gave 790 tests, 0 failures, and `npm run test:e2e` passed, including a new scenario returning the guest in a second tab. PR #383 (open). Not yet merged.
+    Evidence: Red `ce8ace4`: admission table 5 of 6, sign-in 5 of 5 and API 2 of 2 failed on assertions or the missing post-based start; red `be0e59e` (admission failure; at that commit alone it fails earlier, on the missing post-based start) and `8c22b01` (lost room and older tabs; 6 of 7 fail at that commit alone because the stub is still in place, 2 of 7 against the working-tree module) failed before their fixes. The first independent reviews (#383): Sonnet ready to merge with minor #384–#386; Codex not ready, with blockers remediated below. Remediation red `d18484b`: 5 sign-in and 2 API tests on the new start contract, the late sign-in race (404 once the contract passed), the missing locked repository write, the sign-in retry, and the e2e with Spotify on a second origin (the invited guest never signed in). At `67cbdd4`, `npm run check` gave 790 tests, 0 failures, and `npm run test:e2e` passed, including a new scenario returning the guest in a second tab. PR #383 (open). Not yet merged.
 
 ### Validation boundary
 
@@ -442,7 +452,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 | --------------------------------------------------- | ---------- | ------------------- |
 | Host transport in one machine, outside controls in  | MU1        | ✅ Complete         |
 | Waiting suggestion behind one module                | MU2        | ✅ Complete         |
-| Guest admission survives a browser switch           | MU3        | 🔎 Under Review     |
+| Guest admission survives a new-tab return           | MU3        | 🔎 Under Review     |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
 | Announcement transitions reject stale renders       | MU6        | 📝 Pending Approval |
