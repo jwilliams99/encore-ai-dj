@@ -16,6 +16,7 @@ export const SOFT_DELETE_COLUMNS = {
   mi_exposures: 'deleted_at',
   mi_observations: 'deleted_at',
   mi_permissions: 'deleted_at',
+  mi_rights_requests: 'deleted_at',
   mute_events: 'deleted_at',
   muted_artists: 'deleted_at',
   muted_tracks: 'deleted_at',

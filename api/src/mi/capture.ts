@@ -29,7 +29,7 @@ type Choice = Scope & {
   room_revision: number
   dj: string
   source: Decision['source']
-  context: Decision & { queueId?: string }
+  context: Decision
   created_at: Date
 }
 type Fact = {
@@ -190,6 +190,14 @@ export function capture(locked: Locked) {
       if (!command) return null
       const placement = await observations(db, scope, id).whereNotNull('queue_id').first()
       if (command.track_source === 'request' && !placement) return null
+      // Only consecutive commands for this exact exposure can continue its
+      // chain. A revision gap could hide a switch back or re-queue.
+      const previous = await live(db, 'mi_attempts')
+        .where({ ...scope, exposure_id: id })
+        .orderBy('room_revision', 'desc')
+        .first('room_revision')
+      const expected = previous?.room_revision ?? exposure.room_revision + (placement ? 1 : 0)
+      if (revision !== expected + 1) return null
       if (
         !placement &&
         exposure.context.surface === 'suggestion' &&

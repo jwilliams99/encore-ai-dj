@@ -3,7 +3,7 @@ import type { Knex } from 'knex'
 import { config } from '../config/index.ts'
 import { live, withDeleted } from '../repositories/live.ts'
 import { eligible, initial, transition, type Access, type Change } from './eligibility.ts'
-import type { OptionalPurpose } from '@encore/contracts'
+import type { OptionalPurpose, ListenerRight } from '@encore/contracts'
 
 const text =
   'In this simulation Encore builds a mandatory taste profile across rooms from your DJ recommendations, queue choices and playback. It helps select music. Only Encore handles these fictional events. They stay in isolated storage until the test ends. Research, commercial trials and disclosure are separate and off by default. You may request access, correction, restriction or erasure, or leave Encore. Leaving stops processing. This notice does not grant consent.'
@@ -57,6 +57,16 @@ export function createEvidence(db: Knex, clock: () => number) {
       return true
     })
 
+  // Acknowledgement only. A request neither changes eligibility nor promises deletion.
+  const requestRight = (accountId: string, request: ListenerRight) =>
+    locked(accountId, async (trx, _state, now) => {
+      await withDeleted(trx, 'mi_rights_requests')
+        .insert({ account_id: accountId, request, created_at: new Date(now) })
+        .onConflict(['account_id', 'request'])
+        .ignore()
+      return true
+    })
+
   const view = (accountId: string) =>
     locked(accountId, async (trx, state, now) => {
       const active = eligible(state, now, now, state.revision)
@@ -73,7 +83,11 @@ export function createEvidence(db: Knex, clock: () => number) {
         'notice' in state
           ? { text, version: state.notice.noticeVersion, effectiveAt: state.notice.effectiveAt }
           : null
-      return { notice, eligible: active, permissions }
+      const requested = await live(trx, 'mi_rights_requests')
+        .where({ account_id: accountId })
+        .orderBy('request')
+        .pluck('request')
+      return { notice, eligible: active, permissions, requested }
     })
-  return { change, view, permission, ...capture(locked) }
+  return { change, view, permission, requestRight, ...capture(locked) }
 }

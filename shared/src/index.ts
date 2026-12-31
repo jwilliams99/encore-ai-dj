@@ -1099,8 +1099,11 @@ const listenerReportSchema = z.discriminatedUnion('type', [
   exposure.extend({ type: z.enum(['started', 'failed']), attemptId: z.uuid() }),
 ])
 export type ListenerReport = z.infer<typeof listenerReportSchema>
+const rightSchema = z.enum(['access', 'correction', 'objection', 'restriction', 'erasure'])
+export type ListenerRight = z.infer<typeof rightSchema>
 export const listenerActionSchema = z.discriminatedUnion('type', [
   ...listenerReportSchema.options,
+  z.object({ type: z.literal('right'), right: rightSchema }).strict(),
   z
     .object({
       type: z.literal('permission'),

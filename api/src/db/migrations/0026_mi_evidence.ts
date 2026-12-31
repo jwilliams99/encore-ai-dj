@@ -1,6 +1,13 @@
 import type { Knex } from 'knex'
 
-const tables = ['mi_access', 'mi_permissions', 'mi_exposures', 'mi_attempts', 'mi_observations']
+const tables = [
+  'mi_access',
+  'mi_rights_requests',
+  'mi_permissions',
+  'mi_exposures',
+  'mi_attempts',
+  'mi_observations',
+]
 
 // Accounts serialise policy changes and evidence writes. IDs are opaque and
 // scoped by the access revision. No backfill from pre-notice playback.
@@ -20,6 +27,14 @@ export async function up(db: Knex) {
     scope(t)
     t.primary(key)
     t.jsonb('access').notNullable()
+  })
+  await db.schema.createTable('mi_rights_requests', (t) => {
+    t.string('account_id', 64).notNullable().references('id').inTable('accounts')
+    t.string('request', 24).notNullable()
+    t.timestamp('created_at', { useTz: true }).notNullable()
+    t.timestamp('deleted_at', { useTz: true }).nullable()
+    t.primary(['account_id', 'request'])
+    t.check("?? in ('access','correction','objection','restriction','erasure')", ['request'])
   })
   await db.schema.createTable('mi_permissions', (t) => {
     link(t)
