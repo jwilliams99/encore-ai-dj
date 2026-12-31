@@ -36,6 +36,9 @@ const events: Record<string, AdmissionEvent> = {
   'joined (older invite)': { type: 'joined', token: OTHER, roomId: 'room-2' },
   refused: { type: 'refused', token: T },
   'refused (older invite)': { type: 'refused', token: OTHER },
+  // The admitted room no longer lets the guest in.
+  lost: { type: 'lost', roomId: 'room-1' },
+  'lost (another room)': { type: 'lost', roomId: 'room-9' },
   leave: { type: 'leave' },
 }
 
@@ -54,6 +57,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
     'refused (older invite)': 'invalid-event',
+    lost: 'invalid-event',
+    'lost (another room)': 'invalid-event',
     leave: 'none',
   },
   invited: {
@@ -67,6 +72,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'joined (older invite)': 'stale',
     refused: 'invalid',
     'refused (older invite)': 'stale',
+    lost: 'invalid-event',
+    'lost (another room)': 'invalid-event',
     leave: 'none',
   },
   'signing-in': {
@@ -81,6 +88,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'joined (older invite)': 'stale',
     refused: 'invalid',
     'refused (older invite)': 'stale',
+    lost: 'invalid-event',
+    'lost (another room)': 'invalid-event',
     leave: 'none',
   },
   admitted: {
@@ -94,6 +103,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
     'refused (older invite)': 'invalid-event',
+    lost: 'invalid',
+    'lost (another room)': 'stale',
     leave: 'none',
   },
   invalid: {
@@ -107,6 +118,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
     'refused (older invite)': 'invalid-event',
+    lost: 'invalid-event',
+    'lost (another room)': 'invalid-event',
     leave: 'none',
   },
 }
@@ -210,4 +223,19 @@ test('a damaged or tampered stored admission reads as none', () => {
     storage.items.set('encore-admission', raw)
     assert.deepEqual(loadAdmission(storage), NO_ADMISSION, raw)
   }
+})
+
+test('a tab from before this change keeps its invite or room', () => {
+  const invited = memoryStorage()
+  invited.items.set('encore-invite', T)
+  assert.deepEqual(loadAdmission(invited), { phase: 'invited', token: T })
+  const refused = memoryStorage()
+  refused.items.set('encore-invite', '')
+  assert.deepEqual(loadAdmission(refused), { phase: 'invalid' })
+  const joined = memoryStorage()
+  joined.items.set('encore-guest-room', 'room-1')
+  assert.deepEqual(loadAdmission(joined), { phase: 'admitted', roomId: 'room-1' })
+  // Saving moves it to the one key and clears the old ones.
+  saveAdmission(joined, loadAdmission(joined))
+  assert.deepEqual([...joined.items.keys()], ['encore-admission'])
 })
