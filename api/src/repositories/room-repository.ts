@@ -204,7 +204,7 @@ export class KnexRoomRepository implements RoomRepository {
 
 export class InMemoryRoomRepository implements RoomRepository {
   private readonly rooms = new Map<string, RoomRecord>()
-  readonly invitations = new InMemoryInvitationRepository()
+  readonly invitations = new InMemoryInvitationRepository((id) => this.rooms.has(id))
 
   async create(input: CreateRoomInput, options: CreateRoomOptions = {}): Promise<RoomRecord> {
     const { maxPerOwner = MAX_ACTIVE_ROOMS_PER_OWNER, maxTotal = MAX_TOTAL_ACTIVE_ROOMS } = options

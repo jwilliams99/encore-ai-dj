@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { launchBrowser } from './browser.mjs'
@@ -390,6 +391,17 @@ async function roomDjIs(page, name) {
 
 const roomRepo = new InMemoryRoomRepository()
 const invitationRepo = roomRepo.invitations
+// Phase 13 MU3: one scenario makes the next invitation lookup fail, as a
+// database outage would while the sign-in callback admits a guest.
+let failNextInvitationLookup = false
+const findValidInvitation = invitationRepo.findValidInvitation.bind(invitationRepo)
+invitationRepo.findValidInvitation = async (...args) => {
+  if (failNextInvitationLookup) {
+    failNextInvitationLookup = false
+    throw new Error('e2e: invitation store unavailable')
+  }
+  return findValidInvitation(...args)
+}
 const queueRepo = new InMemoryQueueRepository(roomRepo)
 const roomTrackRepo = new InMemoryRoomTrackRepository()
 const djRepo = new InMemoryDjRepository()
@@ -404,10 +416,31 @@ const server = createEncoreServer((request) => apiHandler(request), {
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
 const base = `http://127.0.0.1:${port}`
+// Spotify's sign-in page lives on another origin, and so does this mock: the
+// content security policy treats a redirect there differently from one that
+// stays on this site (phase 13 MU3). It reads the scenario's e2e-code cookie
+// (cookies ignore the port) and returns to the callback, like Spotify.
+const spotifyAccounts = createServer((req, res) => {
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+  const redirectUri = url.searchParams.get('redirect_uri')
+  const state = url.searchParams.get('state')
+  if (url.pathname !== '/authorize' || !redirectUri || !state) {
+    res.writeHead(400).end('invalid mock authorize')
+    return
+  }
+  const mode = /(?:^|; )e2e-code=([^;]+)/.exec(req.headers.cookie ?? '')?.[1] ?? 'host'
+  const target = new URL(redirectUri)
+  target.searchParams.set('state', state)
+  if (mode === 'deny') target.searchParams.set('error', 'access_denied')
+  else target.searchParams.set('code', mode)
+  res.writeHead(302, { location: target.toString() }).end()
+})
+await new Promise((resolve) => spotifyAccounts.listen(0, '127.0.0.1', resolve))
+const accountsBase = `http://127.0.0.1:${spotifyAccounts.address().port}`
 const auth = createAuth({
   clientId: 'test-client',
   redirectUri: base + '/api/auth/spotify/callback',
-  authorizeUrl: base + '/api/auth/mock/authorize',
+  authorizeUrl: accountsBase + '/authorize',
   fetcher: authFetcher,
 })
 // Timed DJ commentary is off until the scenario that exercises it.
@@ -584,18 +617,6 @@ apiHandler = async (request) => {
     target.searchParams.set('code', 'mb-code')
     return new Response(null, { status: 302, headers: { location: target.toString() } })
   }
-  if (url.pathname === '/api/auth/mock/authorize') {
-    const redirectUri = url.searchParams.get('redirect_uri')
-    const state = url.searchParams.get('state')
-    const cookie = request.headers.get('cookie') ?? ''
-    const mode = /(?:^|; )e2e-code=([^;]+)/.exec(cookie)?.[1] ?? 'host'
-    if (!redirectUri || !state) return new Response('invalid mock authorize', { status: 400 })
-    const target = new URL(redirectUri)
-    target.searchParams.set('state', state)
-    if (mode === 'deny') target.searchParams.set('error', 'access_denied')
-    else target.searchParams.set('code', mode)
-    return new Response(null, { status: 302, headers: { location: target.toString() } })
-  }
   const response = await encoreApi(request)
   return response
 }
@@ -702,6 +723,126 @@ async function mockSpotify(context, code, outcome = 'approve') {
   await context.addCookies([
     { name: 'e2e-code', value: outcome === 'deny' ? 'deny' : code, url: base },
   ])
+}
+
+// Phase 13 MU3: the callback address Spotify would send a page back to. The
+// page's real navigation to Spotify's origin is intercepted (proving the
+// browser allowed it) and the return is kept for another tab to load.
+// Fails with a clear message, rather than hanging, if sign-in never gets there.
+const SPOTIFY_RETURN_TIMEOUT_MS = 10000
+async function callbackFrom(page, timeout = SPOTIFY_RETURN_TIMEOUT_MS) {
+  const authorise = accountsBase + '/authorize**'
+  const callback = Promise.withResolvers()
+  const intercept = async (route) => {
+    try {
+      const response = await route.fetch({ maxRedirects: 0, timeout })
+      callback.resolve(response.headers().location)
+    } catch (error) {
+      callback.reject(error)
+    } finally {
+      await route.abort().catch(() => {})
+    }
+  }
+  let timer
+  try {
+    await page.route(authorise, intercept)
+    timer = setTimeout(
+      () => callback.reject(new Error('sign-in never reached the Spotify mock')),
+      timeout,
+    )
+    return await callback.promise
+  } finally {
+    clearTimeout(timer)
+    await page.unroute(authorise, intercept).catch(() => {})
+  }
+}
+
+// #389: no provider navigation must leave no interceptor behind.
+async function checkCallbackTimeout() {
+  const routes = new Set()
+  const page = {
+    route: async (pattern) => routes.add(pattern),
+    unroute: async (pattern) => routes.delete(pattern),
+  }
+  await assert.rejects(callbackFrom(page, 1), /never reached the Spotify mock/)
+  assert.equal(routes.size, 0, 'timeout removes the provider route')
+}
+
+async function checkProviderHandover(invite) {
+  const context = await browser.newContext()
+  try {
+    await mockSpotify(context, 'handover-guest')
+    const tab = await context.newPage()
+    let starts = 0
+    tab.on('request', (request) => {
+      if (request.url().endsWith('/api/auth/spotify/start')) starts++
+    })
+    const provider = Promise.withResolvers()
+    await tab.route(accountsBase + '/authorize**', async (route) => {
+      await provider.promise
+      await route.fulfill({ contentType: 'text/html', body: '<p>Spotify sign-in</p>' })
+    })
+    await tab.goto(invite)
+    const button = tab.getByRole('button', { name: /Continue with Spotify/ })
+    const box = await button.boundingBox()
+    const click = () => tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const navigating = tab.waitForRequest(accountsBase + '/authorize**', {
+      timeout: SPOTIFY_RETURN_TIMEOUT_MS,
+    })
+    await click()
+    await navigating
+    await click()
+    await tab.waitForTimeout(300)
+    assert.equal(starts, 1, 'a click during provider navigation cannot replace the state cookie')
+    provider.resolve()
+    await tab.getByText('Spotify sign-in', { exact: true }).waitFor()
+    await tab.goBack()
+    await button.waitFor()
+    assert.equal(await button.isEnabled(), true, 'an abandoned start can be retried on return')
+  } finally {
+    await context.close()
+  }
+}
+
+async function checkFailedReturn(invite, sameTab) {
+  const context = await browser.newContext()
+  try {
+    await mockSpotify(context, sameTab ? 'same-tab-retry' : 'other-tab-retry')
+    const first = await context.newPage()
+    await first.goto(invite)
+    const target = sameTab ? first : await context.newPage()
+    if (!sameTab) {
+      const other = await roomRepo.create({
+        ownerId: 'another-host',
+        dj: 'Rusty',
+        currentTrack: null,
+        hostKey: 'host',
+        guestKey: 'guest',
+      })
+      const token = 'b'.repeat(32)
+      await invitationRepo.createInvitation(other.id, token, Date.now() + 60000)
+      await target.goto(base + '/#invite=' + token)
+      await target.getByRole('button', { name: /Continue with Spotify/ }).waitFor()
+    }
+    const opens = []
+    target.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/party') opens.push(request.method())
+    })
+    const callback = sameTab ? null : callbackFrom(first)
+    failNextInvitationLookup = true
+    await first.getByRole('button', { name: /Continue with Spotify/ }).click()
+    if (callback) await target.goto(await callback)
+    if (sameTab) {
+      await target.locator('.hero h1').getByText('Two Past Midnight').waitFor({ timeout: 5000 })
+    } else {
+      await target.getByRole('button', { name: /Account menu for/ }).waitFor()
+      await target.getByText(/Could not open the invited room/).waitFor({ timeout: 5000 })
+      assert.deepEqual(opens, [], 'a failed callback must not join another tab’s invitation')
+    }
+    assert.equal(new URL(target.url()).hash, '')
+  } finally {
+    await context.close()
+  }
 }
 
 // A valid silent WAV so the guest preview tier really plays in the browser
@@ -813,7 +954,7 @@ try {
       unexpectedOpens.push(request.method())
   })
   await invalidPage.goto(`${base}/#invite=malformed`)
-  await invalidPage.getByRole('link', { name: /Continue with Spotify/ }).click()
+  await invalidPage.getByRole('button', { name: /Continue with Spotify/ }).click()
   await invalidPage.getByRole('button', { name: 'Account menu for User invalid-invite' }).waitFor()
   await invalidPage
     .getByText('This invitation is invalid or has expired.')
@@ -821,6 +962,36 @@ try {
   assert.deepEqual(unexpectedOpens, [], 'a malformed invite must not select an owned room')
   assert.equal(await invalidPage.locator('.chat-pane').count(), 0)
   await invalidContext.close()
+
+  // Phase 13 MU3: the same malformed invite, with Spotify returning the guest in
+  // a new tab: still the invalid-invitation message, never an owned room.
+  const malformedContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(malformedContext, 'malformed-tab')
+  const malformedTab = await malformedContext.newPage()
+  const malformedReturn = callbackFrom(malformedTab)
+  await malformedTab.goto(`${base}/#invite=malformed`)
+  await malformedTab.getByRole('button', { name: /Continue with Spotify/ }).click()
+  const malformedCallback = await malformedReturn
+  await malformedTab.close()
+  const malformedSecond = await malformedContext.newPage()
+  const ownedOpens = []
+  malformedSecond.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/party' && request.method() === 'PUT')
+      ownedOpens.push(request.url())
+  })
+  await malformedSecond.goto(malformedCallback)
+  await malformedSecond
+    .getByText('This invitation is invalid or has expired.')
+    .waitFor({ timeout: 5000 })
+  assert.deepEqual(ownedOpens, [], 'a malformed invite never opens an owned room in a new tab')
+  // #386: a room id typed into the address is checked like any other: not a
+  // member, so the message, and still no owned room.
+  await malformedSecond.goto(`${base}/?joined=unknown-room`)
+  await malformedSecond
+    .getByText('This invitation is invalid or has expired.')
+    .waitFor({ timeout: 5000 })
+  assert.deepEqual(ownedOpens, [], 'an unknown room id never opens an owned room')
+  await malformedContext.close()
 
   const hostContext = await browser.newContext({ viewport: { width: 1200, height: 900 } })
   await mockSpotify(hostContext, 'host')
@@ -1237,7 +1408,8 @@ try {
       guestOpens.push(req.method())
   })
   await guestPage.goto(`${base}/#invite=${invite}`)
-  await guestPage.getByRole('link', { name: /Continue with Spotify/ }).click()
+  // Phase 13 MU3: with an invite, sign-in posts it rather than following a link.
+  await guestPage.getByRole('button', { name: /Continue with Spotify/ }).click()
   await guestPage
     .getByRole('button', { name: 'Account menu for Guest Account' })
     .waitFor({ state: 'attached' })
@@ -1245,6 +1417,10 @@ try {
   await guestPage.getByRole('heading', { name: 'Coming up' }).waitFor()
   assert.equal(await guestPage.getByLabel('Request title').count(), 0, 'no request form')
   assert.equal(await guestPage.evaluate(() => sessionStorage.getItem('encore-invite')), null)
+  assert.equal(
+    JSON.parse(await guestPage.evaluate(() => sessionStorage.getItem('encore-admission'))).phase,
+    'admitted',
+  )
   await guestPage.reload()
   await guestPage.getByRole('tab', { name: /^Coming up/ }).click() // phone layout: the queue is a tab
   await guestPage.getByRole('heading', { name: 'Coming up' }).waitFor()
@@ -1256,6 +1432,124 @@ try {
   assert.equal(await guestPage.getByLabel('Room DJ').count(), 0)
   await guestPage.locator('.hero h1').getByText('Two Past Midnight').waitFor()
   assert.equal(await guestPage.getByRole('button', { name: 'Request suggestion' }).count(), 0)
+
+  // Phase 13 MU3: Spotify returns a guest in a new tab of the same browser.
+  // The new tab has no tab storage; the server's held invite admits them.
+  const tabContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(tabContext, 'new-tab-guest')
+  const firstTab = await tabContext.newPage()
+  // Sign-in navigates to Spotify's origin: keep the callback address it would
+  // return to, for the second tab, instead of following it here.
+  const callbackUrl = callbackFrom(firstTab)
+  await firstTab.goto(`${base}/#invite=${invite}`)
+  await firstTab.getByRole('button', { name: /Continue with Spotify/ }).click()
+  const returnTo = await callbackUrl
+  await firstTab.close()
+  const secondTab = await tabContext.newPage()
+  await secondTab.goto(returnTo)
+  await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
+  assert.equal(new URL(secondTab.url()).search, '', 'the room id is cleared from the address')
+  assert.equal(await secondTab.getByRole('button', { name: 'Next ↠' }).count(), 0, 'a guest')
+  const savedPhase = async (page) =>
+    JSON.parse(await page.evaluate(() => sessionStorage.getItem('encore-admission'))).phase
+  assert.equal(await savedPhase(secondTab), 'admitted')
+  // The session ends but the membership doesn't: signing in again is an
+  // ordinary sign-in that keeps the room, checked again when it opens.
+  await tabContext.clearCookies({ name: 'encore_session' })
+  const signInAgain = secondTab.getByRole('link', { name: /Continue with Spotify/ })
+  await signInAgain.waitFor({ timeout: 8000 })
+  assert.equal(await savedPhase(secondTab), 'admitted', 'the room is kept while signed out')
+  await signInAgain.click()
+  await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
+  assert.equal(await savedPhase(secondTab), 'admitted')
+  // #394: a failure from another attempt cannot evict an admitted tab.
+  // The current session still has to pass the normal room access check.
+  const staleReturn = base + '/?invite=failed#attempt=another-attempt'
+  await secondTab.goto(staleReturn)
+  await secondTab.getByRole('button', { name: /Account menu for/ }).waitFor()
+  assert.equal(await savedPhase(secondTab), 'admitted', 'a stale failure keeps the room')
+  await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
+  assert.equal(secondTab.url(), base + '/')
+  await secondTab.route('**/api/party?room=*', (route) => route.fulfill({ status: 404 }))
+  await secondTab.goto(staleReturn)
+  await secondTab.getByText('This invitation is invalid or has expired.').waitFor()
+  assert.equal(await savedPhase(secondTab), 'invalid', 'a refused room still ends admission')
+  await tabContext.close()
+
+  // Phase 13 MU3: the server can't finish admitting the held invite (here, the
+  // invitation lookup fails once). A new tab is told so, and never opens the
+  // account's own room in place of the invited one.
+  const failedContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(failedContext, 'failed-admission-guest')
+  const failedTab = await failedContext.newPage()
+  const failedReturn = callbackFrom(failedTab)
+  await failedTab.goto(`${base}/#invite=${invite}`)
+  await failedTab.getByRole('button', { name: /Continue with Spotify/ }).click()
+  const failedCallback = await failedReturn
+  await failedTab.close()
+  const failedSecond = await failedContext.newPage()
+  const failedOpens = []
+  failedSecond.on('request', (request) => {
+    if (new URL(request.url()).pathname === '/api/party' && request.method() === 'PUT')
+      failedOpens.push(request.url())
+  })
+  failNextInvitationLookup = true
+  await failedSecond.goto(failedCallback)
+  await failedSecond
+    .getByText('Could not open the invited room. Open your invite link again to try again.')
+    .waitFor({ timeout: 5000 })
+  assert.equal(await savedPhase(failedSecond), 'unavailable')
+  assert.deepEqual(failedOpens, [], 'a failed admission never opens an owned room')
+  await failedSecond.goto(inviteValue)
+  await failedSecond.locator('.hero h1').getByText('Two Past Midnight').waitFor({ timeout: 5000 })
+  assert.equal(new URL(failedSecond.url()).hash, '', 'the reopened link is cleared')
+  await failedContext.close()
+
+  await checkFailedReturn(inviteValue, false)
+  await checkFailedReturn(inviteValue, true)
+  await checkProviderHandover(inviteValue)
+  await checkCallbackTimeout()
+
+  // Phase 13 MU3: one sign-in start at a time. A second click while the first
+  // is waiting does nothing; the first then fails and the guest tries again.
+  const retryContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(retryContext, 'retry-guest')
+  const retryTab = await retryContext.newPage()
+  let starts = 0
+  let failFirstStart = () => {}
+  const firstStartHeld = new Promise((resolve) => (failFirstStart = resolve))
+  await retryTab.route('**/api/auth/spotify/start', async (route) => {
+    starts += 1
+    if (starts > 1) return route.fallback()
+    await firstStartHeld
+    return route.fulfill({ status: 503, contentType: 'application/json', body: '{}' })
+  })
+  await retryTab.goto(`${base}/#invite=${invite}`)
+  const retrySignIn = retryTab.getByRole('button', { name: /Continue with Spotify/ })
+  await retrySignIn.click()
+  await retrySignIn.dispatchEvent('click')
+  await retryTab.waitForTimeout(300)
+  assert.equal(starts, 1, 'a second click while a start is waiting sends nothing')
+  failFirstStart()
+  await retryTab.getByText('Could not start Spotify sign-in. Please try again.').waitFor()
+  assert.equal(await savedPhase(retryTab), 'invited', 'the failed start keeps the invite')
+  const retryReturn = callbackFrom(retryTab)
+  await retrySignIn.click()
+  assert.ok(await retryReturn, 'the retry reaches Spotify')
+  assert.equal(starts, 2)
+  await retryContext.close()
+
+  // #386: an invited guest who declines at Spotify comes back invited, with
+  // the sign-in button to try again.
+  const declinedContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(declinedContext, 'denied-guest', 'deny')
+  const declinedTab = await declinedContext.newPage()
+  await declinedTab.goto(`${base}/#invite=${invite}`)
+  await declinedTab.getByRole('button', { name: /Continue with Spotify/ }).click()
+  await declinedTab.waitForURL(/[?&]auth=/)
+  await declinedTab.getByRole('button', { name: /Continue with Spotify/ }).waitFor()
+  assert.equal(await savedPhase(declinedTab), 'invited')
+  await declinedContext.close()
   assert.equal(await guestPage.getByRole('button', { name: 'Next ↠' }).count(), 0)
   assert.equal(
     await guestPage.getByRole('button', { name: /Copy invite|Invite friends/ }).count(),
@@ -1685,6 +1979,11 @@ try {
   assert.equal(revoked, 200)
   await guestPage.getByText('This invitation is invalid or has expired.').waitFor({ timeout: 6000 })
   assert.equal(await guestPage.locator('.chat-pane').count(), 0)
+  assert.equal(
+    JSON.parse(await guestPage.evaluate(() => sessionStorage.getItem('encore-admission'))).phase,
+    'invalid',
+    'losing access is saved, so a reload shows the message too',
+  )
   assert.deepEqual(guestOpens, [], 'revocation must not switch the guest to an owned room')
 
   // Without an opener, Play follows the queue but only the host can start it.
@@ -2152,4 +2451,5 @@ try {
 } finally {
   await browser.close()
   await new Promise((resolve) => server.close(() => resolve()))
+  await new Promise((resolve) => spotifyAccounts.close(() => resolve()))
 }
