@@ -27,6 +27,7 @@ import {
   musicalDnaSchema,
   partySchema,
   playFailureResponseSchema,
+  exposureIdSchema,
   listenerActionSchema,
   playbackEventInputSchema,
   playbackEventSchema,
@@ -500,7 +501,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     event: Omit<NewPlaybackEvent, 'roomId' | 'accountId' | 'actorClass' | 'dj' | 'djStyle'>,
   ) => {
     try {
-      await playbackEventRepo.recordEvent({
+      return await playbackEventRepo.recordEvent({
         roomId: room.id,
         accountId,
         actorClass,
@@ -890,9 +891,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (authResponse) return authResponse
     const account = await auth.current(req)
     if (!account) return error(401, 'Sign in with Spotify to use Encore')
+    const mi =
+      options.syntheticEvidence && config().server.env === 'test'
+        ? createEvidence(options.syntheticEvidence, clock)
+        : null
     if (path === '/api/mi') {
-      if (!options.syntheticEvidence || config().server.env !== 'test') return missing()
-      const mi = createEvidence(options.syntheticEvidence, clock)
+      if (!mi) return missing()
       if (req.method === 'GET')
         return Response.json(await mi.view(account.id), {
           headers: { 'cache-control': 'no-store' },
@@ -1655,6 +1659,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       })
       return Response.json(record, { status: 201 })
     }
+    const exposureId = mi
+      ? exposureIdSchema.safeParse(req.headers.get('x-encore-exposure')).data
+      : undefined
     const roomId = url.searchParams.get('room')
     let room =
       req.headers.has('authorization') || roomId !== null
@@ -1911,7 +1918,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       } catch {
         // Isolate durable event persistence from party mutations
       }
-      await recordRoomEvent(room, account.id, actorClass, {
+      const command = await recordRoomEvent(room, account.id, actorClass, {
         trackId: current.id,
         kind: acceptedRecommendation ? 'accept' : 'play',
         trackSource: source,
@@ -1929,7 +1936,14 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       } catch (err) {
         console.error('Encore: DJ announcement failed:', err)
       }
-      return Response.json(await partyState(room))
+      const response = Response.json(await partyState(room))
+      if (mi && command && exposureId && current.uri === 'spotify:track:' + current.id) {
+        const attempt = await telemetryRead(null, () =>
+          mi.attempt(account.id, exposureId, command.id, updated.revision),
+        )
+        if (attempt) response.headers.set('x-encore-attempt', attempt)
+      }
+      return response
     }
     if (req.method === 'POST' && path === '/api/party/dj/prepare') {
       if (!isHost) return error(403, 'Host access required')
@@ -1980,7 +1994,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const added = parsed.data.track.id
         // Queueing the waiting suggestion takes it up (see suggestions.ts).
         const suggested = suggestions.waiting(room.id, now, started)?.trackId === added
-        await recordRoomEvent(room, account.id, actorClass, {
+        const placement = await recordRoomEvent(room, account.id, actorClass, {
           trackId: added,
           kind: actorClass === 'host' ? 'queue-add' : 'request',
           origin:
@@ -1991,6 +2005,18 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
           queueLength: result.requests.length,
           replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, added)),
         })
+        if (
+          mi &&
+          placement &&
+          exposureId &&
+          result.queued &&
+          parsed.data.track.uri === 'spotify:track:' + added
+        ) {
+          const owner = room.ownerId
+          await telemetryRead(false, () =>
+            mi.placed(owner, exposureId, placement.id, result.revision),
+          )
+        }
         return Response.json(await partyState({ ...room, revision: result.revision }))
       } catch (err: unknown) {
         return queueError(err)

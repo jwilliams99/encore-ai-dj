@@ -1087,9 +1087,10 @@ export const rotationInputSchema = z
 // provider rights are server decisions. There is no client policy setter.
 export const optionalPurposes = ['research', 'commercial', 'disclosure'] as const
 export type OptionalPurpose = (typeof optionalPurposes)[number]
+export const exposureIdSchema = z.uuid()
 const exposure = z
   .object({
-    exposureId: z.uuid(),
+    exposureId: exposureIdSchema,
     recording: roomTrackSchema.shape.id,
   })
   .strict()
