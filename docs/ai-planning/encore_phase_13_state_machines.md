@@ -211,16 +211,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR, reviewed and approved as above.
 
-### ⏳ 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
+### 🔎 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
 
 ### Status
 
-⏳ In Progress
+🔎 Under Review: PR (to be opened)
 
 ### Implementation steps
 
 - Step: P13.3
-  Status: ⏳ In Progress
+  Status: 🔎 Under Review
   Implementation action:
   - Create `ui/app/admission.ts` with `none | invited | signing-in | admitted | invalid`. This replaces the two sessionStorage keys and the empty-string "invalid" convention (`page.tsx:397–460`).
   - **Behaviour change (to approve):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts:91`. The callback then returns the guest to the room even when Spotify sends them back in a different tab or browser, as it often does on phones.
@@ -228,7 +228,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing invite and guest e2e journey passes unchanged.
   - Red-first `ui/app/admission.test.ts` (full table) and an auth test showing the invite survives a callback with empty browser storage.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: _pending_
+    Evidence: Red `ce8ace4`: admission table 5 of 6, sign-in 5 of 5 and API 2 of 2 failed on assertions or the missing post-based start; red `be0e59e` (admission failure) and `8c22b01` (lost room, older tabs: 2 of 7) failed before their fixes. At `67cbdd4`, `npm run check` gave 790 tests, 0 failures, and `npm run test:e2e` passed, including a new scenario returning the guest in a second tab. Not yet merged.
 
 ### Validation boundary
 
@@ -442,7 +442,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 | --------------------------------------------------- | ---------- | ------------------- |
 | Host transport in one machine, outside controls in  | MU1        | ✅ Complete         |
 | Waiting suggestion behind one module                | MU2        | ✅ Complete         |
-| Guest admission survives a browser switch           | MU3        | ⏳ In Progress      |
+| Guest admission survives a browser switch           | MU3        | 🔎 Under Review     |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
 | Announcement transitions reject stale renders       | MU6        | 📝 Pending Approval |
