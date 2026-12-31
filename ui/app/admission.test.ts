@@ -5,6 +5,7 @@ import {
   admissionView,
   loadAdmission,
   saveAdmission,
+  signInRequest,
   transition,
   type AdmissionEvent,
   type AdmissionState,
@@ -23,6 +24,7 @@ const states: Record<AdmissionState['phase'], AdmissionState> = {
   'signing-in': { phase: 'signing-in', token: T },
   admitted: { phase: 'admitted', roomId: 'room-1' },
   invalid: { phase: 'invalid' },
+  unavailable: { phase: 'unavailable' },
 }
 
 const events: Record<string, AdmissionEvent> = {
@@ -32,6 +34,8 @@ const events: Record<string, AdmissionEvent> = {
   returned: { type: 'returned', roomId: 'room-2' },
   'returned (refused)': { type: 'returned', roomId: null },
   signInFailed: { type: 'signInFailed' },
+  // Signed in, but the server could not finish admitting the held invite.
+  admissionFailed: { type: 'admissionFailed' },
   joined: { type: 'joined', token: T, roomId: 'room-2' },
   'joined (older invite)': { type: 'joined', token: OTHER, roomId: 'room-2' },
   refused: { type: 'refused', token: T },
@@ -53,6 +57,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
+    admissionFailed: 'unavailable',
     joined: 'invalid-event',
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
@@ -68,6 +73,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
+    // This tab kept the invite: join with it now the guest is signed in.
+    admissionFailed: 'invited',
     joined: 'admitted',
     'joined (older invite)': 'stale',
     refused: 'invalid',
@@ -85,6 +92,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     'returned (refused)': 'invalid',
     // Back without signing in (denied or failed): the invite is kept.
     signInFailed: 'invited',
+    admissionFailed: 'invited',
     joined: 'admitted',
     'joined (older invite)': 'stale',
     refused: 'invalid',
@@ -100,6 +108,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
+    admissionFailed: 'unavailable',
     joined: 'invalid-event',
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
@@ -115,6 +124,23 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
+    admissionFailed: 'unavailable',
+    joined: 'invalid-event',
+    'joined (older invite)': 'invalid-event',
+    refused: 'invalid-event',
+    'refused (older invite)': 'invalid-event',
+    lost: 'invalid-event',
+    'lost (another room)': 'invalid-event',
+    leave: 'none',
+  },
+  unavailable: {
+    link: 'invited',
+    'link (malformed)': 'invalid',
+    signIn: 'invalid-event',
+    returned: 'admitted',
+    'returned (refused)': 'invalid',
+    signInFailed: 'invalid-event',
+    admissionFailed: 'unavailable',
     joined: 'invalid-event',
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',
@@ -172,23 +198,30 @@ test('a join result for an invite the guest has since replaced is stale', () => 
 })
 
 test('the view says what the page does: guest or owner, the room to open and the message', () => {
-  assert.deepEqual(admissionView(states.none), { guest: false, target: undefined, invalid: false })
-  assert.deepEqual(admissionView(states.invited), {
-    guest: true,
-    target: { invite: T },
-    invalid: false,
+  const view = (guest: boolean, target: unknown, notice: string | null) => ({
+    guest,
+    target,
+    notice,
   })
-  assert.deepEqual(admissionView(states['signing-in']), {
-    guest: true,
-    target: { invite: T },
-    invalid: false,
-  })
-  assert.deepEqual(admissionView(states.admitted), {
-    guest: true,
-    target: 'room-1',
-    invalid: false,
-  })
-  assert.deepEqual(admissionView(states.invalid), { guest: true, target: undefined, invalid: true })
+  assert.deepEqual(admissionView(states.none), view(false, undefined, null))
+  assert.deepEqual(admissionView(states.invited), view(true, { invite: T }, null))
+  assert.deepEqual(admissionView(states['signing-in']), view(true, { invite: T }, null))
+  assert.deepEqual(admissionView(states.admitted), view(true, 'room-1', null))
+  assert.deepEqual(admissionView(states.invalid), view(true, undefined, 'invalid'))
+  // No room to open and never the account's own: the guest opens the invite again.
+  assert.deepEqual(admissionView(states.unavailable), view(true, undefined, 'unavailable'))
+})
+
+test('signing in carries the held invite, and only while one is held', () => {
+  assert.deepEqual(signInRequest(states.invited), { invite: T })
+  assert.deepEqual(signInRequest(states['signing-in']), { invite: T })
+  // A malformed invite is still posted, so a new tab is told it is invalid.
+  assert.deepEqual(signInRequest(states.invalid), { invite: '' })
+  // An admitted guest whose session ended signs in normally and keeps the
+  // room: membership is checked again when the room opens.
+  assert.equal(signInRequest(states.admitted), null)
+  assert.equal(signInRequest(states.none), null)
+  assert.equal(signInRequest(states.unavailable), null)
 })
 
 function memoryStorage() {

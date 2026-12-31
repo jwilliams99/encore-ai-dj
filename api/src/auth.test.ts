@@ -711,9 +711,10 @@ test('a failure while admitting the invitation never fails the sign-in', async (
       throw new Error('database unavailable')
     },
   })
-  // Home, signed in: the page can still join with the invite it kept.
+  // Signed in, and told the admission failed: never plain home, where a new
+  // tab would open the account's own room instead of the invited one.
   assert.equal(callback?.status, 302)
-  assert.equal(callback?.headers.get('location'), '/')
+  assert.equal(callback?.headers.get('location'), '/?invite=failed')
   assert.ok(cookies(callback!, 'encore_session'))
 })
 

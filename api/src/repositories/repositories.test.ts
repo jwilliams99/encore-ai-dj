@@ -797,8 +797,19 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
       false,
       'an expired invitation admits no one',
     )
+    // Closing the room is checked in the same locked step: a guest admitted
+    // late, after the room closed, gets no membership.
+    const otherGuest = await repoCreateAccount(accountRepo, 'sp-inv-late', 'Late Guest')
+    const membersBefore = (await db('memberships').where({ room_id: room.id })).length
+    await roomRepo.delete(room.id)
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, otherGuest.id, fresh.id, now),
+      false,
+      'a closed room admits no one',
+    )
+    assert.equal((await db('memberships').where({ room_id: room.id })).length, membersBefore)
   } finally {
-    for (const spId of ['sp-inv-host', 'sp-inv-guest']) {
+    for (const spId of ['sp-inv-host', 'sp-inv-guest', 'sp-inv-late']) {
       const acc = await db('accounts').where({ spotify_id: spId }).first()
       if (acc) {
         await db('rooms').where({ owner_id: acc.id }).delete()

@@ -452,6 +452,46 @@ test('a late sign-in with a replaced invite cannot undo the newer admission', as
   assert.equal(room.status, 200, 'the newer admission still lets the guest in')
 })
 
+test('a sign-in admitted after the host closed the room gets no membership', async () => {
+  let hold: Promise<void> | null = null
+  let paused: () => void = () => {}
+  class HeldRoomRepository extends InMemoryRoomRepository {
+    async findById(id: string) {
+      const room = await super.findById(id)
+      if (hold) {
+        const waiting = hold
+        hold = null
+        paused()
+        await waiting
+      }
+      return room
+    }
+  }
+  const roomRepo = new HeldRoomRepository()
+  const stack = setup({ roomRepo })
+  const host = await signIn(stack, 'closing-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const members = async () =>
+    (await roomRepo.invitations.findMembershipsByRoom(hostRoom.id, Date.now())).length
+  const before = await members()
+  let release: () => void = () => {}
+  hold = new Promise<void>((resolve) => (release = resolve))
+  const reachedLookup = new Promise<void>((resolve) => (paused = resolve))
+  const late = signInFromInvite(stack, 'closing-guest', invite)
+  await reachedLookup
+  const closed = await stack.api(
+    makeRequest('/api/party', { method: 'DELETE', cookie: host.sessionCookie }),
+  )
+  assert.equal(closed.status, 200)
+  release()
+  const { location } = await late
+  assert.equal(location, '/?invite=invalid', 'the closed room refuses the late guest')
+  assert.equal(await members(), before, 'no membership is recorded in a closed room')
+})
+
 async function beginListenBrainz(stack: Stack, cookie: string, shareForAi = true) {
   const response = await stack.api(
     makeRequest('/api/auth/musicbrainz/start?share=' + (shareForAi ? '1' : '0'), { cookie }),
