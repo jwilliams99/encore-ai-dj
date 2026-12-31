@@ -436,4 +436,24 @@ Ignore an event from before the eligible interval. If the account becomes restri
 
 ## Deviations
 
-None recorded
+### F0.1 · Documentation-only gate exception
+
+- Date: 2026-12-31 14:00 Australia/Sydney
+- Recorded by: Codex, F0.1 author
+- Deviation: The owner accepted the unavailable remote checks and the inherited results below for [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392) only. Scope is limited to this plan and the [README exception](../../README.md#temporary-exception-for-pr-392).
+- Reason: The CI workflow is manually disabled. The [independent review](https://github.com/jwilliams99/encore-ai-dj/pull/392#pullrequestreview-6569419860) found no plan defect at `d58ef7f` and held the merge on the outstanding gates. The documentation changes do not alter the affected code.
+- Impact: F0.1 only. Jason Williams owns the exception until merge, closure or 7 January 2027 at 14:00 Australia/Sydney, whichever comes first. No effect on later units, scanner settings, CI configuration, live processing or deployment.
+- Remedy: Accepted Risk for this documentation review. Keep the findings open for separate remediation. Report the exact-head local suite, security scans and any gaps. Reject new findings, confirmed credential exposure, other failed checks and any expanded scope. Obtain a fresh independent decision and the owner’s subsequent `Approved for merge` GitHub comment on the current head.
+- Requires re-approval: yes
+- Re-approved by: Jason Williams
+- Re-approved date: 2026-12-31 14:00 Australia/Sydney
+
+**Inherited baseline.** Compared with `main` at `d30889d`, the affected files were unchanged on `d58ef7f`. These are the limits of the accepted findings. Counts alone cannot establish that a result is inherited.
+
+| Check     | Scope and disposition                                                                                                                                                                                                                                                                                            |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gitleaks  | [Issue #291 and triage](https://github.com/jwilliams99/encore-ai-dj/issues/291#issuecomment-8242303566) cover 11 historical matches in test fixtures and documentation examples, eight still present in the tracked snapshot. No evidence of a live credential was established. No detection or history changes. |
+| Semgrep   | Five error-level results in existing code, covering the logging test fixture, session authentication-tag length and three brand-tool XML parsing sites. Eight warnings, one informational finding and one scanner pattern lexical error were also recorded. No additional scan failure is covered.               |
+| npm audit | Two moderate results on unchanged dependencies. No new advisory is covered.                                                                                                                                                                                                                                      |
+
+This record preserves the original review decision. Only a new independent review can update that decision. No merge approval is recorded here.
