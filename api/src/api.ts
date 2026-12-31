@@ -753,7 +753,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (!invitation || (roomId !== undefined && roomId !== invitation.roomId)) return null
     const room = await roomRepo.findById(invitation.roomId)
     if (join && room && room.ownerId !== accountId) {
-      await invitationRepo.recordMembership(room.id, accountId, 'guest', invitation.id)
+      // Only while the invitation is still valid: a host may have revoked or
+      // replaced it since the lookup above.
+      const admitted = await invitationRepo.recordGuestMembership(
+        room.id,
+        accountId,
+        invitation.id,
+        clock(),
+      )
+      if (!admitted) return null
     }
     return room
   }

@@ -72,8 +72,9 @@ export function transition(state: AdmissionState, event: AdmissionEvent): Admiss
     // a new tab starts with none.
     case 'returned':
       return { state: event.roomId ? { phase: 'admitted', roomId: event.roomId } : INVALID }
+    // Also from signing-in: the guest came back without finishing and tries again.
     case 'signIn':
-      return state.phase === 'invited'
+      return state.phase === 'invited' || state.phase === 'signing-in'
         ? { state: { phase: 'signing-in', token: state.token } }
         : reject('invalid')
     case 'signInFailed':

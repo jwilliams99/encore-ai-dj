@@ -25,8 +25,9 @@ import {
 
 export type { Account }
 // invite: a room invitation the guest started sign-in with (phase 13 MU3),
-// admitted at the callback so a return in a new tab still joins the room.
-type Pending = { verifier: string; expires: number; invite?: string }
+// admitted at the callback so a return in a new tab still joins the room;
+// null when the posted invitation was malformed, so the return says so.
+type Pending = { verifier: string; expires: number; invite?: string | null }
 export type AuthHooks = {
   // Re-validates the invitation and admits the account; the room id, or null
   // when the invitation is malformed, expired, revoked or replaced.
@@ -70,11 +71,20 @@ export function isTrustedOrigin(request: Request): boolean {
   return true
 }
 
-// The invitation a guest posted with the sign-in start; a malformed one is
-// dropped rather than stored.
-async function postedInvite(request: Request): Promise<string | undefined> {
-  const invite = (await request.formData().catch(() => null))?.get('invite')
-  return typeof invite === 'string' && INVITATION_TOKEN_PATTERN.test(invite) ? invite : undefined
+// The invitation a guest posted with the sign-in start, or null when it is
+// malformed (only that fact is kept, never the malformed text).
+async function postedInvite(request: Request): Promise<string | null> {
+  const body: unknown = await request.json().catch(() => null)
+  const invite = body && typeof body === 'object' ? (body as { invite?: unknown }).invite : null
+  return typeof invite === 'string' && INVITATION_TOKEN_PATTERN.test(invite) ? invite : null
+}
+
+// The page navigates to Spotify itself: a form post redirected to another
+// origin is blocked by the content security policy's form-action 'self'.
+function authoriseAddress(url: string, cookie: string): Response {
+  const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  headers.append('Set-Cookie', cookie)
+  return new Response(JSON.stringify({ url }), { status: 200, headers })
 }
 
 // Where the callback sends the browser: the room the held invitation admitted
@@ -82,9 +92,10 @@ async function postedInvite(request: Request): Promise<string | undefined> {
 // invitation message, or home.
 async function admitHeldInvite(
   accountId: string,
-  invite: string | undefined,
+  invite: string | null | undefined,
   { admit }: AuthHooks,
 ): Promise<string> {
+  if (invite === null) return '/?invite=invalid'
   if (!invite || !admit) return '/'
   // A failure here never fails the sign-in: home, where a page that kept the
   // invite can still join with it.
@@ -232,8 +243,8 @@ export function createAuth(options: {
         request.method === 'GET') ||
       startWithInvite
     ) {
-      // A guest with an invitation posts it from the page, so the token never
-      // appears in a URL; only this site may start a sign-in that way.
+      // A guest with an invitation posts it from the page in a background
+      // request, so the token never appears in a URL; only this site may.
       if (startWithInvite && !isTrustedOrigin(request))
         return json({ error: 'Untrusted request origin' }, 403)
       if (!clientId || !redirectUri)
@@ -244,7 +255,11 @@ export function createAuth(options: {
       const state = randomBase64Url(24),
         verifier = randomBase64Url()
       const invite = startWithInvite ? await postedInvite(request) : undefined
-      pending.set(state, { verifier, expires: clock() + 600000, ...(invite && { invite }) })
+      pending.set(state, {
+        verifier,
+        expires: clock() + 600000,
+        ...(startWithInvite && { invite }),
+      })
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const authorise = new URL(authorizeUrl)
       for (const [key, value] of Object.entries({
@@ -264,6 +279,7 @@ export function createAuth(options: {
       // MU0b: re-consent re-runs the current full scope list with show_dialog so
       // Spotify always prompts, even for sessions created before a scope expansion.
       if (path === '/api/auth/spotify/reconsent') authorise.searchParams.set('show_dialog', 'true')
+      if (startWithInvite) return authoriseAddress(authorise.toString(), stateCookie(state, 600))
       return redirectResponse(authorise.toString(), [stateCookie(state, 600)])
     }
     if (path === '/api/auth/spotify/callback' && request.method === 'GET') {

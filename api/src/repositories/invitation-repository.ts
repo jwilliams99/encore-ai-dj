@@ -34,6 +34,15 @@ export interface InvitationRepository {
     invitationId?: string,
   ): Promise<void>
   findMembershipsByRoom(roomId: string, now: number): Promise<MembershipRecord[]>
+  // Records a guest's membership only while the invitation is still valid,
+  // in one step that revocation can't interleave with (phase 13 MU3): a late
+  // admission with a revoked invitation can't overwrite a newer one.
+  recordGuestMembership(
+    roomId: string,
+    accountId: string,
+    invitationId: string,
+    now: number,
+  ): Promise<boolean>
 }
 
 // An existing socket must not inherit a new invitation accepted in another tab.
@@ -124,6 +133,35 @@ export class KnexInvitationRepository implements InvitationRepository {
       .merge(['role', 'invitation_id'])
   }
 
+  async recordGuestMembership(
+    roomId: string,
+    accountId: string,
+    invitationId: string,
+    now: number,
+  ): Promise<boolean> {
+    return this.db.transaction(async (trx) => {
+      // FOR SHARE holds off revokeByRoom's update until this commits, and a
+      // revocation that committed first leaves no valid row to lock.
+      const valid = await trx('invitations')
+        .where({ id: invitationId, room_id: roomId, revoked: false })
+        .andWhere('expires_at', '>', now)
+        .forShare()
+        .first('id')
+      if (!valid) return false
+      await trx('memberships')
+        .insert({
+          id: randomBytes(16).toString('base64url'),
+          room_id: roomId,
+          account_id: accountId,
+          role: 'guest',
+          invitation_id: invitationId,
+        })
+        .onConflict(['room_id', 'account_id'])
+        .merge(['role', 'invitation_id'])
+      return true
+    })
+  }
+
   async findMembershipsByRoom(roomId: string, now: number): Promise<MembershipRecord[]> {
     const rows = await this.db('memberships as m')
       .leftJoin('invitations as i', 'm.invitation_id', 'i.id')
@@ -212,6 +250,29 @@ export class InMemoryInvitationRepository implements InvitationRepository {
       invitationId: invitationId ?? null,
       joinedAt: existing?.joinedAt ?? new Date().toISOString(),
     })
+  }
+
+  // Synchronous check and write: nothing can run in between.
+  async recordGuestMembership(
+    roomId: string,
+    accountId: string,
+    invitationId: string,
+    now: number,
+  ): Promise<boolean> {
+    const invite = this.invitations.get(invitationId)
+    if (!invite || invite.roomId !== roomId || invite.revoked || invite.expiresAt <= now)
+      return false
+    const key = `${roomId}:${accountId}`
+    const existing = this.memberships.get(key)
+    this.memberships.set(key, {
+      id: existing?.id ?? randomBytes(16).toString('base64url'),
+      roomId,
+      accountId,
+      role: 'guest',
+      invitationId,
+      joinedAt: existing?.joinedAt ?? new Date().toISOString(),
+    })
+    return true
   }
 
   async findMembershipsByRoom(roomId: string, now: number): Promise<MembershipRecord[]> {

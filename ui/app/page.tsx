@@ -479,9 +479,13 @@ export default function Home() {
       .then((data) => {
         if (!active) return
         const room = partySchema.parse(data)
-        // After admission the session and live membership suffice, including on reload.
-        if (typeof target === 'object')
-          admit({ type: 'joined', token: target.invite, roomId: room.id })
+        // After admission the session and live membership suffice, including on
+        // reload. A result for an invite the guest has since replaced is stale.
+        if (
+          typeof target === 'object' &&
+          admit({ type: 'joined', token: target.invite, roomId: room.id }).rejected
+        )
+          return
         partyRef.current = room
         update(room)
       })
@@ -491,12 +495,12 @@ export default function Home() {
           setSession('signed-out')
           tell('Your session has expired. Sign in again.')
         } else if (invited && (err.status === 403 || err.status === 404)) {
-          admit(
+          const refused = admit(
             typeof target === 'object'
               ? { type: 'refused', token: target.invite }
               : { type: 'lost', roomId: target ?? '' },
           )
-          setRoomError(invalidInvitation)
+          if (!refused.rejected) setRoomError(invalidInvitation)
         } else {
           setRoomError('Could not open the listening room.')
         }
@@ -524,6 +528,9 @@ export default function Home() {
             setSession('signed-out')
             tell('Your session has expired. Sign in again.')
           } else {
+            // A guest who lost access (revoked, replaced or closed) stays
+            // refused on reload: the admission records it.
+            if (guest && roomId) admit({ type: 'lost', roomId })
             setRoomError(guest ? invalidInvitation : closedRoom)
           }
         } else tell(syncError)
@@ -1718,6 +1725,31 @@ export default function Home() {
     }
   }, [tintSource, failedArt])
 
+  // With an invite (or a malformed one), sign-in posts it in a background
+  // request, so the token never appears in a URL and the server can admit the
+  // guest, or say the invite is invalid, even in a new tab. The page then
+  // navigates to Spotify itself: a form post redirected to another origin is
+  // blocked by the content security policy's form-action 'self'.
+  async function signInWithInvite() {
+    const current = admission.current.current
+    const invite =
+      current.phase === 'invited' || current.phase === 'signing-in' ? current.token : ''
+    if (invite) admit({ type: 'signIn' })
+    try {
+      const response = await fetch('/api/auth/spotify/start', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ invite }),
+      })
+      const { url } = (await response.json()) as { url?: unknown }
+      if (!response.ok || typeof url !== 'string') throw new Error('No sign-in address')
+      location.assign(url)
+    } catch {
+      if (invite) admit({ type: 'signInFailed' })
+      tell('Could not start Spotify sign-in. Please try again.')
+    }
+  }
+
   async function signOut() {
     transport.dispatch({ type: 'supersede' })
     try {
@@ -1778,19 +1810,10 @@ export default function Home() {
               <span className="signin-wait">Checking your sign-in…</span>
             ) : (
               <div className="signin-actions">
-                {admission.state.phase === 'invited' || admission.state.phase === 'signing-in' ? (
-                  // The invite travels in the post body, never in a URL; the
-                  // server holds it so a return in a new tab still joins.
-                  <form
-                    method="post"
-                    action="/api/auth/spotify/start"
-                    onSubmit={() => admit({ type: 'signIn' })}
-                  >
-                    <input type="hidden" name="invite" value={admission.state.token} />
-                    <button type="submit" className="signin">
-                      Continue with Spotify
-                    </button>
-                  </form>
+                {admissionView(admission.state).guest ? (
+                  <button type="button" className="signin" onClick={signInWithInvite}>
+                    Continue with Spotify
+                  </button>
                 ) : (
                   <a className="signin" href="/api/auth/spotify/start">
                     Continue with Spotify
