@@ -9,6 +9,8 @@ import { INVITATION_TOKEN_PATTERN } from '@encore/contracts'
 //             it too, so a return in a new tab still admits them)
 // admitted    joined: the room id and the session are enough, also on reload
 // invalid     the invite was malformed, expired, revoked or replaced
+// unavailable signed in, but the server could not finish admitting the invite
+//             it held, and this tab has no invite to retry with
 //
 // The state lives in this tab's sessionStorage under one key, read and written
 // only here. Join results carry the invite they were for, so a result for an
@@ -19,6 +21,7 @@ export type AdmissionState =
   | { phase: 'invited' | 'signing-in'; token: string }
   | { phase: 'admitted'; roomId: string }
   | { phase: 'invalid' }
+  | { phase: 'unavailable' }
 export type AdmissionEvent =
   // An invite link was opened; null when its token is malformed.
   | { type: 'link'; token: string | null }
@@ -29,6 +32,8 @@ export type AdmissionEvent =
   | { type: 'returned'; roomId: string | null }
   // Back from Spotify without signing in (denied or failed).
   | { type: 'signInFailed' }
+  // Signed in, but the server could not finish admitting the invite it held.
+  | { type: 'admissionFailed' }
   // Joining with the invite succeeded or was refused.
   | { type: 'joined'; token: string; roomId: string }
   | { type: 'refused'; token: string }
@@ -45,12 +50,14 @@ export type AdmissionView = {
   guest: boolean
   // The room to open: by invite, by room id, or none (the account's own).
   target: string | { invite: string } | undefined
-  invalid: boolean
+  // The message to show instead of opening a room.
+  notice: 'invalid' | 'unavailable' | null
 }
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
 export const NO_ADMISSION: AdmissionState = { phase: 'none' }
 const INVALID: AdmissionState = { phase: 'invalid' }
+const UNAVAILABLE: AdmissionState = { phase: 'unavailable' }
 const STORAGE_KEY = 'encore-admission'
 // The two keys used before phase 13 MU3, read once so an open tab keeps its
 // invite or room across the upgrade, and cleared on the next save.
@@ -81,6 +88,15 @@ export function transition(state: AdmissionState, event: AdmissionEvent): Admiss
       return state.phase === 'signing-in'
         ? { state: { phase: 'invited', token: state.token } }
         : reject('invalid')
+    // A tab that kept the invite joins with it now the guest is signed in; a
+    // new tab can only say so (never the account's own room instead).
+    case 'admissionFailed':
+      return {
+        state:
+          state.phase === 'invited' || state.phase === 'signing-in'
+            ? { phase: 'invited', token: state.token }
+            : UNAVAILABLE,
+      }
     case 'joined':
     case 'refused':
       if (state.phase !== 'invited' && state.phase !== 'signing-in') return reject('invalid')
@@ -97,14 +113,33 @@ export function transition(state: AdmissionState, event: AdmissionEvent): Admiss
 export function admissionView(state: AdmissionState): AdmissionView {
   switch (state.phase) {
     case 'none':
-      return { guest: false, target: undefined, invalid: false }
+      return { guest: false, target: undefined, notice: null }
     case 'invited':
     case 'signing-in':
-      return { guest: true, target: { invite: state.token }, invalid: false }
+      return { guest: true, target: { invite: state.token }, notice: null }
     case 'admitted':
-      return { guest: true, target: state.roomId, invalid: false }
+      return { guest: true, target: state.roomId, notice: null }
     case 'invalid':
-      return { guest: true, target: undefined, invalid: true }
+    case 'unavailable':
+      return { guest: true, target: undefined, notice: state.phase }
+  }
+}
+
+// What a signed-out guest's sign-in sends: the held invite (empty when it was
+// malformed, so a new tab is still told it is invalid), or null for an
+// ordinary sign-in. An admitted guest keeps the room id; membership is
+// checked again when the room opens.
+export function signInRequest(state: AdmissionState): { invite: string } | null {
+  switch (state.phase) {
+    case 'invited':
+    case 'signing-in':
+      return { invite: state.token }
+    case 'invalid':
+      return { invite: '' }
+    case 'none':
+    case 'admitted':
+    case 'unavailable':
+      return null
   }
 }
 
@@ -122,6 +157,7 @@ function parse(raw: string | null): AdmissionState {
     return TOKEN.test(token) ? { phase, token } : NO_ADMISSION
   if (phase === 'admitted' && typeof roomId === 'string' && roomId) return { phase, roomId }
   if (phase === 'invalid') return INVALID
+  if (phase === 'unavailable') return UNAVAILABLE
   return NO_ADMISSION
 }
 

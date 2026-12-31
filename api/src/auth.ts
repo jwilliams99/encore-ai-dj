@@ -89,7 +89,7 @@ function authoriseAddress(url: string, cookie: string): Response {
 
 // Where the callback sends the browser: the room the held invitation admitted
 // the account to (its id grants nothing without membership), the invalid
-// invitation message, or home.
+// invitation message, the failed admission message, or home.
 async function admitHeldInvite(
   accountId: string,
   invite: string | null | undefined,
@@ -97,10 +97,10 @@ async function admitHeldInvite(
 ): Promise<string> {
   if (invite === null) return '/?invite=invalid'
   if (!invite || !admit) return '/'
-  // A failure here never fails the sign-in: home, where a page that kept the
-  // invite can still join with it.
+  // A failure here never fails the sign-in, but is said: a page that kept the
+  // invite joins with it, and a new tab never opens the account's own room.
   const roomId = await admit(accountId, invite).catch(() => undefined)
-  if (roomId === undefined) return '/'
+  if (roomId === undefined) return '/?invite=failed'
   return roomId ? `/?joined=${encodeURIComponent(roomId)}` : '/?invite=invalid'
 }
 

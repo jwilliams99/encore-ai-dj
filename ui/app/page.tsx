@@ -75,6 +75,7 @@ import {
   admissionView,
   loadAdmission,
   saveAdmission,
+  signInRequest,
   transition as admissionTransition,
   type AdmissionEvent,
 } from './admission'
@@ -118,6 +119,8 @@ const titles = {
 }
 const invalidInvitation = 'This invitation is invalid or has expired.'
 const closedRoom = 'Party closed. The link has expired.'
+const unavailableInvitation =
+  'Could not open the invited room. Open your invite link again to try again.'
 const syncError = 'Could not refresh the room. Retrying…'
 
 async function call<T>(
@@ -208,6 +211,10 @@ export default function Home() {
   )
   // The guest's admission from an invite link (phase 13 MU3). It is restored
   // from this tab's storage on mount, and every change is saved there at once.
+  // One sign-in start at a time: a second click while one is waiting does
+  // nothing (the ref guards clicks within the same render).
+  const [startingSignIn, setStartingSignIn] = useState(false)
+  const signInStarting = useRef(false)
   const [restoredAdmission] = useState(() =>
     typeof window === 'undefined' ? NO_ADMISSION : loadAdmission(sessionStorage),
   )
@@ -430,8 +437,13 @@ export default function Home() {
     // admitted the guest to, or that it refused it, even in a new tab.
     const returned = new URLSearchParams(location.search)
     const joinedRoom = returned.get('joined')
-    if (joinedRoom || returned.get('invite') === 'invalid') {
-      admit({ type: 'returned', roomId: joinedRoom || null })
+    const failedAdmission = returned.get('invite') === 'failed'
+    if (joinedRoom || failedAdmission || returned.get('invite') === 'invalid') {
+      admit(
+        failedAdmission
+          ? { type: 'admissionFailed' }
+          : { type: 'returned', roomId: joinedRoom || null },
+      )
       returned.delete('joined')
       returned.delete('invite')
       const query = returned.toString()
@@ -470,8 +482,8 @@ export default function Home() {
     const view = admissionView(admission.current.current)
     const { guest: invited, target } = view
     setGuest(invited)
-    if (view.invalid) {
-      setRoomError(invalidInvitation)
+    if (view.notice) {
+      setRoomError(view.notice === 'invalid' ? invalidInvitation : unavailableInvitation)
       return
     }
     let active = true
@@ -523,14 +535,15 @@ export default function Home() {
         if (!active || partyRef.current?.id !== roomId) return
         const { status } = err as { status?: number }
         if (status === 401 || status === 403 || status === 404) {
+          // A guest who lost access (revoked, replaced or closed) stays refused
+          // on reload: the admission records it. A rejected loss (the guest has
+          // since moved on) changes nothing here.
+          if (status !== 401 && guest && roomId && admit({ type: 'lost', roomId }).rejected) return
           clearRoom()
           if (status === 401) {
             setSession('signed-out')
             tell('Your session has expired. Sign in again.')
           } else {
-            // A guest who lost access (revoked, replaced or closed) stays
-            // refused on reload: the admission records it.
-            if (guest && roomId) admit({ type: 'lost', roomId })
             setRoomError(guest ? invalidInvitation : closedRoom)
           }
         } else tell(syncError)
@@ -1731,9 +1744,11 @@ export default function Home() {
   // navigates to Spotify itself: a form post redirected to another origin is
   // blocked by the content security policy's form-action 'self'.
   async function signInWithInvite() {
-    const current = admission.current.current
-    const invite =
-      current.phase === 'invited' || current.phase === 'signing-in' ? current.token : ''
+    const request = signInRequest(admission.current.current)
+    if (!request || signInStarting.current) return
+    signInStarting.current = true
+    setStartingSignIn(true)
+    const { invite } = request
     if (invite) admit({ type: 'signIn' })
     try {
       const response = await fetch('/api/auth/spotify/start', {
@@ -1747,6 +1762,9 @@ export default function Home() {
     } catch {
       if (invite) admit({ type: 'signInFailed' })
       tell('Could not start Spotify sign-in. Please try again.')
+    } finally {
+      signInStarting.current = false
+      setStartingSignIn(false)
     }
   }
 
@@ -1778,7 +1796,10 @@ export default function Home() {
 
   const activeAlbumArt =
     playerTrack?.albumArtUrl ?? (sdkArt && sdkArt.uri === playerTrack?.uri ? sdkArt.url : null)
-  const openOwnRoom = roomError === invalidInvitation || roomError === closedRoom
+  const openOwnRoom =
+    roomError === invalidInvitation ||
+    roomError === closedRoom ||
+    roomError === unavailableInvitation
 
   if (session !== 'signed-in')
     return (
@@ -1810,8 +1831,13 @@ export default function Home() {
               <span className="signin-wait">Checking your sign-in…</span>
             ) : (
               <div className="signin-actions">
-                {admissionView(admission.state).guest ? (
-                  <button type="button" className="signin" onClick={signInWithInvite}>
+                {signInRequest(admission.state) ? (
+                  <button
+                    type="button"
+                    className="signin"
+                    onClick={signInWithInvite}
+                    disabled={startingSignIn}
+                  >
                     Continue with Spotify
                   </button>
                 ) : (

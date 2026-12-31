@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
 import { hashSecret } from './crypto.ts'
+import { live } from './live.ts'
 import type { RoomRecord } from './room-repository.ts'
 
 export const hashInvitationToken = hashSecret
@@ -34,9 +35,10 @@ export interface InvitationRepository {
     invitationId?: string,
   ): Promise<void>
   findMembershipsByRoom(roomId: string, now: number): Promise<MembershipRecord[]>
-  // Records a guest's membership only while the invitation is still valid,
-  // in one step that revocation can't interleave with (phase 13 MU3): a late
-  // admission with a revoked invitation can't overwrite a newer one.
+  // Records a guest's membership only while the room is open and the
+  // invitation is still valid, in one step that closing or revocation can't
+  // interleave with (phase 13 MU3): a late admission can't overwrite a newer
+  // one or join a closed room.
   recordGuestMembership(
     roomId: string,
     accountId: string,
@@ -140,24 +142,22 @@ export class KnexInvitationRepository implements InvitationRepository {
     now: number,
   ): Promise<boolean> {
     return this.db.transaction(async (trx) => {
-      // FOR SHARE holds off revokeByRoom's update until this commits, and a
-      // revocation that committed first leaves no valid row to lock.
+      // FOR SHARE holds off closing the room and revokeByRoom until this
+      // commits; a close or revocation that committed first leaves no row.
+      const open = await live(trx, 'rooms').where({ id: roomId }).forShare().first('id')
+      if (!open) return false
       const valid = await trx('invitations')
         .where({ id: invitationId, room_id: roomId, revoked: false })
         .andWhere('expires_at', '>', now)
         .forShare()
         .first('id')
       if (!valid) return false
-      await trx('memberships')
-        .insert({
-          id: randomBytes(16).toString('base64url'),
-          room_id: roomId,
-          account_id: accountId,
-          role: 'guest',
-          invitation_id: invitationId,
-        })
-        .onConflict(['room_id', 'account_id'])
-        .merge(['role', 'invitation_id'])
+      await new KnexInvitationRepository(trx).recordMembership(
+        roomId,
+        accountId,
+        'guest',
+        invitationId,
+      )
       return true
     })
   }
@@ -192,6 +192,13 @@ export class KnexInvitationRepository implements InvitationRepository {
 export class InMemoryInvitationRepository implements InvitationRepository {
   private readonly invitations = new Map<string, InvitationRecord>()
   private readonly memberships = new Map<string, MembershipRecord>()
+
+  // Whether a room is still open, from the room store that owns this one.
+  private readonly roomIsOpen: (roomId: string) => boolean
+
+  constructor(roomIsOpen: (roomId: string) => boolean = () => true) {
+    this.roomIsOpen = roomIsOpen
+  }
 
   async createInvitation(
     roomId: string,
@@ -260,18 +267,11 @@ export class InMemoryInvitationRepository implements InvitationRepository {
     now: number,
   ): Promise<boolean> {
     const invite = this.invitations.get(invitationId)
+    if (!this.roomIsOpen(roomId)) return false
     if (!invite || invite.roomId !== roomId || invite.revoked || invite.expiresAt <= now)
       return false
-    const key = `${roomId}:${accountId}`
-    const existing = this.memberships.get(key)
-    this.memberships.set(key, {
-      id: existing?.id ?? randomBytes(16).toString('base64url'),
-      roomId,
-      accountId,
-      role: 'guest',
-      invitationId,
-      joinedAt: existing?.joinedAt ?? new Date().toISOString(),
-    })
+    // recordMembership writes before its first await, so nothing runs between.
+    void this.recordMembership(roomId, accountId, 'guest', invitationId)
     return true
   }
 
