@@ -1,3 +1,6 @@
+import { KnexRoomRepository } from '../repositories/room-repository.ts'
+import { KnexQueueRepository } from '../repositories/queue-repository.ts'
+import { createEvidence } from './evidence.ts'
 import { createApi } from '../api.ts'
 import type { Auth } from '../auth.ts'
 import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
@@ -84,7 +87,6 @@ test('only the authenticated listener can see the notice, authorise optional use
       (await account({ type: 'permission', purpose: 'research', allowed: true })).status,
       409,
     )
-    const { createEvidence } = await import('./evidence.ts')
     const mi = createEvidence(db, clock)
     const notice = {
       type: 'notice',
@@ -122,5 +124,178 @@ test('only the authenticated listener can see the notice, authorise optional use
     assert.equal((await current()).eligible, false)
     assert.equal(await mi.change(host.id, { ...notice, at: time, effectiveAt: time + 1 }), false)
     await assert.rejects(db.migrate.down({ name: '0026_mi_evidence.ts' }), /Preserve MI evidence/)
+  })
+})
+
+test('only attributable host choices cross rooms, never automatic picks, guest requests or stale player reports', async (t) => {
+  t.after(resetConfigForTesting)
+  setConfigForTesting({ server: { env: 'test' } })
+  await isolated(async (db) => {
+    const accounts = new KnexAccountRepository(db)
+    const host = await accounts.upsertBySpotifyId('fixture-host', 'Host')
+    const guest = await accounts.upsertBySpotifyId('fixture-guest', 'Guest')
+    const rooms = new KnexRoomRepository(db)
+    const queue = new KnexQueueRepository(db)
+    const events = new KnexPlaybackEventRepository(db)
+    const open = () =>
+      rooms.create({
+        ownerId: host.id,
+        hostKey: randomUUID(),
+        guestKey: randomUUID(),
+        dj: 'Rusty',
+        currentTrack: null,
+      })
+    const a = await open(),
+      b = await open()
+    let now = Date.now()
+    const clock = () => now
+    const mi = createEvidence(db, clock)
+    let user = host
+    const api = createApi(
+      { handle: async () => null, current: async () => user, accessToken: async () => null },
+      { syntheticEvidence: db, clock },
+    )
+    const send = async (body: unknown) =>
+      (
+        await api(
+          new Request('http://localhost/api/mi', {
+            method: 'POST',
+            headers: { origin: 'http://localhost', 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          }),
+        )
+      ).status
+    const decision = {
+      roomId: a.id,
+      revision: a.revision,
+      dj: a.dj,
+      djVersion: 'fixture',
+      recording: 'song',
+      surface: 'suggestion',
+      source: 'dj',
+      session: randomUUID(),
+      rank: 1,
+      alternatives: ['other'],
+      reason: 'genre',
+      accessRevision: 1,
+    } as const
+    assert.equal(await send({ type: 'visible', exposureId: randomUUID(), recording: 'song' }), 409)
+    assert.equal(await mi.decide(host.id, decision), null)
+    const notice = {
+      type: 'notice',
+      cohort: 'new',
+      at: now - 10,
+      joinedAt: now - 5,
+      effectiveAt: now,
+      expiresAt: now + 10000,
+      policy: 'core-1',
+      rights: 'fixture-1',
+      noticeVersion: 'example-1',
+    } as const
+    await mi.change(host.id, notice)
+    await mi.change(guest.id, notice)
+    assert.equal(await mi.decide(guest.id, decision), null)
+    const old = await mi.decide(host.id, decision)
+    const offer = await mi.decide(host.id, decision)
+    assert.ok(offer && old && offer !== old)
+    const visible = { type: 'visible', exposureId: offer, recording: 'song' }
+    user = guest
+    assert.equal(await send(visible), 409)
+    user = host
+    assert.equal(await send({ ...visible, exposureId: old }), 409)
+    assert.equal(await send({ ...visible, actor: 'host' }), 400)
+    assert.equal(await send({ ...visible, recording: 'different' }), 409)
+    assert.deepEqual(await mi.read(host.id), [])
+    assert.equal(await send(visible), 200)
+    assert.equal(await send(visible), 200)
+    const add = async (
+      roomId: string,
+      by: string | undefined,
+      trackId: string,
+      exposure: string,
+    ) => {
+      const added = await queue.addTrack(roomId, trackId, by, undefined, 'Rusty')
+      const e = await events.recordEvent({
+        accountId: by ?? host.id,
+        actorClass: by === guest.id ? 'guest' : 'host',
+        roomId,
+        kind: by === guest.id ? 'request' : 'queue-add',
+        trackId,
+        trackSource: !by ? 'dj' : by === host.id ? 'host' : 'request',
+        origin: by ? 'queue' : 'dj-pick',
+        dj: 'Rusty',
+      })
+      return mi.placed(host.id, exposure, e.id, added.revision)
+    }
+    assert.equal(await add(a.id, host.id, 'song', offer), true)
+    const pick = await mi.decide(host.id, { ...decision, roomId: b.id, surface: 'rotation' })
+    assert.ok(pick)
+    assert.equal(await add(b.id, undefined, 'song', pick), true)
+    const requested = await mi.decide(host.id, {
+      ...decision,
+      roomId: b.id,
+      revision: b.revision + 1,
+      recording: 'other',
+      source: 'guest',
+      surface: 'queue',
+    })
+    assert.ok(requested)
+    assert.equal(await add(b.id, guest.id, 'other', requested), true)
+    assert.deepEqual((await mi.read(host.id)).map((e) => e.kind).sort(), [
+      'automatic',
+      'choice',
+      'guest',
+      'visible',
+    ])
+    assert.deepEqual(await mi.read(guest.id), [])
+    const play = async (roomId: string, id: string) => {
+      const r = await rooms.updateCurrentTrack(roomId, 'song', 'Rusty')
+      assert.ok(r)
+      const event = await events.recordEvent({
+        roomId,
+        accountId: host.id,
+        actorClass: 'host',
+        trackId: 'song',
+        kind: 'play',
+        trackSource: 'request',
+        dj: 'Rusty',
+      })
+      return mi.attempt(host.id, id, event.id, r.revision)
+    }
+    const attemptId = await play(a.id, offer)
+    assert.ok(attemptId)
+    const start = { type: 'started', exposureId: offer, attemptId, recording: 'song' }
+    assert.equal(await send({ ...start, recording: 'wrong' }), 409)
+    assert.deepEqual(await Promise.all([send(start), send(start)]), [200, 200])
+    assert.equal(await send({ ...start, type: 'failed' }), 409)
+    const replay = await play(a.id, offer)
+    assert.ok(replay && replay !== attemptId)
+    assert.equal(await send(start), 409)
+    assert.equal(await send({ ...start, attemptId: replay, type: 'failed' }), 200)
+    const delivered = await mi.read(host.id)
+    assert.deepEqual(delivered.map((e) => e.kind).sort(), [
+      'automatic',
+      'choice',
+      'failed',
+      'guest',
+      'started',
+      'visible',
+    ])
+    assert.equal(delivered.find((e) => e.kind === 'started')?.attemptId, attemptId)
+    assert.equal(delivered.find((e) => e.kind === 'choice')?.roomId, a.id)
+    assert.equal(delivered.find((e) => e.kind === 'automatic')?.roomId, b.id)
+    await rooms.updateCurrentTrack(a.id, undefined, 'Nyx')
+    assert.equal(await send({ ...start, attemptId: replay }), 409)
+    await events.deleteByRoom(a.id)
+    assert.deepEqual((await mi.read(host.id)).map((e) => e.kind).sort(), [
+      'automatic',
+      'guest',
+      'visible',
+    ])
+    await mi.change(host.id, { type: 'restrict', at: ++now })
+    assert.deepEqual(await mi.read(host.id), [])
+    await mi.change(host.id, { type: 'reinstate', at: ++now })
+    assert.equal(await mi.decide(host.id, decision), null)
+    assert.deepEqual(await mi.read(host.id), [])
   })
 })
