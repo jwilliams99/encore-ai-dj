@@ -17,6 +17,7 @@ Today these machines live in clusters of booleans, refs, maps, timers and nullab
 - 2026-12-28 (in chat): plan the remediation of every implicit state machine found, in priority order.
 - 2026-12-30 (in chat): plan approved; start MU1. The MU3 behaviour change (the invitation held on the server during sign-in) is decided when MU3 starts, not now.
 - 2026-12-30 (in chat): the owner merged PR #370 (MU1); MU2 starts next, in the execution order below.
+- 2026-12-30 (in chat): MU3 includes the behaviour change: the invitation is held with the pending OAuth state on the server during Spotify sign-in and re-validated at the callback. MU3 starts after PR #375 merges.
 - 2026-12-30 (in chat): Jason Williams authorised the fixes for the blockers on PR #375. He accepted the wording difference on #370 only and left its listening check open. He allowed an exception for unavailable remote checks on #375 only, owned by Jason Williams until 6 January 2027, with local results documented. No failed check or merge is approved by these decisions.
 
 ## Phase status
@@ -138,16 +139,16 @@ Execution order: **MU1 → MU2 → MU3 → MU4 → MU5 → MU6 → MU7 → MU8 �
 
 Priority follows risk: how many flags make up the machine, how scattered its transitions are, and whether it has already caused a bug.
 
-### ⛔ 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
+### ✅ 🎛️ MU1 · Host playback and outside controls (inventory items 1 and 7)
 
 ### Status
 
-⛔ Blocked: PR #370 merged as `0c52214`. The manual listening evidence remains open in #380.
+✅ Complete: PR #370, merge commit `0c52214`; manual listen recorded in #380
 
 ### Implementation steps
 
 - Step: P13.1
-  Status: ⛔ Blocked (manual listen, #380)
+  Status: ✅ Complete
   Implementation action:
   - Create `ui/app/transport-state.ts` with `phase: 'idle' | 'choosing' | 'loading' | 'playing' | 'paused'` and the song it applies to (amended 30 December 2026; see Deviations).
   - Fold in `expectedPaused` (`ui/app/page.tsx:329`) as the transport's pending command, so an outside pause or resume is "a state change the transport did not ask for".
@@ -158,7 +159,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing e2e transport assertions and `transport.test.ts` pass unchanged before and after.
   - Red-first `ui/app/transport-state.test.ts`: the full table, including a failed Next leaving `playing` (no skip), Stop while the DJ chooses, an outside pause while `playing`, a stale generation ignored, and a pause result from before a Stop rejected for the next song.
   - `npm run check` and `npm run test:e2e`.
-    Evidence: PR #370, merged 30 December 2026 as `0c52214`. Red `1f21b26`: 13 of 15 failed on assertions; red `f5b968a` (the late pause result, issue #371): 1 of 16 failed on its assertion. At the PR head `bf52738`, `npm run check` gave 728 tests, 0 failures, and `npm run test:e2e` passed. At `0c52214` on `main`, `npm run check` gave 730 tests, 0 failures. The [independent re-review](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8203095544) was conditional on owner approval. The [owner’s comment](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8205032429) after `bf52738` said “approved to merge”. The owner accepted the wording difference on 30 December 2026 for #370 alone. The PR reported the manual Spotify listen in Chrome and Firefox outstanding. Neither browser has confirmed listening evidence (#380).
+    Evidence: PR #370, merged 30 December 2026 as `0c52214`. Red `1f21b26`: 13 of 15 failed on assertions; red `f5b968a` (the late pause result, issue #371): 1 of 16 failed on its assertion. At the PR head `bf52738`, `npm run check` gave 728 tests, 0 failures, and `npm run test:e2e` passed. At `0c52214` on `main`, `npm run check` gave 730 tests, 0 failures. The [independent re-review](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8203095544) was conditional on owner approval. The [owner’s comment](https://github.com/jwilliams99/encore-ai-dj/pull/370#issuecomment-8205032429) after `bf52738` said “approved to merge”. The owner accepted the wording difference on 30 December 2026 for #370 alone. The PR reported the manual Spotify listen in Chrome and Firefox outstanding. The manual listen was completed after merge, on 31 December 2026, from a build of `0c52214`: the owner confirmed play, pause, resume and outside controls in Chrome 159 and Firefox 162 ([#380](https://github.com/jwilliams99/encore-ai-dj/issues/380#issuecomment-8238998798)).
 
 ### Validation boundary
 
@@ -169,16 +170,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR: an independent review by a different model, and the owner's `Approved for merge` at the current head.
 
-### 🔎 💡 MU2 · Waiting DJ suggestion (inventory item 2)
+### ✅ 💡 MU2 · Waiting DJ suggestion (inventory item 2)
 
 ### Status
 
-🔎 Under Review: PR #375
+✅ Complete: PR #375, merge commit `d30889d`
 
 ### Implementation steps
 
 - Step: P13.2
-  Status: 🔎 Under Review
+  Status: ✅ Complete
   Implementation action:
   - Create `api/src/suggestions.ts`, with per room `none | offered | switching` (amended 30 December 2026; see Deviations). Whether the suggestion is queued is read from the room's queue and carried on the events; expiry is computed from the clock.
   - Order requests before the first asynchronous operation and stamp offers at publication. Keep the latest authorised request or committed switch or closure per room, bounded by the active room limit. If history fills, reject lookups for unknown rooms that predate a discarded entry.
@@ -189,7 +190,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
   - Characterisation: the existing #147, #159 and #329 tests in `api.test.ts` and `playback-telemetry.test.ts` pass unchanged.
   - Red-first `api/src/suggestions.test.ts`: the full table, including queued-then-played under the same DJ (accepted), the reviewer's missing test from PR #328, and queued-then-switched (dropped, never ignored).
   - `npm run check`.
-    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. See [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) for checks at the latest head. Not yet merged.
+    Evidence: PR #375 (open). Characterisation `9bb6cfa` passed on the old code. Red `8c9645c`: 7 of 7 failed on assertions. At `47678b4`, the original author reported 740 tests passing. The independent reviews repeated that count at `13a7731`. Remediation red `11cad31` had 15 assertion failures and five passing characterisations. The first fix in `cce580a` passed the targeted cases. Red `41687dd` then exposed a request starting during the final room write (200 instead of 409). Invalidating after that write passed the additional case at `9b41a45`. The follow-up tests at `13bdb74` exposed 13 route failures, three machine failures and a missing PostgreSQL quota notification. The fix passed 32 targeted API tests, 11 machine tests and the PostgreSQL quota and rollback test. A verifier on a different model reported 17 failures at `13bdb74` and 43 of 43 selected tests passing at the final head `26c647e`. The full independent re-review at `26c647e` was interrupted by a platform safety flag, so there was no explicit full-review merge decision at that head. The owner commented "approved to merge" and merged on 30 December 2026 as `d30889d`. At `d30889d` on `main`, `npm run check` gave 775 tests, 0 failures.
 
 ### Validation boundary
 
@@ -200,16 +201,16 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 - One PR, reviewed and approved as above.
 
-### 📝 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
+### ⏳ 🎟️ MU3 · Guest admission across sign-in (inventory item 4)
 
 ### Status
 
-📝 Pending Approval
+⏳ In Progress
 
 ### Implementation steps
 
 - Step: P13.3
-  Status: 📝 Pending Approval
+  Status: ⏳ In Progress
   Implementation action:
   - Create `ui/app/admission.ts` with `none | invited | signing-in | admitted | invalid`. This replaces the two sessionStorage keys and the empty-string "invalid" convention (`page.tsx:397–460`).
   - **Behaviour change (to approve):** carry the invite through the Spotify round trip on the server, held with the OAuth `pending` state in `api/src/auth.ts:91`. The callback then returns the guest to the room even when Spotify sends them back in a different tab or browser, as it often does on phones.
@@ -429,9 +430,9 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 | Evidence required                                   | Merge unit | Current state       |
 | --------------------------------------------------- | ---------- | ------------------- |
-| Host transport in one machine, outside controls in  | MU1        | ⛔ Blocked          |
-| Waiting suggestion behind one module                | MU2        | 🔎 Under Review     |
-| Guest admission survives a browser switch           | MU3        | 📝 Pending Approval |
+| Host transport in one machine, outside controls in  | MU1        | ✅ Complete         |
+| Waiting suggestion behind one module                | MU2        | ✅ Complete         |
+| Guest admission survives a browser switch           | MU3        | ⏳ In Progress      |
 | One song-end machine, identical on golden sequences | MU4        | 📝 Pending Approval |
 | Pick batches and seeding as named states            | MU5        | 📝 Pending Approval |
 | Announcement transitions reject stale renders       | MU6        | 📝 Pending Approval |
