@@ -342,12 +342,12 @@ async function signInFromInvite(stack: Stack, code: string, invite: string) {
   const start = await stack.api(
     new Request(base + '/api/auth/spotify/start', {
       method: 'POST',
-      headers: { origin: base, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ invite }).toString(),
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ invite }),
     }),
   )
-  assert.equal(start.status, 302)
-  const state = new URL(start.headers.get('location')!).searchParams.get('state')!
+  assert.equal(start.status, 200)
+  const state = new URL((await start.json()).url).searchParams.get('state')!
   const callback = await stack.api(
     new Request(
       `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`,
@@ -386,16 +386,16 @@ test('an invite revoked while the guest is at Spotify is refused at the callback
   const start = await stack.api(
     new Request(base + '/api/auth/spotify/start', {
       method: 'POST',
-      headers: { origin: base, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ invite }).toString(),
+      headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ invite }),
     }),
   )
-  assert.equal(start.status, 302)
+  assert.equal(start.status, 200)
   const revoked = await stack.api(
     makeRequest('/api/party/invitations', { method: 'DELETE', cookie: host.sessionCookie }),
   )
   assert.equal(revoked.status, 200)
-  const state = new URL(start.headers.get('location')!).searchParams.get('state')!
+  const state = new URL((await start.json()).url).searchParams.get('state')!
   const callback = await stack.api(
     new Request(
       `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=revoke-guest`,
@@ -406,6 +406,50 @@ test('an invite revoked while the guest is at Spotify is refused at the callback
   const cookie = readCookie(callback, 'encore_session')!
   const room = await stack.api(makeRequest(`/api/party?room=${hostRoom.id}`, { cookie }))
   assert.notEqual(room.status, 200, 'no membership from a revoked invite')
+})
+
+// An older sign-in that checked its invitation before the host replaced it
+// must not overwrite the membership the newer invitation recorded.
+test('a late sign-in with a replaced invite cannot undo the newer admission', async () => {
+  let hold: Promise<void> | null = null
+  let paused: () => void = () => {}
+  class HeldRoomRepository extends InMemoryRoomRepository {
+    async findById(id: string) {
+      const room = await super.findById(id)
+      if (hold) {
+        const waiting = hold
+        hold = null
+        paused()
+        await waiting
+      }
+      return room
+    }
+  }
+  const stack = setup({ roomRepo: new HeldRoomRepository() })
+  const host = await signIn(stack, 'late-host')
+  const { guest: first } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  // Sign-in A reaches the room lookup with the first invitation, then waits.
+  let release: () => void = () => {}
+  hold = new Promise<void>((resolve) => (release = resolve))
+  const reachedLookup = new Promise<void>((resolve) => (paused = resolve))
+  const late = signInFromInvite(stack, 'late-guest', first)
+  await reachedLookup
+  // The host replaces the invitation and the same guest joins with the new one.
+  const replaced = await stack.api(
+    makeRequest('/api/party/invitations', { method: 'POST', cookie: host.sessionCookie, body: {} }),
+  )
+  const { token: second } = await replaced.json()
+  const fresh = await signInFromInvite(stack, 'late-guest', second)
+  assert.equal(fresh.location, `/?joined=${hostRoom.id}`)
+  release()
+  await late
+  const room = await stack.api(
+    makeRequest(`/api/party?room=${hostRoom.id}`, { cookie: fresh.cookie }),
+  )
+  assert.equal(room.status, 200, 'the newer admission still lets the guest in')
 })
 
 async function beginListenBrainz(stack: Stack, cookie: string, shareForAi = true) {

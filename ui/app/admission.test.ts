@@ -79,7 +79,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
   'signing-in': {
     link: 'invited',
     'link (malformed)': 'invalid',
-    signIn: 'invalid-event',
+    // Sign-in again after coming back (the earlier attempt was abandoned).
+    signIn: 'signing-in',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     // Back without signing in (denied or failed): the invite is kept.

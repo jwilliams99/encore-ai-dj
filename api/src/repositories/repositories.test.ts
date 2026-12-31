@@ -779,8 +779,24 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
     assert.equal(await inviteRepo.findValidInvitation(rawToken, now), null)
     const fresh = await inviteRepo.createInvitation(room.id, 'replacement-token', expiresAt)
     assert.deepEqual(await activeIds(now), [hostAccount.id])
-    await inviteRepo.recordMembership(room.id, guestAccount.id, 'guest', fresh.id)
+    // A guest is admitted only while the invitation is still valid, in one
+    // locked step, so a late admission with the revoked invitation can't
+    // overwrite the membership the replacement recorded (phase 13 MU3).
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, now),
+      true,
+    )
     assert.ok((await activeIds(now)).includes(guestAccount.id))
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, invitation.id, now),
+      false,
+    )
+    assert.ok((await activeIds(now)).includes(guestAccount.id), 'the newer admission stands')
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, expiresAt),
+      false,
+      'an expired invitation admits no one',
+    )
   } finally {
     for (const spId of ['sp-inv-host', 'sp-inv-guest']) {
       const acc = await db('accounts').where({ spotify_id: spId }).first()
