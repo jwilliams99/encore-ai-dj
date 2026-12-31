@@ -317,10 +317,14 @@ Ignore an event from before the eligible interval. If the account becomes restri
 Jason Williams approved F1.1 on 31 December 2026 (Australia/Sydney). Use synthetic data only. Live processing, external calls, deployment, CI changes and new gate exceptions remain outside this approval.
 
 - Step: F1.1\
-  Status: 🧪 Testing\
+  Status: ⛔ Blocked\
   Implementation action: Link DJ decisions, Spotify recording IDs, queue entries, attempts and listener responses. Close only verified gaps. Add notices, account eligibility, rights handling, separate optional permissions, exposure IDs and action linkage. Define each signal’s owner, trigger, exclusions and retention. Keep live processing disabled at deployment level pending authorisation.\
   Verification action: Test automatic coverage across rooms for new and existing accounts, notice timing, pre-launch history, account exit, restrictions and reinstatement. Check that no UI or API sets a core preference, including forged requests. Test host, guest and automated actions, duplicate play reports across tabs, late events, unshown offers, same-song re-offers, nullable history and migration rollback.\
   Evidence: Branch `plan/musical-fingerprint/phase-1-F1.1-evidence` from `ba46401`. [Coordination](https://github.com/jwilliams99/encore-ai-dj/discussions/393#discussioncomment-20933166). Rechecked the prior art and threat model. Migration 0025 adds sign-in history only. Reuse server-derived playback actors and event IDs, room ownership and revision, strict request schemas and soft-delete helpers. Existing playback events lack notice and rights revisions, stable exposure identities and attempt linkage. No legacy event is eligible by default.
+
+Verification at `6098a94` passed on isolated PostgreSQL. `npm run check` passed all 791 tests with no skips, both builds and 0.96% duplication. `npm run test:e2e` passed in Chromium with simulated providers and the site passed at six widths with both text sizes. The trial used no live listener data. PostgreSQL query plans for the account, permissions, exposure, attempt and observation lookups used indexes on an empty migrated schema. This does not measure production performance.
+
+**Push blocked.** On 31 December 2026 (Australia/Sydney), Gitleaks found no matches in the 14 branch commits at `6098a94`. TruffleHog found none in the changed files with verification disabled. The full history still contains the same [11 matches](https://github.com/jwilliams99/encore-ai-dj/issues/291#issuecomment-8242303566). Semgrep scanned all 12 changed files with no findings there. Across the tree it reported four inherited errors, eight warnings, one informational finding and one scanner lexical error. The dependency audit reported two moderate advisories. CI remains disabled. The #392 exception expired at merge. Resolve the required gates before pushing and arranging independent review.
 
 ### F1.1 synthetic contracts
 
