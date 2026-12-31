@@ -244,6 +244,19 @@ test('decryptToken round-trips encrypted payloads and passes legacy plaintext th
   assert.equal(warnings.length, 0)
 })
 
+test('decryptToken requires the full authentication tag written by encryptToken', () => {
+  const [iv, tag, ciphertext] = encryptToken('test value').split(':')
+  const bytes = Buffer.from(tag, 'base64url')
+  assert.equal(bytes.length, 16)
+  const shortTag = bytes.subarray(0, 12).toString('base64url')
+  const warnings: string[] = []
+  assert.equal(
+    decryptToken([iv, shortTag, ciphertext].join(':'), (message) => warnings.push(message)),
+    null,
+  )
+  assert.equal(warnings.length, 1)
+})
+
 test('decryptToken warns once with a non-sensitive diagnostic and returns null when decryption fails', () => {
   const warnings: string[] = []
   const warn = (message: string) => warnings.push(message)
