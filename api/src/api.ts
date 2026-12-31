@@ -62,6 +62,7 @@ import {
   likeEventSchema,
   likeTrackInputSchema,
   MAX_LIKE_EVENTS_PER_PAGE,
+  INVITATION_TOKEN_PATTERN,
 } from '@encore/contracts'
 import { config } from './config/index.ts'
 import { suggestionPitchTemplate } from './dj/conversational.ts'
@@ -739,6 +740,34 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       djVoice: !!options.packager && config().voice.enabled && !!config().secrets.openRouterApiKey,
     })
   }
+  // The one check behind joining with an invitation, from the party route and
+  // from the Spotify sign-in callback (phase 13 MU3): a valid invitation's
+  // room, recording a guest's membership when they join.
+  const invitedRoom = async (
+    capability: string,
+    accountId: string,
+    { join, roomId }: { join: boolean; roomId?: string },
+  ): Promise<RoomRecord | null> => {
+    if (!INVITATION_TOKEN_PATTERN.test(capability)) return null
+    const invitation = await invitationRepo.findValidInvitation(capability, clock())
+    if (!invitation || (roomId !== undefined && roomId !== invitation.roomId)) return null
+    const room = await roomRepo.findById(invitation.roomId)
+    if (join && room && room.ownerId !== accountId) {
+      await invitationRepo.recordMembership(room.id, accountId, 'guest', invitation.id)
+    }
+    return room
+  }
+  // The sign-in callback admits a guest with the invitation held during sign-in.
+  const authHooks = {
+    admit: async (accountId: string, invite: string) => {
+      try {
+        return (await invitedRoom(invite, accountId, { join: true }))?.id ?? null
+      } catch (err) {
+        log.warn('sign_in_admission_failed', { error: (err as Error).message })
+        throw err
+      }
+    },
+  }
   // Explicit selectors must agree. A malformed or expired invite is not a
   // request to switch to a different room owned by the signed-in account.
   const resolvePartyRoom = async (
@@ -749,15 +778,8 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
   ): Promise<RoomRecord | null> => {
     const authorization = req.headers.get('authorization')
     if (authorization !== null) {
-      const capability = authorization.match(/^Bearer ([\w-]{32})$/)?.[1]
-      if (!capability) return null
-      const invitation = await invitationRepo.findValidInvitation(capability, clock())
-      if (!invitation || (roomId !== undefined && roomId !== invitation.roomId)) return null
-      const room = await roomRepo.findById(invitation.roomId)
-      if (join && room && room.ownerId !== accountId) {
-        await invitationRepo.recordMembership(room.id, accountId, 'guest', invitation.id)
-      }
-      return room
+      const capability = authorization.match(/^Bearer (\S+)$/)?.[1]
+      return capability ? invitedRoom(capability, accountId, { join, roomId }) : null
     }
     if (!roomId) return null
     const room = await roomRepo.findById(roomId)
@@ -851,7 +873,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     // Before the first await, capture order only. The authorised room ID
     // may come from the owner's latest room instead of a URL parameter.
     const started = suggestions.stamp()
-    const authResponse = await auth.handle(req)
+    const authResponse = await auth.handle(req, authHooks)
     if (authResponse) return authResponse
     const account = await auth.current(req)
     if (!account) return error(401, 'Sign in with Spotify to use Encore')

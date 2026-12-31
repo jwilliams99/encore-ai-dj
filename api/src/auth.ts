@@ -16,6 +16,7 @@ import {
   buildStateCookie,
   prunePendingStates,
 } from './oauth.ts'
+import { INVITATION_TOKEN_PATTERN } from '@encore/contracts'
 import { config } from './config/index.ts'
 import {
   InMemorySignInEventRepository,
@@ -23,7 +24,14 @@ import {
 } from './repositories/sign-in-event-repository.ts'
 
 export type { Account }
-type Pending = { verifier: string; expires: number }
+// invite: a room invitation the guest started sign-in with (phase 13 MU3),
+// admitted at the callback so a return in a new tab still joins the room.
+type Pending = { verifier: string; expires: number; invite?: string }
+export type AuthHooks = {
+  // Re-validates the invitation and admits the account; the room id, or null
+  // when the invitation is malformed, expired, revoked or replaced.
+  admit?: (accountId: string, invite: string) => Promise<string | null>
+}
 type SpotifyToken = { access_token: string; refresh_token?: string; expires_in: number }
 
 const json = (value: unknown, status = 200) => Response.json(value, { status })
@@ -60,6 +68,29 @@ export function isTrustedOrigin(request: Request): boolean {
 
   // Lenient fallback for direct non-browser requests (e2e/test harnesses without origin header)
   return true
+}
+
+// The invitation a guest posted with the sign-in start; a malformed one is
+// dropped rather than stored.
+async function postedInvite(request: Request): Promise<string | undefined> {
+  const invite = (await request.formData().catch(() => null))?.get('invite')
+  return typeof invite === 'string' && INVITATION_TOKEN_PATTERN.test(invite) ? invite : undefined
+}
+
+// Where the callback sends the browser: the room the held invitation admitted
+// the account to (its id grants nothing without membership), the invalid
+// invitation message, or home.
+async function admitHeldInvite(
+  accountId: string,
+  invite: string | undefined,
+  { admit }: AuthHooks,
+): Promise<string> {
+  if (!invite || !admit) return '/'
+  // A failure here never fails the sign-in: home, where a page that kept the
+  // invite can still join with it.
+  const roomId = await admit(accountId, invite).catch(() => undefined)
+  if (roomId === undefined) return '/'
+  return roomId ? `/?joined=${encodeURIComponent(roomId)}` : '/?invite=invalid'
 }
 
 export function createAuth(options: {
@@ -183,7 +214,7 @@ export function createAuth(options: {
     inFlightRefreshes.set(session.key, refreshPromise)
     return refreshPromise
   }
-  async function handle(request: Request): Promise<Response | null> {
+  async function handle(request: Request, hooks: AuthHooks = {}): Promise<Response | null> {
     const url = new URL(request.url)
     const path = url.pathname
     if (path === '/api/auth/session' && request.method === 'GET') {
@@ -195,10 +226,16 @@ export function createAuth(options: {
         user: session ? { id: session.account.id, name: session.account.name } : null,
       })
     }
+    const startWithInvite = path === '/api/auth/spotify/start' && request.method === 'POST'
     if (
-      (path === '/api/auth/spotify/start' || path === '/api/auth/spotify/reconsent') &&
-      request.method === 'GET'
+      ((path === '/api/auth/spotify/start' || path === '/api/auth/spotify/reconsent') &&
+        request.method === 'GET') ||
+      startWithInvite
     ) {
+      // A guest with an invitation posts it from the page, so the token never
+      // appears in a URL; only this site may start a sign-in that way.
+      if (startWithInvite && !isTrustedOrigin(request))
+        return json({ error: 'Untrusted request origin' }, 403)
       if (!clientId || !redirectUri)
         return json({ error: 'Spotify sign-in is not configured' }, 503)
       const now = clock()
@@ -206,7 +243,8 @@ export function createAuth(options: {
       await sessionRepo.sweepExpired(now)
       const state = randomBase64Url(24),
         verifier = randomBase64Url()
-      pending.set(state, { verifier, expires: clock() + 600000 })
+      const invite = startWithInvite ? await postedInvite(request) : undefined
+      pending.set(state, { verifier, expires: clock() + 600000, ...(invite && { invite }) })
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const authorise = new URL(authorizeUrl)
       for (const [key, value] of Object.entries({
@@ -292,7 +330,8 @@ export function createAuth(options: {
         tokenExpires: now + token.expires_in * 1000,
       })
       await recordSignIn(account.id)
-      return redirectResponse('/', [
+      const landing = await admitHeldInvite(account.id, saved.invite, hooks)
+      return redirectResponse(landing, [
         cleared,
         sessionCookie(key, Math.floor(config().auth.sessionTtlMs / 1000)),
       ])

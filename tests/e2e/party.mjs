@@ -1249,7 +1249,8 @@ try {
       guestOpens.push(req.method())
   })
   await guestPage.goto(`${base}/#invite=${invite}`)
-  await guestPage.getByRole('link', { name: /Continue with Spotify/ }).click()
+  // Phase 13 MU3: with an invite, sign-in posts it rather than following a link.
+  await guestPage.getByRole('button', { name: /Continue with Spotify/ }).click()
   await guestPage
     .getByRole('button', { name: 'Account menu for Guest Account' })
     .waitFor({ state: 'attached' })
@@ -1257,6 +1258,10 @@ try {
   await guestPage.getByRole('heading', { name: 'Coming up' }).waitFor()
   assert.equal(await guestPage.getByLabel('Request title').count(), 0, 'no request form')
   assert.equal(await guestPage.evaluate(() => sessionStorage.getItem('encore-invite')), null)
+  assert.equal(
+    JSON.parse(await guestPage.evaluate(() => sessionStorage.getItem('encore-admission'))).phase,
+    'admitted',
+  )
   await guestPage.reload()
   await guestPage.getByRole('tab', { name: /^Coming up/ }).click() // phone layout: the queue is a tab
   await guestPage.getByRole('heading', { name: 'Coming up' }).waitFor()
@@ -1268,6 +1273,42 @@ try {
   assert.equal(await guestPage.getByLabel('Room DJ').count(), 0)
   await guestPage.locator('.hero h1').getByText('Two Past Midnight').waitFor()
   assert.equal(await guestPage.getByRole('button', { name: 'Request suggestion' }).count(), 0)
+
+  // Phase 13 MU3: Spotify returns a guest in a new tab of the same browser.
+  // The new tab has no tab storage; the server's held invite admits them.
+  const tabContext = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  await mockSpotify(tabContext, 'new-tab-guest')
+  const firstTab = await tabContext.newPage()
+  let callbackUrl = null
+  // Sign-in redirects twice (to the mock Spotify, then to the callback).
+  // Follow both by hand with this browser's cookies and keep the callback
+  // address for the second tab instead of loading it here.
+  await firstTab.route('**/api/auth/spotify/start', async (route) => {
+    // A re-sent request loses the browser's Origin header; restore it.
+    const headers = { ...route.request().headers(), origin: base }
+    const started = await route.fetch({ maxRedirects: 0, headers })
+    const authorised = await tabContext.request.get(started.headers().location, {
+      maxRedirects: 0,
+    })
+    callbackUrl = new URL(authorised.headers().location, base).toString()
+    return route.abort()
+  })
+  await firstTab.goto(`${base}/#invite=${invite}`)
+  await firstTab.getByRole('button', { name: /Continue with Spotify/ }).click()
+  for (let wait = 0; !callbackUrl && wait < 50; wait += 1)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.ok(callbackUrl, 'sign-in reached the callback')
+  await firstTab.close()
+  const secondTab = await tabContext.newPage()
+  await secondTab.goto(callbackUrl)
+  await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
+  assert.equal(new URL(secondTab.url()).search, '', 'the room id is cleared from the address')
+  assert.equal(await secondTab.getByRole('button', { name: 'Next ↠' }).count(), 0, 'a guest')
+  assert.equal(
+    JSON.parse(await secondTab.evaluate(() => sessionStorage.getItem('encore-admission'))).phase,
+    'admitted',
+  )
+  await tabContext.close()
   assert.equal(await guestPage.getByRole('button', { name: 'Next ↠' }).count(), 0)
   assert.equal(
     await guestPage.getByRole('button', { name: /Copy invite|Invite friends/ }).count(),

@@ -371,7 +371,7 @@ test('a guest signing in from an invite lands in the room without the page remem
   const { location, cookie } = await signInFromInvite(stack, 'tab-guest', invite)
   assert.equal(location, `/?joined=${hostRoom.id}`)
   // A fresh tab has only the session and the room id: membership opens it.
-  const room = await stack.api(makeRequest(`/api/party/${hostRoom.id}`, { cookie }))
+  const room = await stack.api(makeRequest(`/api/party?room=${hostRoom.id}`, { cookie }))
   assert.equal(room.status, 200)
   assert.equal((await room.json()).id, hostRoom.id)
 })
@@ -404,7 +404,7 @@ test('an invite revoked while the guest is at Spotify is refused at the callback
   )
   assert.equal(callback.headers.get('location'), '/?invite=invalid')
   const cookie = readCookie(callback, 'encore_session')!
-  const room = await stack.api(makeRequest(`/api/party/${hostRoom.id}`, { cookie }))
+  const room = await stack.api(makeRequest(`/api/party?room=${hostRoom.id}`, { cookie }))
   assert.notEqual(room.status, 200, 'no membership from a revoked invite')
 })
 
