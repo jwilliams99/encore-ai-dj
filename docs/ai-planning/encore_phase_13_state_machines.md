@@ -61,8 +61,8 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
 - **MU3 and MU8 touch sign-in:**
   - **Assets:** the OAuth `state` value, session cookies, encrypted Spotify tokens, and invitation tokens.
   - **Trust boundary:** the Spotify OAuth round trip (browser → Spotify → `/api/auth/callback`).
-  - **New surface (MU3):** an invitation reference held with the pending OAuth state on the server.
-  - **Mitigations:** the invitation is re-validated at the callback (revoked, expired or replaced invitations are refused exactly as today); the OAuth state stays single-use with its current lifetime and cap; nothing new is written to cookies or URLs; no raw invitation token is logged. Session and token storage (hashed keys, AES-256-GCM) is unchanged and its tests still pass.
+  - **New surface (MU3):** an invitation token held with the pending OAuth state on the server, in memory, for the state's existing 10-minute lifetime. The browser sends it in the body of a same-origin form post to the sign-in start (amended 31 December 2026; see Deviations).
+  - **Mitigations:** the invitation is re-validated at the callback (revoked, expired or replaced invitations are refused exactly as today); the OAuth state stays single-use with its current lifetime and cap, and its cookie binding to the browser that started sign-in is unchanged; the post-based start accepts only trusted origins, and a malformed token is dropped rather than stored; the invitation token is never written to cookies, URLs or logs; the callback redirect carries only the room id, which grants nothing on its own (room access still needs membership). Session and token storage (hashed keys, AES-256-GCM) is unchanged and its tests still pass.
   - **Out of scope:** joining without Spotify, and any change to cookie attributes or token encryption.
 - **MU9:** reads stored stages through single functions without changing the schema or what is stored; data is still kept forever with soft deletes.
 
@@ -130,6 +130,16 @@ Checked against `main` at `e6a42b7` on 30 December 2026:
   - Impact: P13.2 only. Both room repositories notify the API of committed quota closures. No change to persistent storage, permissions, quota rules or telemetry fields. Explicit queue origins retain priority.
   - Remedy: test held room reads, failed picks, queue writes and quota changes before implementation. Keep both issues open for independent verification after the next push.
   - Requires re-approval: no (within the owner’s existing remediation approval)
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
+- Date: 2026-12-31 Australia/Sydney
+  - Recorded by: implementer (Claude Opus)
+  - Deviation: MU3 scope and wording. (1) The invitation survives a return from Spotify in a new tab of the same browser, not in a different browser. The callback only accepts the browser holding the OAuth state cookie, which is the login-CSRF protection, so a different browser fails sign-in today and still will; MU3 doesn't weaken it. (2) While a guest holds an invitation and is signed out, "Continue with Spotify" is a same-origin form post carrying the invitation, so the token stays out of URLs and logs. One e2e line changes from the sign-in link to that button. (3) The admission machine keeps its state in one sessionStorage key behind `ui/app/admission.ts`, replacing the two keys, and its async results carry the invitation they were for, so a result for an older invitation is rejected as stale. (4) One server function admits a guest with an invitation, used by both the party route and the callback.
+  - Reason: found while checking the threat model against `api/src/auth.ts` before implementation; (3) applies the PR #375 lesson on async results.
+  - Impact: MU3 only. The validation boundary now says "a new tab of the same browser".
+  - Remedy: n/a
+  - Requires re-approval: no (narrower than the owner's approved behaviour change)
   - Re-approved by: n/a
   - Re-approved date: n/a
 
@@ -222,7 +232,7 @@ Priority follows risk: how many flags make up the machine, how scattered its tra
 
 ### Validation boundary
 
-- A guest who signs in from an invite lands in that room, whether or not the browser kept its tab storage.
+- A guest who signs in from an invite lands in that room, even when Spotify returns them in a new tab of the same browser without its tab storage.
 - Invalid, expired and revoked invites still show the invalid-invitation message.
 
 ### Merge boundary
