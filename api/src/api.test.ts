@@ -336,6 +336,78 @@ async function createRoom(
   return (await response.json()) as { guest: string; host: string }
 }
 
+// Phase 13 MU3: a guest signs in from an invite and Spotify returns them in a
+// new tab: the callback, not the page's tab storage, carries the invitation.
+async function signInFromInvite(stack: Stack, code: string, invite: string) {
+  const start = await stack.api(
+    new Request(base + '/api/auth/spotify/start', {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ invite }).toString(),
+    }),
+  )
+  assert.equal(start.status, 302)
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')!
+  const callback = await stack.api(
+    new Request(
+      `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=${encodeURIComponent(code)}`,
+      { headers: { cookie: readCookie(start, 'encore_oauth_state')! } },
+    ),
+  )
+  assert.equal(callback.status, 302)
+  return {
+    location: callback.headers.get('location'),
+    cookie: readCookie(callback, 'encore_session')!,
+  }
+}
+
+test('a guest signing in from an invite lands in the room without the page remembering it', async () => {
+  const stack = setup()
+  const host = await signIn(stack, 'tab-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const { location, cookie } = await signInFromInvite(stack, 'tab-guest', invite)
+  assert.equal(location, `/?joined=${hostRoom.id}`)
+  // A fresh tab has only the session and the room id: membership opens it.
+  const room = await stack.api(makeRequest(`/api/party/${hostRoom.id}`, { cookie }))
+  assert.equal(room.status, 200)
+  assert.equal((await room.json()).id, hostRoom.id)
+})
+
+test('an invite revoked while the guest is at Spotify is refused at the callback', async () => {
+  const stack = setup()
+  const host = await signIn(stack, 'revoke-host')
+  const { guest: invite } = await createRoom(stack, host.sessionCookie)
+  const hostRoom = await (
+    await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
+  ).json()
+  const start = await stack.api(
+    new Request(base + '/api/auth/spotify/start', {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ invite }).toString(),
+    }),
+  )
+  assert.equal(start.status, 302)
+  const revoked = await stack.api(
+    makeRequest('/api/party/invitations', { method: 'DELETE', cookie: host.sessionCookie }),
+  )
+  assert.equal(revoked.status, 200)
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')!
+  const callback = await stack.api(
+    new Request(
+      `${base}/api/auth/spotify/callback?state=${encodeURIComponent(state)}&code=revoke-guest`,
+      { headers: { cookie: readCookie(start, 'encore_oauth_state')! } },
+    ),
+  )
+  assert.equal(callback.headers.get('location'), '/?invite=invalid')
+  const cookie = readCookie(callback, 'encore_session')!
+  const room = await stack.api(makeRequest(`/api/party/${hostRoom.id}`, { cookie }))
+  assert.notEqual(room.status, 200, 'no membership from a revoked invite')
+})
+
 async function beginListenBrainz(stack: Stack, cookie: string, shareForAi = true) {
   const response = await stack.api(
     makeRequest('/api/auth/musicbrainz/start?share=' + (shareForAi ? '1' : '0'), { cookie }),

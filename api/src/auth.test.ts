@@ -576,3 +576,117 @@ test('a failing telemetry store never blocks sign-in', async () => {
   assert.ok(cookies(callback, 'encore_session'))
   assert.deepEqual(warnings, ['telemetry store down'])
 })
+
+// Phase 13 MU3: an invitation posted with the sign-in start is held with the
+// pending OAuth state, so the callback can admit the guest even when Spotify
+// returns them in a new tab without the page's tab storage.
+const INVITE = 'i'.repeat(32)
+
+function signedInFetcher() {
+  return (async (input: RequestInfo | URL) => {
+    if (String(input) === 'https://accounts.spotify.com/api/token')
+      return json({ access_token: 'access-1', refresh_token: 'refresh-1', expires_in: 3600 })
+    if (String(input) === 'https://api.spotify.com/v1/me')
+      return json({ id: 'spotify-guest', display_name: 'Guest' })
+    throw new Error('unexpected URL ' + String(input))
+  }) as typeof fetch
+}
+
+function inviteAuth() {
+  return createAuth({
+    clientId: 'client-1',
+    redirectUri: base + '/api/auth/spotify/callback',
+    fetcher: signedInFetcher(),
+    clock: () => 1000,
+  })
+}
+
+async function startWithInvite(auth: ReturnType<typeof createAuth>, invite: string, origin = base) {
+  return handle(
+    auth,
+    new Request(base + '/api/auth/spotify/start', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ invite }).toString(),
+    }),
+  )
+}
+
+function stateOf(response: Response) {
+  const state = new URL(response.headers.get('location')!).searchParams.get('state')!
+  return { state, stateCookie: cookies(response, 'encore_oauth_state')! }
+}
+
+test('an invitation posted with the sign-in start admits the guest at the callback', async () => {
+  const auth = inviteAuth()
+  const started = await startWithInvite(auth, INVITE)
+  assert.equal(started.status, 302)
+  const { state, stateCookie } = stateOf(started)
+  const admitted: [string, string][] = []
+  const callback = await auth.handle(callbackRequest(state, stateCookie), {
+    admit: async (accountId, invite) => {
+      admitted.push([accountId, invite])
+      return 'room-1'
+    },
+  })
+  assert.equal(callback?.status, 302)
+  assert.equal(callback?.headers.get('location'), '/?joined=room-1')
+  assert.equal(admitted.length, 1)
+  assert.equal(admitted[0][1], INVITE)
+  assert.ok(cookies(callback!, 'encore_session'), 'the guest is signed in')
+  for (const response of [started, callback!]) {
+    const visible = [response.headers.get('location') ?? '', ...response.headers.getSetCookie()]
+    assert.ok(
+      visible.every((value) => !value.includes(INVITE)),
+      'the invitation never reaches a URL or cookie',
+    )
+  }
+})
+
+test('an invitation refused at the callback signs the guest in and says the invite is invalid', async () => {
+  const auth = inviteAuth()
+  const { state, stateCookie } = stateOf(await startWithInvite(auth, INVITE))
+  const callback = await auth.handle(callbackRequest(state, stateCookie), {
+    admit: async () => null,
+  })
+  assert.equal(callback?.headers.get('location'), '/?invite=invalid')
+  assert.ok(cookies(callback!, 'encore_session'), 'still signed in')
+})
+
+test('a malformed posted invitation is dropped, never stored or admitted', async () => {
+  const auth = inviteAuth()
+  const { state, stateCookie } = stateOf(await startWithInvite(auth, 'not-a-token'))
+  let asked = false
+  const callback = await auth.handle(callbackRequest(state, stateCookie), {
+    admit: async () => {
+      asked = true
+      return 'room-1'
+    },
+  })
+  assert.equal(callback?.headers.get('location'), '/')
+  assert.equal(asked, false)
+})
+
+test('a sign-in start posted from another site is refused', async () => {
+  const response = await startWithInvite(inviteAuth(), INVITE, 'https://evil.example')
+  assert.equal(response.status, 403)
+  assert.equal(cookies(response, 'encore_oauth_state'), undefined)
+})
+
+test('a failed sign-in never admits the held invitation', async () => {
+  const auth = inviteAuth()
+  const { state, stateCookie } = stateOf(await startWithInvite(auth, INVITE))
+  let asked = false
+  const admit = async () => {
+    asked = true
+    return 'room-1'
+  }
+  const denied = await auth.handle(callbackRequest(state, stateCookie, 'error=access_denied'), {
+    admit,
+  })
+  assert.equal(denied?.headers.get('location'), '/?auth=denied')
+  // The state is single-use: a retry with it is invalid and admits nothing.
+  const replay = await auth.handle(callbackRequest(state, stateCookie), { admit })
+  assert.equal(replay?.headers.get('location'), '/?auth=invalid')
+  assert.equal(asked, false)
+})
