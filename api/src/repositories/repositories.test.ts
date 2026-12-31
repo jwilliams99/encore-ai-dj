@@ -244,6 +244,19 @@ test('decryptToken round-trips encrypted payloads and passes legacy plaintext th
   assert.equal(warnings.length, 0)
 })
 
+test('decryptToken requires the full authentication tag written by encryptToken', () => {
+  const [iv, tag, ciphertext] = encryptToken('test value').split(':')
+  const bytes = Buffer.from(tag, 'base64url')
+  assert.equal(bytes.length, 16)
+  const shortTag = bytes.subarray(0, 12).toString('base64url')
+  const warnings: string[] = []
+  assert.equal(
+    decryptToken([iv, shortTag, ciphertext].join(':'), (message) => warnings.push(message)),
+    null,
+  )
+  assert.equal(warnings.length, 1)
+})
+
 test('decryptToken warns once with a non-sensitive diagnostic and returns null when decryption fails', () => {
   const warnings: string[] = []
   const warn = (message: string) => warnings.push(message)
@@ -779,10 +792,37 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
     assert.equal(await inviteRepo.findValidInvitation(rawToken, now), null)
     const fresh = await inviteRepo.createInvitation(room.id, 'replacement-token', expiresAt)
     assert.deepEqual(await activeIds(now), [hostAccount.id])
-    await inviteRepo.recordMembership(room.id, guestAccount.id, 'guest', fresh.id)
+    // A guest is admitted only while the invitation is still valid, in one
+    // locked step, so a late admission with the revoked invitation can't
+    // overwrite the membership the replacement recorded (phase 13 MU3).
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, () => now),
+      true,
+    )
     assert.ok((await activeIds(now)).includes(guestAccount.id))
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, invitation.id, () => now),
+      false,
+    )
+    assert.ok((await activeIds(now)).includes(guestAccount.id), 'the newer admission stands')
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, () => expiresAt),
+      false,
+      'an expired invitation admits no one',
+    )
+    // Closing the room is checked in the same locked step: a guest admitted
+    // late, after the room closed, gets no membership.
+    const otherGuest = await repoCreateAccount(accountRepo, 'sp-inv-late', 'Late Guest')
+    const membersBefore = (await db('memberships').where({ room_id: room.id })).length
+    await roomRepo.delete(room.id)
+    assert.equal(
+      await inviteRepo.recordGuestMembership(room.id, otherGuest.id, fresh.id, () => now),
+      false,
+      'a closed room admits no one',
+    )
+    assert.equal((await db('memberships').where({ room_id: room.id })).length, membersBefore)
   } finally {
-    for (const spId of ['sp-inv-host', 'sp-inv-guest']) {
+    for (const spId of ['sp-inv-host', 'sp-inv-guest', 'sp-inv-late']) {
       const acc = await db('accounts').where({ spotify_id: spId }).first()
       if (acc) {
         await db('rooms').where({ owner_id: acc.id }).delete()
