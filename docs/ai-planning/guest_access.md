@@ -1,0 +1,76 @@
+# Guest access
+
+Created: 2026-12-31 16:51 Australia/Sydney\
+Completed: Not completed\
+Approved by: Jason Williams\
+Approved date: 2026-12-31 16:55 Australia/Sydney\
+Mirrors: None
+
+## What guests can do
+
+The owner confirmed that invited friends without Spotify may chat and request songs from the DJ. This is separate from phase 13 MU3, which covers returning from Spotify sign-in.
+
+Open the existing invitation, enter a display name and choose **Join as guest**. Keep **Continue with Spotify** available. Show that the name is visible to the room, chat is retained and the DJ may process messages. Label guests so a chosen name cannot confer authority. A joined guest can see what is playing and coming up, chat with the room, address the DJ and tap **+** on an eligible song to request it. Show confirmation or a useful error. The host keeps control of playback and the queue.
+
+Approved registration rule for `AGENTS.md`
+
+> Hosts and personal account features require Spotify sign-in. A valid invitation may register a named guest for that room only, with access to room display, chat and song requests. Guest access ends on leaving, expiry, revocation, replacement or room closure. Never grant host, playback or personal account access through an invitation. Keep the sample party protected and separate music data consent unchanged.
+
+Keep the existing invitation lifetime (four hours by default). Anyone with a forwarded link can join while it is valid. Tell the host this when sharing. Limit guest chat replay to messages since that guest joined, including after a reload. Leave existing Spotify sign-in, guest playback previews and host behaviour intact. No new audio access, public lobby, QR code, account linking, marketing redesign or deployment.
+
+## Pre-implementation gates
+
+### Prior art and reuse
+
+Cross-surface check completed for API, shared contracts, UI, DJ processing, storage and tests. No new worker or dependency proposed.
+
+- Extend `shared/src/index.ts` with a strict join schema, bounded plain-text name and named limits. Reuse invitation validation, chat frames and request contracts. Keep server policy authoritative.
+- Extend the locked admission in `api/src/repositories/invitation-repository.ts` and reuse `roomAccessId`. Migration 0001 permits a null Spotify ID, and migration 0003 requires account IDs for membership and request attribution. Create a fresh room guest identity without a Spotify ID. Never merge identities by name. Use the existing account, membership and sign-in event repositories, with equivalent in-memory behaviour.
+- Spotify sessions require both OAuth tokens. Add a separate guest credential repository and additive Knex migration, bound to identity, invitation, room and expiry. Reuse session hashing, cookie protections and expiry cleanup. Keep the database guard exception limited to credentials. Roll back by disabling guest admission and removing only guest credentials. Preserve accounts, chat, requests and telemetry.
+- In `api/src/auth.ts`, `api/src/api.ts` and `api/src/chat.ts`, keep Spotify authentication separate. Add a same-origin JSON join operation, a scoped session lookup and leave operation. Use one server permission check for HTTP and WebSocket access. Keep guests out of account initialisation and default room selection. Allow only the invited room projection, chat, verified song requests and session operations.
+- Reuse `api/src/server.ts`, `api/src/dj/conversational.ts` and the queue repository for DJ addressing, catalogue verification, limits, revision conflicts and guest attribution. A DJ reply offers a song. Only an explicit guest action adds a request. No host token goes to a guest.
+- Extend `ui/app/admission.ts` through its single transition function. Cover stale joins, reload, reconnect, switching links, leaving and access ending. Reuse the welcome screen in `ui/app/page.tsx` and the song buttons in `ui/app/chat-pane.tsx`. Preserve the Spotify route and the existing room design. Extend admission, API, repository, chat and `tests/e2e/party.mjs` suites.
+
+### Threat model
+
+| Boundary and risk                                                              | Control and proof                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forwarded, guessed or expired invite crosses from browser to API               | Require a trusted origin, strict JSON and a valid token in the body. Keep the existing fragment handover. Lock the open room and live invitation, recheck time after locking and create identity, membership and credential atomically. Race closing, replacing and revoking against admission.                                                                                           |
+| Guest cookie leaks, outlives access or grants broader rights                   | Use a distinct opaque HttpOnly, SameSite cookie with Secure on HTTPS. Persist only the key hash. Keep secrets out of logs and URLs. Recheck session and invitation on reads, writes, WebSocket upgrade, replay, send and delivery. Reject mismatched rooms and stale sockets. Prevent a guest request from silently using a host session in another tab. Test both cookie types together. |
+| A chosen name or crafted request impersonates another person or the DJ         | Derive identity, role, room and attribution on the server. Render names as text, distinguish duplicate names and reject empty, deceptive or overlong input. Deny role fields, forged tracks, host operations, account APIs and access to another room by default.                                                                                                                         |
+| Repeated joins bypass limits or consume DJ and catalogue budgets               | Bound joins by source and invitation before issuing credentials. Retain room and sender limits, bound song lookups and test repeated joins, parallel requests and rejected requests with no downstream effects.                                                                                                                                                                           |
+| Room history, private listening or credentials reach another guest or provider | Scope replay to membership start, room and current DJ. Restrict guest output to shared room fields. Preserve existing AI consent boundaries, exclude private evidence from guest requests and test with two rooms under one host. Retain messages and sign-in telemetry under existing policy. Delete credentials on leave or expiry.                                                     |
+
+## Phase 0 — Record the decision
+
+Status: 🟡 In Progress
+
+- Step: G0
+  Status: ⏳ In Progress
+  Implementation action: On approval, publish this plan on `plan/guest-access/phase-0-G0-plan` in one PR. Record the rule change separately in its own commit and resolve the open guest decision in `PRODUCT.md`. Distinguish intended access from the currently shipped experience.
+  Verification action: Check the plan, repository text, formatting, scope and security wording. Run the repository checks and obtain independent review and owner merge approval before G1.
+  Evidence: _pending_
+
+## Phase 1 — Join, chat and request a song
+
+Status: 🔵 Not Started
+
+- Step: G1
+  Status: ⛔ Blocked until G0 merges
+  Implementation action: Deliver the migration, guest admission, room permissions, live chat, DJ requests and invite screen together on `plan/guest-access/phase-1-G1-join` in one PR. Update README, product and design guidance. Coordinate changes to the room page, server and migration order with concurrent work.
+  Verification action: Start with failing denial tests. Cover the threat model, allowed actions, transition table, stale results, cleanup and migrations on empty and populated isolated databases. Run `npm run check` and `npm run test:e2e`. Verify desktop, phone, keyboard, focus and reduced motion. Require independent review and owner approval at the latest head.
+  Evidence: _pending_
+
+Acceptance requires a Spotify host and a fresh browser with no Spotify session. The host shares an invite. The guest joins by name without an OAuth redirect, exchanges messages with the host, asks the DJ for a song and adds it once. The host sees the attributed request. Reload preserves access. Leaving or losing access stops reading, sending and requesting, including on open sockets. No other room, private data, playback or host controls become available. Repeat the existing Spotify guest journey and confirm it still works.
+
+## Deviations
+
+- Date: 2026-12-31 16:56 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Restore the missing blank line before the PR #383 heading in README.md.
+  - Reason: Prettier flagged the inherited formatting at ba46401.
+  - Impact: G0 documentation formatting only. No change to the exception wording, guest permissions or acceptance criteria.
+  - Remedy: Check the one-line diff and rerun Prettier.
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
