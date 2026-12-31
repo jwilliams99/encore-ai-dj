@@ -116,6 +116,9 @@ On 31 December 2026 Jason Williams authorised an exception for unavailable remot
 ### Historical Gitleaks matches for S1 and F1.1
 
 Jason Williams owns a temporary exception through 7 January 2027 (Australia/Sydney) for the [eleven reviewed test and documentation matches](docs/ai-planning/encore_security_scanner_findings.md#historical-scan-decision) in Git history. It applies only to the S1 security branch and Phase 11.1. Keep full scans enabled and compare every historical result with the recorded location and rule. Current files and new commits must pass. Any other match, confirmed exposure or expiry blocks publication. CI remains disabled. This decision grants no other exception or merge approval.
+### Temporary exception for PR #397
+
+On 31 December 2026 Jason Williams approved an exception for [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397), which documents [guest access](docs/ai-planning/guest_access.md). Jason Williams owns it until 7 January 2027 Australia/Sydney. It covers only disabled remote CI and the 11 existing [historical scan matches](https://github.com/jwilliams99/encore-ai-dj/issues/291). Record the local checks and scans on the exact head. Any failed local check outside this exception or new finding blocks merge. Independent review and the owner’s GitHub merge approval remain required. The exception excludes implementation and deployment.
 
 ### Verify on the host
 
