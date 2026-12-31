@@ -783,17 +783,17 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
     // locked step, so a late admission with the revoked invitation can't
     // overwrite the membership the replacement recorded (phase 13 MU3).
     assert.equal(
-      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, now),
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, () => now),
       true,
     )
     assert.ok((await activeIds(now)).includes(guestAccount.id))
     assert.equal(
-      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, invitation.id, now),
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, invitation.id, () => now),
       false,
     )
     assert.ok((await activeIds(now)).includes(guestAccount.id), 'the newer admission stands')
     assert.equal(
-      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, expiresAt),
+      await inviteRepo.recordGuestMembership(room.id, guestAccount.id, fresh.id, () => expiresAt),
       false,
       'an expired invitation admits no one',
     )
@@ -803,7 +803,7 @@ test('InvitationRepository creates invitations with hashed tokens, records membe
     const membersBefore = (await db('memberships').where({ room_id: room.id })).length
     await roomRepo.delete(room.id)
     assert.equal(
-      await inviteRepo.recordGuestMembership(room.id, otherGuest.id, fresh.id, now),
+      await inviteRepo.recordGuestMembership(room.id, otherGuest.id, fresh.id, () => now),
       false,
       'a closed room admits no one',
     )

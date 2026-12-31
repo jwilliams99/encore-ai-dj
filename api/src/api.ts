@@ -759,7 +759,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         room.id,
         accountId,
         invitation.id,
-        clock(),
+        clock,
       )
       if (!admitted) return null
     }

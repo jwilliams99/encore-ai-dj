@@ -43,7 +43,7 @@ export interface InvitationRepository {
     roomId: string,
     accountId: string,
     invitationId: string,
-    now: number,
+    clock: () => number,
   ): Promise<boolean>
 }
 
@@ -139,7 +139,7 @@ export class KnexInvitationRepository implements InvitationRepository {
     roomId: string,
     accountId: string,
     invitationId: string,
-    now: number,
+    clock: () => number,
   ): Promise<boolean> {
     return this.db.transaction(async (trx) => {
       // FOR SHARE holds off closing the room and revokeByRoom until this
@@ -148,10 +148,10 @@ export class KnexInvitationRepository implements InvitationRepository {
       if (!open) return false
       const valid = await trx('invitations')
         .where({ id: invitationId, room_id: roomId, revoked: false })
-        .andWhere('expires_at', '>', now)
         .forShare()
-        .first('id')
-      if (!valid) return false
+        .first('expires_at')
+      // Either lock can wait past expiry. Sample time only after both return.
+      if (!valid || Number(valid.expires_at) <= clock()) return false
       await new KnexInvitationRepository(trx).recordMembership(
         roomId,
         accountId,
@@ -264,11 +264,11 @@ export class InMemoryInvitationRepository implements InvitationRepository {
     roomId: string,
     accountId: string,
     invitationId: string,
-    now: number,
+    clock: () => number,
   ): Promise<boolean> {
     const invite = this.invitations.get(invitationId)
     if (!this.roomIsOpen(roomId)) return false
-    if (!invite || invite.roomId !== roomId || invite.revoked || invite.expiresAt <= now)
+    if (!invite || invite.roomId !== roomId || invite.revoked || invite.expiresAt <= clock())
       return false
     // recordMembership writes before its first await, so nothing runs between.
     void this.recordMembership(roomId, accountId, 'guest', invitationId)

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import {
   type Account,
   type AccountRepository,
@@ -27,7 +27,9 @@ export type { Account }
 // invite: a room invitation the guest started sign-in with (phase 13 MU3),
 // admitted at the callback so a return in a new tab still joins the room;
 // null when the posted invitation was malformed, so the return says so.
-type Pending = { verifier: string; expires: number; invite?: string | null }
+// A retry identifier grants no access and is independent of the OAuth state.
+type HeldInvite = { invite: string | null; attempt: string }
+type Pending = { verifier: string; expires: number; held?: HeldInvite }
 export type AuthHooks = {
   // Re-validates the invitation and admits the account; the room id, or null
   // when the invitation is malformed, expired, revoked or replaced.
@@ -81,10 +83,10 @@ async function postedInvite(request: Request): Promise<string | null> {
 
 // The page navigates to Spotify itself: a form post redirected to another
 // origin is blocked by the content security policy's form-action 'self'.
-function authoriseAddress(url: string, cookie: string): Response {
+function authoriseAddress(url: string, cookie: string, attempt: string): Response {
   const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
   headers.append('Set-Cookie', cookie)
-  return new Response(JSON.stringify({ url }), { status: 200, headers })
+  return new Response(JSON.stringify({ url, attempt }), { status: 200, headers })
 }
 
 // Where the callback sends the browser: the room the held invitation admitted
@@ -92,15 +94,15 @@ function authoriseAddress(url: string, cookie: string): Response {
 // invitation message, the failed admission message, or home.
 async function admitHeldInvite(
   accountId: string,
-  invite: string | null | undefined,
+  held: HeldInvite | undefined,
   { admit }: AuthHooks,
 ): Promise<string> {
-  if (invite === null) return '/?invite=invalid'
-  if (!invite || !admit) return '/'
-  // A failure here never fails the sign-in, but is said: a page that kept the
-  // invite joins with it, and a new tab never opens the account's own room.
-  const roomId = await admit(accountId, invite).catch(() => undefined)
-  if (roomId === undefined) return '/?invite=failed'
+  if (!held) return '/'
+  if (!held.invite) return '/?invite=invalid'
+  // Only the originating attempt may retry. The fragment never goes to
+  // Spotify or the HTTP server when the page loads.
+  const roomId = await admit?.(accountId, held.invite).catch(() => undefined)
+  if (roomId === undefined) return '/?invite=failed#attempt=' + held.attempt
   return roomId ? `/?joined=${encodeURIComponent(roomId)}` : '/?invite=invalid'
 }
 
@@ -254,11 +256,13 @@ export function createAuth(options: {
       await sessionRepo.sweepExpired(now)
       const state = randomBase64Url(24),
         verifier = randomBase64Url()
-      const invite = startWithInvite ? await postedInvite(request) : undefined
+      const held = startWithInvite
+        ? { invite: await postedInvite(request), attempt: randomUUID() }
+        : undefined
       pending.set(state, {
         verifier,
         expires: clock() + 600000,
-        ...(startWithInvite && { invite }),
+        held,
       })
       const challenge = createHash('sha256').update(verifier).digest('base64url')
       const authorise = new URL(authorizeUrl)
@@ -279,7 +283,7 @@ export function createAuth(options: {
       // MU0b: re-consent re-runs the current full scope list with show_dialog so
       // Spotify always prompts, even for sessions created before a scope expansion.
       if (path === '/api/auth/spotify/reconsent') authorise.searchParams.set('show_dialog', 'true')
-      if (startWithInvite) return authoriseAddress(authorise.toString(), stateCookie(state, 600))
+      if (held) return authoriseAddress(authorise.toString(), stateCookie(state, 600), held.attempt)
       return redirectResponse(authorise.toString(), [stateCookie(state, 600)])
     }
     if (path === '/api/auth/spotify/callback' && request.method === 'GET') {
@@ -346,7 +350,7 @@ export function createAuth(options: {
         tokenExpires: now + token.expires_in * 1000,
       })
       await recordSignIn(account.id)
-      const landing = await admitHeldInvite(account.id, saved.invite, hooks)
+      const landing = await admitHeldInvite(account.id, saved.held, hooks)
       return redirectResponse(landing, [
         cleared,
         sessionCookie(key, Math.floor(config().auth.sessionTtlMs / 1000)),

@@ -5,12 +5,12 @@ import { INVITATION_TOKEN_PATTERN } from '@encore/contracts'
 //
 // none        no invite: the signed-in account opens its own room
 // invited     an invite link was opened; the token is kept for joining
-// signing-in  the guest left for Spotify with the invite (the server holds
-//             it too, so a return in a new tab still admits them)
+// signing-in  one start in flight through navigation. The server supplies
+//             the attempt ID and holds the invitation for a new-tab return.
 // admitted    joined: the room id and the session are enough, also on reload
 // invalid     the invite was malformed, expired, revoked or replaced
 // unavailable signed in, but the server could not finish admitting the invite
-//             it held, and this tab has no invite to retry with
+//             it held, and this tab has no matching attempt to retry
 //
 // The state lives in this tab's sessionStorage under one key, read and written
 // only here. Join results carry the invite they were for, so a result for an
@@ -18,7 +18,8 @@ import { INVITATION_TOKEN_PATTERN } from '@encore/contracts'
 
 export type AdmissionState =
   | { phase: 'none' }
-  | { phase: 'invited' | 'signing-in'; token: string }
+  | { phase: 'invited'; token: string }
+  | { phase: 'signing-in'; token: string | null; attempt: string | null }
   | { phase: 'admitted'; roomId: string }
   | { phase: 'invalid' }
   | { phase: 'unavailable' }
@@ -27,13 +28,14 @@ export type AdmissionEvent =
   | { type: 'link'; token: string | null }
   // The guest leaves for Spotify sign-in with the invite.
   | { type: 'signIn' }
+  | { type: 'redirect'; token: string | null; attempt: string }
   // Back from sign-in: the room the server admitted the guest to, or null
   // when it refused the invite.
   | { type: 'returned'; roomId: string | null }
   // Back from Spotify without signing in (denied or failed).
   | { type: 'signInFailed' }
   // Signed in, but the server could not finish admitting the invite it held.
-  | { type: 'admissionFailed' }
+  | { type: 'admissionFailed'; attempt: string | null }
   // Joining with the invite succeeded or was refused.
   | { type: 'joined'; token: string; roomId: string }
   | { type: 'refused'; token: string }
@@ -79,24 +81,33 @@ export function transition(state: AdmissionState, event: AdmissionEvent): Admiss
     // a new tab starts with none.
     case 'returned':
       return { state: event.roomId ? { phase: 'admitted', roomId: event.roomId } : INVALID }
-    // Also from signing-in: the guest came back without finishing and tries again.
     case 'signIn':
-      return state.phase === 'invited' || state.phase === 'signing-in'
-        ? { state: { phase: 'signing-in', token: state.token } }
-        : reject('invalid')
-    case 'signInFailed':
-      return state.phase === 'signing-in'
-        ? { state: { phase: 'invited', token: state.token } }
-        : reject('invalid')
-    // A tab that kept the invite joins with it now the guest is signed in; a
-    // new tab can only say so (never the account's own room instead).
-    case 'admissionFailed':
+      if (state.phase !== 'invited' && state.phase !== 'invalid') return reject('invalid')
       return {
-        state:
-          state.phase === 'invited' || state.phase === 'signing-in'
-            ? { phase: 'invited', token: state.token }
-            : UNAVAILABLE,
+        state: {
+          phase: 'signing-in',
+          token: state.phase === 'invited' ? state.token : null,
+          attempt: null,
+        },
       }
+    case 'redirect':
+      if (state.phase !== 'signing-in') return reject('invalid')
+      if (state.token !== event.token || state.attempt !== null) return reject('stale')
+      return { state: { ...state, attempt: event.attempt } }
+    case 'signInFailed':
+      if (state.phase !== 'signing-in') return reject('invalid')
+      return { state: state.token ? { phase: 'invited', token: state.token } : INVALID }
+    case 'admissionFailed':
+      // Other tabs may hold unrelated valid invitations. Never select one
+      // merely because this browser now has an authenticated session.
+      if (
+        state.phase === 'signing-in' &&
+        state.token &&
+        state.attempt &&
+        state.attempt === event.attempt
+      )
+        return { state: { phase: 'invited', token: state.token } }
+      return { state: UNAVAILABLE }
     case 'joined':
     case 'refused':
       if (state.phase !== 'invited' && state.phase !== 'signing-in') return reject('invalid')
@@ -116,7 +127,9 @@ export function admissionView(state: AdmissionState): AdmissionView {
       return { guest: false, target: undefined, notice: null }
     case 'invited':
     case 'signing-in':
-      return { guest: true, target: { invite: state.token }, notice: null }
+      return state.token
+        ? { guest: true, target: { invite: state.token }, notice: null }
+        : { guest: true, target: undefined, notice: 'invalid' }
     case 'admitted':
       return { guest: true, target: state.roomId, notice: null }
     case 'invalid':
@@ -133,7 +146,7 @@ export function signInRequest(state: AdmissionState): { invite: string } | null 
   switch (state.phase) {
     case 'invited':
     case 'signing-in':
-      return { invite: state.token }
+      return { invite: state.token ?? '' }
     case 'invalid':
       return { invite: '' }
     case 'none':
@@ -152,9 +165,11 @@ function parse(raw: string | null): AdmissionState {
     return NO_ADMISSION
   }
   if (!value || typeof value !== 'object') return NO_ADMISSION
-  const { phase, token, roomId } = value as Record<string, unknown>
-  if ((phase === 'invited' || phase === 'signing-in') && typeof token === 'string')
-    return TOKEN.test(token) ? { phase, token } : NO_ADMISSION
+  const { phase, token, roomId, attempt } = value as Record<string, unknown>
+  const validToken = typeof token === 'string' && TOKEN.test(token)
+  if (phase === 'invited' && validToken) return { phase, token }
+  if (phase === 'signing-in' && (validToken || token === null))
+    return { phase, token, attempt: typeof attempt === 'string' ? attempt : null }
   if (phase === 'admitted' && typeof roomId === 'string' && roomId) return { phase, roomId }
   if (phase === 'invalid') return INVALID
   if (phase === 'unavailable') return UNAVAILABLE

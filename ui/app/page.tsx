@@ -211,10 +211,6 @@ export default function Home() {
   )
   // The guest's admission from an invite link (phase 13 MU3). It is restored
   // from this tab's storage on mount, and every change is saved there at once.
-  // One sign-in start at a time: a second click while one is waiting does
-  // nothing (the ref guards clicks within the same render).
-  const [startingSignIn, setStartingSignIn] = useState(false)
-  const signInStarting = useRef(false)
   const [restoredAdmission] = useState(() =>
     typeof window === 'undefined' ? NO_ADMISSION : loadAdmission(sessionStorage),
   )
@@ -441,16 +437,35 @@ export default function Home() {
     if (joinedRoom || failedAdmission || returned.get('invite') === 'invalid') {
       admit(
         failedAdmission
-          ? { type: 'admissionFailed' }
+          ? {
+              type: 'admissionFailed',
+              attempt: new URLSearchParams(location.hash.slice(1)).get('attempt'),
+            }
           : { type: 'returned', roomId: joinedRoom || null },
       )
       returned.delete('joined')
       returned.delete('invite')
       const query = returned.toString()
       history.replaceState(history.state, '', location.pathname + (query ? '?' + query : ''))
-    } else if (returned.has('auth') && admission.current.current.phase === 'signing-in') {
+    } else if (admission.current.current.phase === 'signing-in') {
+      // Denial, a reload or Back without completing the provider round trip.
       admit({ type: 'signInFailed' })
     }
+    function restoreFromHistory(event: PageTransitionEvent) {
+      if (event.persisted && admission.current.current.phase === 'signing-in')
+        admit({ type: 'signInFailed' })
+    }
+    function reopenInvitation() {
+      // Reopening the link at / changes only the fragment. Run the normal
+      // initialisation so it consumes the invitation and rechecks the session.
+      if (
+        admission.current.current.phase === 'unavailable' &&
+        new URLSearchParams(location.hash.slice(1)).has('invite')
+      )
+        location.reload()
+    }
+    window.addEventListener('pageshow', restoreFromHistory)
+    window.addEventListener('hashchange', reopenInvitation)
     if (isListeningView(location.search)) setTab('listening')
     if (isProfileView(location.search)) setTab('profile')
     const error = authMessage(new URLSearchParams(location.search).get('auth'))
@@ -472,6 +487,8 @@ export default function Home() {
         tell('Could not check your sign-in. Reload to retry.')
       })
     return () => {
+      window.removeEventListener('pageshow', restoreFromHistory)
+      window.removeEventListener('hashchange', reopenInvitation)
       trackPlaybackStop.current?.()
       cancelAnnouncement()
     }
@@ -1745,26 +1762,22 @@ export default function Home() {
   // blocked by the content security policy's form-action 'self'.
   async function signInWithInvite() {
     const request = signInRequest(admission.current.current)
-    if (!request || signInStarting.current) return
-    signInStarting.current = true
-    setStartingSignIn(true)
+    if (!request || admit({ type: 'signIn' }).rejected) return
     const { invite } = request
-    if (invite) admit({ type: 'signIn' })
     try {
       const response = await fetch('/api/auth/spotify/start', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ invite }),
       })
-      const { url } = (await response.json()) as { url?: unknown }
-      if (!response.ok || typeof url !== 'string') throw new Error('No sign-in address')
+      const { url, attempt } = (await response.json()) as { url?: unknown; attempt?: unknown }
+      if (!response.ok || typeof url !== 'string' || typeof attempt !== 'string' || !attempt)
+        throw new Error('Invalid sign-in response')
+      if (admit({ type: 'redirect', token: invite || null, attempt }).rejected) return
       location.assign(url)
     } catch {
-      if (invite) admit({ type: 'signInFailed' })
-      tell('Could not start Spotify sign-in. Please try again.')
-    } finally {
-      signInStarting.current = false
-      setStartingSignIn(false)
+      if (!admit({ type: 'signInFailed' }).rejected)
+        tell('Could not start Spotify sign-in. Please try again.')
     }
   }
 
@@ -1836,7 +1849,7 @@ export default function Home() {
                     type="button"
                     className="signin"
                     onClick={signInWithInvite}
-                    disabled={startingSignIn}
+                    disabled={admission.state.phase === 'signing-in'}
                   >
                     Continue with Spotify
                   </button>
