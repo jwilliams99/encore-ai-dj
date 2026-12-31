@@ -18,6 +18,8 @@ The logger masks credentials by key and token shape. The conversational DJ filte
 
 Treat local XML inputs as untrusted at the parser boundary. Reject document type declarations and entity processing before writing derived files. Verify both scripts with harmless declarations in temporary fixtures, plus normal assets. This does not make arbitrary SVG safe to render. Keep the existing trust boundary for reviewed master paths and native renderers. Never print scanner matches or store credentials in source. Do not change runtime authentication, grants, application data, cloud resources, CI settings, detection rules or Git history. Report full-history and current-file results separately under [#291](https://github.com/jwilliams99/encore-ai-dj/issues/291).
 
+The local checks follow the secrets and dependency controls in `SECURITY_BY_DEFAULT.md`. Run `scripts/test-tracked-secrets.sh` from a checkout with `origin/main` fetched. It scans the full Git index and changed files offline in temporary read-only Docker mounts. The separate history check still applies. The logger generates database URLs with random passwords on a reserved domain and checks the exact redacted output. No test contacts that domain.
+
 ### Baseline at ba46401
 
 - Semgrep 1.159.0 ran 612 rules on 482 files. Four errors cover the logger fixture and the three local XML reads. Eight warnings, one informational result and one lexical diagnostic are separate.
@@ -49,9 +51,17 @@ Status: 🟡 In Progress
   Status: ⏳ In Progress\
   Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Keep the scope separate from MI.\
   Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed.\
-  Evidence: _pending_
+  Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Verification below covers the implementation at `cd18abe`. Remote CI is disabled and remains outstanding.
 
 **Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
+
+### Local verification on 31 December 2026
+
+- `0cf0c7b` reproduced the three unsafe XML reads. At `2555e63` both test methods and the asset verifier passed. The generator ran only on a temporary copy with a harmless declaration. No artwork changed and the native rendering tools were not exercised.
+- `cf17519` reproduced eight Gitleaks matches in the index. `ca5018a` cleared them. The offline TruffleHog scan then identified four database examples in the logging test, identical to the base scan of that file. `cbe2736` reproduced the four matches. `cd18abe` cleared them. All 71 focused tests passed.
+- At `cd18abe`, `npm run check` passed 785 tests with zero skipped, 0.97% duplicated lines and both builds using isolated PostgreSQL. No browser behaviour changed.
+- Gitleaks found zero in the index and branch commits. The full scan returned 11 matches, identical by commit, file, line and rule to the register. TruffleHog found none in changed files with verification off. No scanner rules changed.
+- Semgrep reported zero errors, eight inherited warnings and one inherited informational finding. A scanner pattern lexical diagnostic persisted. npm audit reported two moderate advisories. The pinned Python audit confirmed the Pillow advisory above and no defusedxml advisory.
 
 ## Deviations
 
