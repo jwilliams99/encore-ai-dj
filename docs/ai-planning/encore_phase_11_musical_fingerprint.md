@@ -297,10 +297,10 @@ Ignore an event from before the eligible interval. If the account becomes restri
 🟡 In Progress
 
 - Step: F0.1\
-  Status: ⏳ In Progress\
+  Status: 🔎 Under Review\
   Implementation action: Agree the first listener segment, musical question, buyer, catalogue and success criteria. Document whether mandatory profiling is permitted, the minimum inputs across rooms, notice for new and existing listeners, account exit, retention, optional purposes and recipients. Assign ownership of the worker foundation. Prepare the public plan for review. Define the council protocol, permitted inputs by stage and evaluation baselines. Start with scripted evidence and responses.\
   Verification action: Trace one simulated DJ selection from proposal through Spotify resolution, playback and deliberate replay. Compare it with a failed start, a guest request and an automatic repeat. Check prior history, a restriction during a build and a blocked partner export. Record each live-use decision separately. Run the plan and repository text checks before publication. Walk through the three council examples, a tied review and a failed chair. Verify the seven-call limit and the absence of any real provider request in this step.\
-  Evidence: Owner approval recorded above. The scripted trace and council examples document expected results only. Verification and independent review are pending.
+  Evidence: Branch `plan/musical-fingerprint/phase-0-F0.1-plan`, [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392). The documentation walkthrough covers the scripted trace, panel disagreement and failed chair. At `1abb99a`, `npm run check` passed with 775 tests and both builds on isolated PostgreSQL. The new document had no scanner findings. Existing security findings remain unresolved. Track final-head validation, independent review and merge decisions on the PR.
 
 **Validation boundary** — A reviewer can trace each output to permitted inputs. The live trial stays blocked until mandatory processing, notice, listener rights, exit and retention are cleared for the surface and market and the experiment has a written stop rule.
 
