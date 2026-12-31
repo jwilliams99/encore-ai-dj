@@ -1,0 +1,58 @@
+Created: 2026-12-31 16:21 Australia/Sydney\
+Completed: Not completed\
+Approved by: Jason Williams\
+Approved date: 2026-12-31 16:27 Australia/Sydney\
+Mirrors: None
+
+# Security checks for local brand scripts and synthetic examples
+
+## Pre-implementation gates
+
+### Prior art and reuse check
+
+Checked `main` at `ba46401`. The brand generator reads the outline masters and parses generated fragments. The verifier reads SVG and Android XML and already uses Pillow. Both are local Python tools. No safe XML helper or Python dependency manifest exists in the inspected tree. Use [defusedxml](https://pypi.org/project/defusedxml/) with document type declarations forbidden. Keep the renderer and artwork unchanged. Run the tests against temporary copies of the brand directory.
+
+The logger masks credentials by key and token shape. The conversational DJ filters distinctive prompt markers. Room tests compare the stored key against the original and its hash. Preserve these assertions with synthetic values generated during tests. Refer to the variable by name in the site instructions. The existing Gitleaks and Semgrep scans provide the failing checks for static examples. Cross-surface checks covered shared contracts, API, UI, site, scripts and CI. No worker or runtime dependency is required.
+
+### Threat model
+
+Treat local XML inputs as untrusted at the parser boundary. Reject document type declarations and entity processing before writing derived files. Verify both scripts with harmless declarations in temporary fixtures, plus normal assets. This does not make arbitrary SVG safe to render. Keep the existing trust boundary for reviewed master paths and native renderers. Never print scanner matches or store credentials in source. Do not change runtime authentication, grants, application data, cloud resources, CI settings, detection rules or Git history. Report full-history and current-file results separately under [#291](https://github.com/jwilliams99/encore-ai-dj/issues/291).
+
+### Baseline at ba46401
+
+- Semgrep 1.159.0 ran 612 rules on 482 files. Four errors cover the logger fixture and the three local XML reads. Eight warnings, one informational result and one lexical diagnostic are separate.
+- Gitleaks 8.30.1 reported eight current matches and eleven in the 533-commit history. The historical locations match the redacted register. No live credential was established. Replacing present examples leaves the historical results in place.
+- The existing asset verifier passed in an isolated environment. The package audit reported no published vulnerabilities for defusedxml 0.7.1 and one [moderate ImageMath advisory](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for Pillow 13.0.0. The verifier uses Pillow for image dimensions, formats and icon sizes and does not invoke ImageMath.
+
+### Historical scan decision
+
+Jason Williams approved this decision on 31 December 2026 at 16:27 Australia/Sydney. He owns it through 7 January 2027 (Australia/Sydney) for S1 and F1.1 only. It covers the eleven historical matches below. Current files and new commits must be clean. Keep full scans enabled and compare the commit, path, line and rule for each result. A different location, evidence of actual credential exposure or expiry blocks publication. This decision changes no scanner configuration and covers no other failed or unavailable check.
+
+| Commit         | File                                        | Line          | Rule            | Reason                 |
+| -------------- | ------------------------------------------- | ------------- | --------------- | ---------------------- |
+| `8f34ced10870` | `site/README.md`                            | 37            | generic-api-key | Documentation example  |
+| `92fc463b23db` | `site/README.md`                            | 37            | generic-api-key | Documentation example  |
+| `f9fea93ef5ec` | `site/README.md`                            | 36            | generic-api-key | Documentation example  |
+| `ce386827dd5a` | `api/src/logging/logger.test.ts`            | 89            | generic-api-key | Redaction fixture      |
+| `ce386827dd5a` | `api/src/logging/logger.test.ts`            | 130           | jwt             | Redaction fixture      |
+| `2efbb3ca989a` | `api/src/dj/dj.test.ts`                     | 669           | generic-api-key | Prompt disclosure test |
+| `9cd96ad75a2a` | `api/src/repositories/repositories.test.ts` | 430, 432      | generic-api-key | Room test keys         |
+| `4e95819e71c4` | `api/src/repositories/repositories.test.ts` | 414, 415, 424 | generic-api-key | Room test keys         |
+
+The [redacted triage](https://github.com/jwilliams99/encore-ai-dj/issues/291#issuecomment-8242303566) found synthetic fixtures and an example with no usable value. There is no identified live credential to rotate. Keep the issue open for historical verification.
+
+## Phase 1 — S1 · Source findings
+
+Status: 🟡 In Progress
+
+- Step: S1 — `plan/security/phase-1-S1-scanner-findings`\
+  Status: ⏳ In Progress\
+  Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Keep the scope separate from MI.\
+  Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed.\
+  Evidence: _pending_
+
+**Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
+
+## Deviations
+
+None recorded.
