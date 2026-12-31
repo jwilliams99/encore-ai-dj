@@ -1,3 +1,4 @@
+import { capture } from './capture.ts'
 import type { Knex } from 'knex'
 import { config } from '../config/index.ts'
 import { live, withDeleted } from '../repositories/live.ts'
@@ -74,5 +75,5 @@ export function createEvidence(db: Knex, clock: () => number) {
           : null
       return { notice, eligible: active, permissions }
     })
-  return { change, view, permission }
+  return { change, view, permission, ...capture(locked) }
 }

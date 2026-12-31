@@ -1087,7 +1087,19 @@ export const rotationInputSchema = z
 // provider rights are server decisions. There is no client policy setter.
 export const optionalPurposes = ['research', 'commercial', 'disclosure'] as const
 export type OptionalPurpose = (typeof optionalPurposes)[number]
+const exposure = z
+  .object({
+    exposureId: z.uuid(),
+    recording: roomTrackSchema.shape.id,
+  })
+  .strict()
+const listenerReportSchema = z.discriminatedUnion('type', [
+  exposure.extend({ type: z.literal('visible') }),
+  exposure.extend({ type: z.enum(['started', 'failed']), attemptId: z.uuid() }),
+])
+export type ListenerReport = z.infer<typeof listenerReportSchema>
 export const listenerActionSchema = z.discriminatedUnion('type', [
+  ...listenerReportSchema.options,
   z
     .object({
       type: z.literal('permission'),

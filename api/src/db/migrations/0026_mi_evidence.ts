@@ -32,6 +32,7 @@ export async function up(db: Knex) {
   await db.schema.createTable('mi_exposures', (t) => {
     link(t)
     t.uuid('id').primary()
+    t.bigIncrements('sequence', { primaryKey: false })
     t.uuid('decision_id').notNullable().unique()
     t.string('room_id', 64).notNullable().references('id').inTable('rooms')
     t.integer('room_revision').notNullable()
@@ -65,6 +66,7 @@ export async function up(db: Knex) {
       .references([...key, 'exposure_id', 'id'])
       .inTable('mi_attempts')
     t.string('event_id', 64).nullable().unique().references('id').inTable('playback_events')
+    t.string('queue_id', 64).nullable().unique()
     t.string('kind', 24).notNullable()
     t.timestamp('occurred_at', { useTz: true }).notNullable()
     t.unique(['attempt_id', 'kind'])

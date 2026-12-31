@@ -903,7 +903,9 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       const result =
         action.data.type === 'exit'
           ? await mi.change(account.id, { type: 'exit', at: clock() })
-          : await mi.permission(account.id, action.data.purpose, action.data.allowed)
+          : action.data.type === 'permission'
+            ? await mi.permission(account.id, action.data.purpose, action.data.allowed)
+            : await mi.report(account.id, action.data)
       return result ? Response.json({ ok: true }) : error(409, 'Listener action unavailable')
     }
     // First authenticated request for a new account seeds one editable custom DJ.
