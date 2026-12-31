@@ -17,6 +17,7 @@ Today these machines live in clusters of booleans, refs, maps, timers and nullab
 - 2026-12-28 (in chat): plan the remediation of every implicit state machine found, in priority order.
 - 2026-12-30 (in chat): plan approved; start MU1. The MU3 behaviour change (the invitation held on the server during sign-in) is decided when MU3 starts, not now.
 - 2026-12-30 (in chat): the owner merged PR #370 (MU1); MU2 starts next, in the execution order below.
+- 2026-12-31 (in chat): remove the dead browser-speech announcement code in its own PR, outside the merge units: the banner MU1 found unreachable, its state and styles, `ui/app/announcements.ts` and its tests, the six `cancelAnnouncement` calls and the e2e speech mock. No behaviour change.
 - 2026-12-30 (in chat): Jason Williams authorised the fixes for the blockers on PR #375. He accepted the wording difference on #370 only and left its listening check open. He allowed an exception for unavailable remote checks on #375 only, owned by Jason Williams until 6 January 2027, with local results documented. No failed check or merge is approved by these decisions.
 
 ## Phase status

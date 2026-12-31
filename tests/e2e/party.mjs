@@ -600,17 +600,6 @@ apiHandler = async (request) => {
   return response
 }
 
-// Mock speech synthesis so headless CI does not wait on OS voices (issue #177).
-// speak() completes immediately via onend; cancel() is a no-op.
-function installMockSpeechSynthesis() {
-  window.speechSynthesis = {
-    cancel() {},
-    speak(utterance) {
-      queueMicrotask(() => utterance.onend?.())
-    },
-  }
-}
-
 // Mocked Web Playback SDK (MU0b): the browser journeys never load the real CDN script.
 // The mock records the session-bound token it receives and its disconnect lifecycle.
 function installMockSpotifySdk() {
@@ -835,7 +824,6 @@ try {
 
   const hostContext = await browser.newContext({ viewport: { width: 1200, height: 900 } })
   await mockSpotify(hostContext, 'host')
-  await hostContext.addInitScript(installMockSpeechSynthesis)
   await hostContext.addInitScript(installMockSpotifySdk)
   const hostPage = await hostContext.newPage()
   await hostPage.goto(base + '/')
@@ -2089,7 +2077,6 @@ try {
   // and room exit disposes the SDK device cleanly.
   const scopedContext = await browser.newContext({ viewport: { width: 1200, height: 900 } })
   await mockSpotify(scopedContext, 'scoped')
-  await scopedContext.addInitScript(installMockSpeechSynthesis)
   await scopedContext.addInitScript(installMockSpotifySdk)
   await scopedContext.route('https://p.scdn.co/**', (route) => route.abort())
   const scopedPage = await scopedContext.newPage()
