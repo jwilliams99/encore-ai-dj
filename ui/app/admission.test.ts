@@ -113,7 +113,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
-    admissionFailed: 'unavailable',
+    admissionFailed: 'stale',
     joined: 'invalid-event',
     'joined (older invite)': 'invalid-event',
     refused: 'invalid-event',

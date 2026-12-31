@@ -1474,6 +1474,18 @@ try {
   await signInAgain.click()
   await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
   assert.equal(await savedPhase(secondTab), 'admitted')
+  // #394: a failure from another attempt cannot evict an admitted tab.
+  // The current session still has to pass the normal room access check.
+  const staleReturn = base + '/?invite=failed#attempt=another-attempt'
+  await secondTab.goto(staleReturn)
+  await secondTab.getByRole('button', { name: /Account menu for/ }).waitFor()
+  assert.equal(await savedPhase(secondTab), 'admitted', 'a stale failure keeps the room')
+  await secondTab.locator('.hero h1').getByText('Two Past Midnight').waitFor()
+  assert.equal(secondTab.url(), base + '/')
+  await secondTab.route('**/api/party?room=*', (route) => route.fulfill({ status: 404 }))
+  await secondTab.goto(staleReturn)
+  await secondTab.getByText('This invitation is invalid or has expired.').waitFor()
+  assert.equal(await savedPhase(secondTab), 'invalid', 'a refused room still ends admission')
   await tabContext.close()
 
   // Phase 13 MU3: the server can't finish admitting the held invite (here, the
