@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import {
   createLogger,
   createMemorySink,
@@ -121,7 +122,7 @@ test('redaction masks authorization headers, tokens, cookies and secrets in obje
     Cookie: 'other=value',
     access_token: 'tok_live_abcdef',
     refresh_token: 'ref_live_abcdef',
-    api_key: 'key_1234567890',
+    api_key: randomUUID(),
     apiKey: 'keyCamelCase',
     client_secret: 'shh-secret',
     password: 'hunter2',
@@ -162,12 +163,14 @@ test('redaction masks authorization headers, tokens, cookies and secrets in obje
 
 test('redaction masks high-entropy secrets and canary values inside strings', () => {
   const canary = 'ENCORE_SECRET_CANARY_VALUE_DO_NOT_LOG'
-  const jwt = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature-part'
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const jwt = [encode({ typ: 'JWT', alg: 'none' }), encode({ sub: 'fixture' }), 'fixture'].join('.')
   const bearerLine = 'Authorization: Bearer encore_test_token_abcdefghijklmnopqrstuvwxyz012345'
   const dbLine = 'connecting with postgres://admin:hunter2@db.internal:5432/encore'
   const cookieLine = 'Cookie: encore_session=abc123; Path=/'
 
   assert.equal(redact(canary), '[REDACTED]')
+  assert.equal(redact(jwt), '[REDACTED]')
   assert.match(String(redact(`token=${jwt}`)), /\[REDACTED\]/)
   assert.match(String(redact(bearerLine)), /\[REDACTED\]/)
   assert.equal(String(redact(bearerLine)).includes('encore_test_token_'), false)
