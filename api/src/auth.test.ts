@@ -690,3 +690,17 @@ test('a failed sign-in never admits the held invitation', async () => {
   assert.equal(replay?.headers.get('location'), '/?auth=invalid')
   assert.equal(asked, false)
 })
+
+test('a failure while admitting the invitation never fails the sign-in', async () => {
+  const auth = inviteAuth()
+  const { state, stateCookie } = stateOf(await startWithInvite(auth, INVITE))
+  const callback = await auth.handle(callbackRequest(state, stateCookie), {
+    admit: async () => {
+      throw new Error('database unavailable')
+    },
+  })
+  // Home, signed in: the page can still join with the invite it kept.
+  assert.equal(callback?.status, 302)
+  assert.equal(callback?.headers.get('location'), '/')
+  assert.ok(cookies(callback!, 'encore_session'))
+})
