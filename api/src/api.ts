@@ -1,3 +1,5 @@
+import type { Knex } from 'knex'
+import { createEvidence } from './mi/evidence.ts'
 import { createLogger, type Logger } from './logging/index.ts'
 import {
   InMemoryMuteEventRepository,
@@ -25,6 +27,7 @@ import {
   musicalDnaSchema,
   partySchema,
   playFailureResponseSchema,
+  listenerActionSchema,
   playbackEventInputSchema,
   playbackEventSchema,
   playlistDeleteResponseSchema,
@@ -167,6 +170,8 @@ export type PlayerTokenBucket = { minute: number; count: number }
 // held per room by suggestions.ts.
 export type PendingRecommendation = SuggestionState
 export type ApiOptions = {
+  // Injected only by synthetic fixtures. The deployed server supplies no MI store.
+  syntheticEvidence?: Knex
   clock?: () => number
   fetcher?: typeof fetch
   openRouter?: OpenRouterConfig
@@ -885,6 +890,22 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (authResponse) return authResponse
     const account = await auth.current(req)
     if (!account) return error(401, 'Sign in with Spotify to use Encore')
+    if (path === '/api/mi') {
+      if (!options.syntheticEvidence || config().server.env !== 'test') return missing()
+      const mi = createEvidence(options.syntheticEvidence, clock)
+      if (req.method === 'GET')
+        return Response.json(await mi.view(account.id), {
+          headers: { 'cache-control': 'no-store' },
+        })
+      if (req.method !== 'POST') return missing()
+      const action = listenerActionSchema.safeParse(await readJson(req))
+      if (!action.success) return error(400, 'Invalid listener action')
+      const result =
+        action.data.type === 'exit'
+          ? await mi.change(account.id, { type: 'exit', at: clock() })
+          : await mi.permission(account.id, action.data.purpose, action.data.allowed)
+      return result ? Response.json({ ok: true }) : error(409, 'Listener action unavailable')
+    }
     // First authenticated request for a new account seeds one editable custom DJ.
     await seedInitialDjIfNeeded(account.id)
     if (req.method === 'GET') {
