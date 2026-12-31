@@ -114,6 +114,13 @@ test('child logger inherits bindings and can override component', () => {
   assert.equal(record.service, 'encore-api')
 })
 
+function databaseFixture(protocol: 'postgres' | 'postgresql') {
+  const url = new URL(protocol + '://db.invalid/encore')
+  url.username = 'fixture'
+  url.password = randomUUID()
+  return url.href
+}
+
 test('redaction masks authorization headers, tokens, cookies and secrets in objects', () => {
   const input = {
     authorization: 'Bearer super-secret-token',
@@ -126,9 +133,9 @@ test('redaction masks authorization headers, tokens, cookies and secrets in obje
     apiKey: 'keyCamelCase',
     client_secret: 'shh-secret',
     password: 'hunter2',
-    db_url: 'postgres://user:pass@db.example/encore',
-    database_url: 'postgresql://u:p@host/db',
-    DATABASE_URL: 'postgres://u:p@host/db',
+    db_url: databaseFixture('postgres'),
+    database_url: databaseFixture('postgresql'),
+    DATABASE_URL: databaseFixture('postgres'),
     nested: {
       token: 'nested-token-value',
       safe: 'visible',
@@ -166,7 +173,7 @@ test('redaction masks high-entropy secrets and canary values inside strings', ()
   const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const jwt = [encode({ typ: 'JWT', alg: 'none' }), encode({ sub: 'fixture' }), 'fixture'].join('.')
   const bearerLine = 'Authorization: Bearer encore_test_token_abcdefghijklmnopqrstuvwxyz012345'
-  const dbLine = 'connecting with postgres://admin:hunter2@db.internal:5432/encore'
+  const dbLine = 'connecting with ' + databaseFixture('postgres')
   const cookieLine = 'Cookie: encore_session=abc123; Path=/'
 
   assert.equal(redact(canary), '[REDACTED]')
@@ -174,8 +181,7 @@ test('redaction masks high-entropy secrets and canary values inside strings', ()
   assert.match(String(redact(`token=${jwt}`)), /\[REDACTED\]/)
   assert.match(String(redact(bearerLine)), /\[REDACTED\]/)
   assert.equal(String(redact(bearerLine)).includes('encore_test_token_'), false)
-  assert.match(String(redact(dbLine)), /\[REDACTED\]/)
-  assert.equal(String(redact(dbLine)).includes('hunter2'), false)
+  assert.equal(redact(dbLine), 'connecting with [REDACTED]')
   assert.match(String(redact(cookieLine)), /\[REDACTED\]/)
   assert.equal(String(redact(cookieLine)).includes('abc123'), false)
 })
