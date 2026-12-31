@@ -6,7 +6,7 @@ import type { Auth } from '../auth.ts'
 import { resetConfigForTesting, setConfigForTesting } from '../config/index.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
 import { createDb, createDbConfig } from '../db/connection.ts'
 import { KnexAccountRepository } from '../repositories/account-repository.ts'
@@ -297,5 +297,116 @@ test('only attributable host choices cross rooms, never automatic picks, guest r
     await mi.change(host.id, { type: 'reinstate', at: ++now })
     assert.equal(await mi.decide(host.id, decision), null)
     assert.deepEqual(await mi.read(host.id), [])
+  })
+})
+test('party routes link a synthetic selection, queue row, command and callback without exposing private fields to the room', async (t) => {
+  t.after(resetConfigForTesting)
+  setConfigForTesting({ server: { env: 'test' } })
+  await isolated(async (db) => {
+    const host = await new KnexAccountRepository(db).upsertBySpotifyId('fixture', 'Host')
+    const rooms = new KnexRoomRepository(db)
+    const room = await rooms.create({
+      ownerId: host.id,
+      hostKey: randomUUID(),
+      guestKey: randomUUID(),
+      dj: 'Rusty',
+      currentTrack: null,
+    })
+    const auth: Auth = {
+      handle: async () => null,
+      current: async () => host,
+      accessToken: async () => null,
+    }
+    const options = {
+      syntheticEvidence: db,
+      roomRepo: rooms,
+      queueRepo: new KnexQueueRepository(db),
+      playbackEventRepo: new KnexPlaybackEventRepository(db),
+    }
+    const api = createApi(auth, options)
+    const mi = createEvidence(db, Date.now)
+    const now = Date.now()
+    await mi.change(host.id, {
+      type: 'notice',
+      cohort: 'existing',
+      at: now - 10,
+      joinedAt: now - 20,
+      effectiveAt: now - 1,
+      expiresAt: now + 60000,
+      noticeVersion: 'example-1',
+      policy: 'core-1',
+      rights: 'fixture-1',
+    })
+    const track = {
+      id: 'fixture',
+      provider: 'spotify',
+      uri: 'spotify:track:fixture',
+      title: 'Fixture',
+      artist: 'Test',
+    }
+    const select = (revision: number) =>
+      mi.decide(host.id, {
+        roomId: room.id,
+        revision,
+        dj: 'Rusty',
+        djVersion: 'v1',
+        recording: track.id,
+        surface: 'queue',
+        source: 'host',
+        session: randomUUID(),
+        rank: 1,
+        alternatives: [],
+        reason: 'manual',
+        accessRevision: 1,
+      })
+    const id = await select(room.revision)
+    assert.ok(id)
+    const post = (path: string, body: unknown, exposure: string = id) =>
+      api(
+        new Request('http://localhost/api/' + path, {
+          method: 'POST',
+          headers: {
+            origin: 'http://localhost',
+            'content-type': 'application/json',
+            'x-encore-exposure': exposure,
+          },
+          body: JSON.stringify(body),
+        }),
+      )
+    const add = await post('party/requests', { track, revision: room.revision, origin: 'queue' })
+    assert.equal(add.status, 200)
+    assert.deepEqual(
+      (await mi.read(host.id)).map((row) => row.kind),
+      ['choice'],
+    )
+    const { revision } = await add.json()
+    const play = await post('party/current', { current: track, revision, dj: 'Rusty' })
+    assert.equal(play.status, 200)
+    const attemptId = play.headers.get('x-encore-attempt')
+    assert.ok(attemptId)
+    assert.equal((await play.text()).includes(id), false)
+    const started = { type: 'started', attemptId, recording: track.id, exposureId: id }
+    assert.equal((await post('mi', started)).status, 200)
+    assert.equal((await post('mi', started)).status, 200)
+    assert.deepEqual((await mi.read(host.id)).map((row) => row.kind).sort(), ['choice', 'started'])
+    const wrong = await post('party/current', {
+      current: { ...track, uri: 'spotify:track:other' },
+      dj: 'Rusty',
+    })
+    assert.equal(wrong.status, 200)
+    assert.equal(wrong.headers.has('x-encore-attempt'), false)
+    assert.equal((await post('mi', started)).status, 409)
+    assert.equal(
+      (await post('party/playback/events', { kind: 'play', trackId: track.id, exposureId: id }))
+        .status,
+      400,
+    )
+    setConfigForTesting({
+      server: { env: 'production' },
+      secrets: { tokenKey: randomBytes(32).toString('hex') },
+    })
+    const disabled = createApi(auth, options)
+    assert.equal((await disabled(new Request('http://localhost/api/mi'))).status, 404)
+    assert.throws(() => createEvidence(db, Date.now), /only in tests/)
   })
 })
