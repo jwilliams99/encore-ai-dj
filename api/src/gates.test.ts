@@ -20,11 +20,12 @@ test('CI and quality gate configurations exist with documented thresholds', () =
   assert.ok(pkg.scripts.lint, 'package.json must define lint script')
   assert.ok(pkg.scripts['scan:secrets'], 'package.json must define scan:secrets script')
   assert.ok(pkg.scripts['scan:duplication'], 'package.json must define scan:duplication script')
-  assert.ok(pkg.scripts.check.includes('npm run lint'), 'npm run check must run lint')
-  assert.ok(
-    pkg.scripts.check.includes('npm run scan:duplication'),
-    'npm run check must run scan:duplication',
-  )
+  const full = pkg.scripts.check.split(' && ')
+  const local = pkg.scripts['check:local'].split(' && ')
+  assert.equal(full[0], 'npm run check:local', 'npm run check must start with the local gates')
+  assert.ok(local.includes('npm run lint'), 'the local gates must run lint')
+  assert.ok(local.includes('npm run scan:secrets'), 'the local gates must scan for secrets')
+  assert.ok(full.includes('npm run scan:duplication'), 'npm run check must run scan:duplication')
 
   // CI workflow runs lint, scan:duplication, scan:secrets
   assert.equal(existsSync(resolve(root, '.github/workflows/ci.yml')), true, 'ci.yml must exist')

@@ -69,7 +69,7 @@ Status: 🟡 In Progress
 
 ### Local enforcement
 
-At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned success from npm and the pre-commit hook was missing. Both guards passed after wiring the hook and shared command. They exercise both scanners with an isolated index, a file containing a space, an unstaged edit and an untracked local settings file. The brand checks passed Black, isort, Ruff, mypy, the XML tests and the original verifier. The pinned development dependency audit reported only the existing Pillow advisory. The final push check and review status belong on the PR.
+At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned success from npm and the pre-commit hook was missing. Both guards passed after wiring the hook and shared command. They exercise both scanners with an isolated index, a file containing a space, an unstaged edit and an untracked local settings file. The brand checks passed Black, isort, Ruff, mypy, the XML tests and the original verifier. The pinned development dependency audit reported only the existing Pillow advisory. At `23efb5d` both full runs stopped with 786 of 787 tests passing. The existing gate test looked only for a direct lint command. The updated test requires the shared local command first, verifies both lint and secret scanning inside it and still requires duplication scanning in the full command. The final push check and review status belong on the PR.
 
 ## Deviations
 
