@@ -25,7 +25,7 @@ Keep the existing invitation lifetime (four hours by default). Anyone with a for
 Cross-surface check completed for API, shared contracts, UI, DJ processing, storage and tests. No new worker or dependency proposed.
 
 - Extend `shared/src/index.ts` with a strict join schema, bounded plain-text name and named limits. Reuse invitation validation, chat frames and request contracts. Keep server policy authoritative.
-- Extend the locked admission in `api/src/repositories/invitation-repository.ts` and reuse `roomAccessId`. Migration 0001 permits a null Spotify ID, and migration 0003 requires account IDs for membership and request attribution. Create a fresh room guest identity without a Spotify ID. Never merge identities by name. Use the existing account, membership and sign-in event repositories, with equivalent in-memory behaviour.
+- Extend the locked admission in `api/src/repositories/invitation-repository.ts` and reuse `roomAccessId`. Migration 0001 permits a null Spotify ID. Migration 0003 requires `memberships.account_id` and allows `queue_items.added_by` to be null. Encore must set `added_by` to the guest’s server-assigned account ID for each guest request. Create a fresh room guest identity without a Spotify ID. Never merge identities by name. Use the existing account, membership and sign-in event repositories, with equivalent in-memory behaviour.
 - Spotify sessions require both OAuth tokens. Add a separate guest credential repository and additive Knex migration, bound to identity, invitation, room and expiry. Reuse session hashing, cookie protections and expiry cleanup. Keep the database guard exception limited to credentials. Roll back by disabling guest admission and removing only guest credentials. Preserve accounts, chat, requests and telemetry.
 - In `api/src/auth.ts`, `api/src/api.ts` and `api/src/chat.ts`, keep Spotify authentication separate. Add a same-origin JSON join operation, a scoped session lookup and leave operation. Use one server permission check for HTTP and WebSocket access. Keep guests out of account initialisation and default room selection. Allow only the invited room projection, chat, verified song requests and session operations.
 - Reuse `api/src/server.ts`, `api/src/dj/conversational.ts` and the queue repository for DJ addressing, catalogue verification, limits, revision conflicts and guest attribution. A DJ reply offers a song. Only an explicit guest action adds a request. No host token goes to a guest.
@@ -41,6 +41,14 @@ Cross-surface check completed for API, shared contracts, UI, DJ processing, stor
 | Repeated joins bypass limits or consume DJ and catalogue budgets               | Bound joins by source and invitation before issuing credentials. Retain room and sender limits, bound song lookups and test repeated joins, parallel requests and rejected requests with no downstream effects.                                                                                                                                                                           |
 | Room history, private listening or credentials reach another guest or provider | Scope replay to membership start, room and current DJ. Restrict guest output to shared room fields. Preserve existing AI consent boundaries, exclude private evidence from guest requests and test with two rooms under one host. Retain messages and sign-in telemetry under existing policy. Delete credentials on leave or expiry.                                                     |
 
+### Proposed privacy correction awaiting owner approval
+
+The review found a second path for earlier messages. The DJ reads room history independently of chat replay. G1 is blocked pending a decision on this correction.
+
+Apply the same admission boundary to replay and to the chat sent to the DJ. When a named guest asks the DJ a question, exclude messages from before that guest joined. For any reply shared with named guests, including one triggered by the host, use the latest admission among the guests who can receive it and the existing retention cutoff, whichever is later. Scope the query to the room and current DJ before applying the history limit. If a guest joins during generation, withhold any reply based on older context from that guest, including on replay. Treat uncertain message ordering as ineligible.
+
+Test with distinct messages before and after admission. Capture the mock provider request and assert that the earlier text is absent and eligible later text is present. Cover two guests arriving at different times, a host question, a join during generation and a reconnect. Verify both live delivery and replay. Never send real chat to a provider in these tests.
+
 ## Phase 0 — Record the decision
 
 Status: 🟡 In Progress
@@ -49,7 +57,7 @@ Status: 🟡 In Progress
   Status: 🔎 Under Review
   Implementation action: On approval, publish this plan on `plan/guest-access/phase-0-G0-plan` in one PR. Record the rule change separately in its own commit and resolve the open guest decision in `PRODUCT.md`. Distinguish intended access from the currently shipped experience.
   Verification action: Check the plan, repository text, formatting, scope and security wording. Run the repository checks and obtain independent review and owner merge approval before G1.
-  Evidence: [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397) opened at `e403d60`. The pre-push check passed with 785 tests, no skips or failures and both builds. Gitleaks found no leaks in the staged patches. Independent review requested.
+  Evidence: [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397) opened at `e403d60`. The pre-push check passed with 785 tests, no skips or failures and both builds. Gitleaks found no leaks in the staged patches. The [independent review](https://github.com/jwilliams99/encore-ai-dj/pull/397#issuecomment-8246409145) held `08ec652` for DJ history privacy and outstanding CI checks.
 
 ## Phase 1 — Join, chat and request a song
 
@@ -61,7 +69,7 @@ Status: 🔵 Not Started
   Verification action: Start with failing denial tests. Cover the threat model, allowed actions, transition table, stale results, cleanup and migrations on empty and populated isolated databases. Run `npm run check` and `npm run test:e2e`. Verify desktop, phone, keyboard, focus and reduced motion. Require independent review and owner approval at the latest head.
   Evidence: _pending_
 
-Acceptance requires a Spotify host and a fresh browser with no Spotify session. The host shares an invite. The guest joins by name without an OAuth redirect, exchanges messages with the host, asks the DJ for a song and adds it once. The host sees the attributed request. Reload preserves access. Leaving or losing access stops reading, sending and requesting, including on open sockets. No other room, private data, playback or host controls become available. Repeat the existing Spotify guest journey and confirm it still works.
+Acceptance requires a Spotify host and a fresh browser with no Spotify session. The host shares an invite. The guest joins by name without an OAuth redirect, exchanges messages with the host, asks the DJ for a song and adds it once. Check the stored requester ID against the guest account and confirm the host sees the attributed request. Reload preserves access. Leaving or losing access stops reading, sending and requesting, including on open sockets. No other room, private data, playback or host controls become available. Repeat the existing Spotify guest journey and confirm it still works.
 
 ## Deviations
 
@@ -72,5 +80,25 @@ Acceptance requires a Spotify host and a fresh browser with no Spotify session. 
   - Impact: G0 documentation formatting only. No change to the exception wording, guest permissions or acceptance criteria.
   - Remedy: Check the one-line diff and rerun Prettier.
   - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
+- Date: 2026-12-31 17:27 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Correct the description of migration 0003 and make the existing attribution check explicit ([#399](https://github.com/jwilliams99/encore-ai-dj/issues/399)).
+  - Reason: The queue permits a null requester. The application supplies the guest’s ID.
+  - Impact: G0 wording only. The G1 requirement to attribute each guest request is unchanged.
+  - Remedy: Verified the membership and queue columns against migration 0003.
+  - Requires re-approval: no
+  - Re-approved by: n/a
+  - Re-approved date: n/a
+
+- Date: 2026-12-31 17:28 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Proposed extension of the admission boundary to DJ context and delivery, pending owner approval.
+  - Reason: A DJ reply could disclose earlier messages even when replay hides them.
+  - Impact: G1 threat model, data handling and acceptance tests. No change to the running app.
+  - Remedy: Apply the proposed privacy correction above only after approval.
+  - Requires re-approval: yes
   - Re-approved by: n/a
   - Re-approved date: n/a
