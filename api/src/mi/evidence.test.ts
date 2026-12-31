@@ -107,6 +107,14 @@ test('only the authenticated listener can see the notice, authorise optional use
     }
     const view = await current()
     assert.equal(view.eligible, true)
+    assert.equal(
+      (await account({ type: 'right', right: 'restriction', accountId: guest.id })).status,
+      400,
+    )
+    assert.equal((await account({ type: 'right', right: 'erasure' })).status, 200)
+    assert.equal((await account({ type: 'right', right: 'erasure' })).status, 200)
+    assert.deepEqual((await current()).requested, ['erasure'])
+    assert.equal((await current()).eligible, true)
     assert.match(view.notice.text, /across rooms/)
     assert.equal(view.notice.version, notice.noticeVersion)
     assert.deepEqual(view.permissions, { research: false, commercial: false, disclosure: false })
@@ -119,6 +127,7 @@ test('only the authenticated listener can see the notice, authorise optional use
     user = guest
     assert.equal((await current()).eligible, false)
     assert.equal((await current()).notice, null)
+    assert.deepEqual((await current()).requested, [])
     user = host
     assert.equal((await account({ type: 'exit' })).status, 200)
     assert.equal((await current()).eligible, false)
@@ -286,6 +295,12 @@ test('only attributable host choices cross rooms, never automatic picks, guest r
     assert.equal(delivered.find((e) => e.kind === 'automatic')?.roomId, b.id)
     await rooms.updateCurrentTrack(a.id, undefined, 'Nyx')
     assert.equal(await send({ ...start, attemptId: replay }), 409)
+    await rooms.updateCurrentTrack(a.id, undefined, 'Rusty')
+    assert.equal(
+      await play(a.id, offer),
+      null,
+      'a DJ switch and return must not revive the old placement',
+    )
     await events.deleteByRoom(a.id)
     assert.deepEqual((await mi.read(host.id)).map((e) => e.kind).sort(), [
       'automatic',
