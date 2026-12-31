@@ -203,6 +203,8 @@ Apply the repository's `SECURITY_BY_DEFAULT.md` controls for least privilege, in
 | Jobs, credentials and costs                          | Duplicate work, late publication, exhausted budget or leaked secrets                                            | Atomic claims and reservations, deadlines, heartbeat, bounded retries and per-purpose stop switches. Run non-root with a read-only root and no published ports. Inject only required secrets. Log counts and error codes.                                                                                |
 | Offers and reports crossing the commercial boundary  | Hidden paid influence, re-identification or unauthorised matching                                               | Separate consent, clearly marked offers, frequency limits, restricted reporting and small-group suppression. Test repeated queries, withdrawal, refunds and absence of personal exports.                                                                                                                 |
 
+**F1.1 enforcement.** The test-only API accepts strict, authenticated requests after the existing origin check. It resolves the account from the session and validates issued identifiers against current ownership, eligibility and playback events. A browser cannot declare its own role or grant core access. Keep evidence out of shared party responses. No new database role, model access or deployment permission is granted.
+
 Out of scope are raw audio collection from listeners, sensitive-trait inference, precise whereabouts, cross-service identity matching and personalised pricing. Core profiling gives no authority for marketing or research.
 
 ## Event and feature contracts
@@ -315,10 +317,28 @@ Ignore an event from before the eligible interval. If the account becomes restri
 Jason Williams approved F1.1 on 31 December 2026 (Australia/Sydney). Use synthetic data only. Live processing, external calls, deployment, CI changes and new gate exceptions remain outside this approval.
 
 - Step: F1.1\
-  Status: ⏳ In Progress\
+  Status: 🧪 Testing\
   Implementation action: Link DJ decisions, Spotify recording IDs, queue entries, attempts and listener responses. Close only verified gaps. Add notices, account eligibility, rights handling, separate optional permissions, exposure IDs and action linkage. Define each signal’s owner, trigger, exclusions and retention. Keep live processing disabled at deployment level pending authorisation.\
   Verification action: Test automatic coverage across rooms for new and existing accounts, notice timing, pre-launch history, account exit, restrictions and reinstatement. Check that no UI or API sets a core preference, including forged requests. Test host, guest and automated actions, duplicate play reports across tabs, late events, unshown offers, same-song re-offers, nullable history and migration rollback.\
   Evidence: Branch `plan/musical-fingerprint/phase-1-F1.1-evidence` from `ba46401`. [Coordination](https://github.com/jwilliams99/encore-ai-dj/discussions/393#discussioncomment-20933166). Rechecked the prior art and threat model. Migration 0025 adds sign-in history only. Reuse server-derived playback actors and event IDs, room ownership and revision, strict request schemas and soft-delete helpers. Existing playback events lack notice and rights revisions, stable exposure identities and attempt linkage. No legacy event is eligible by default.
+
+### F1.1 synthetic contracts
+
+Only a test harness can inject an evidence database into `createApi`. The deployed server supplies none. Even with injection, the configuration must identify a test environment. No UI, model, background process, Spotify account or operator setting enables collection. The existing playback endpoints continue to work without these contracts.
+
+The fixture supplies a fictional notice delivery time, join date, policy, rights reference, expiry and decision context. A new listener needs a notice before joining. An existing listener needs a notice before the change takes effect. Verify real delivery, lawful use, retention and exit separately before considering any rollout. A simulated exit invalidates eligibility. A rights request records an acknowledgement only. It neither deletes an account nor fulfils a legal request.
+
+| Signal and owner                          | Trigger                                                                                                                                                   | Exclusions and retention                                                                                                                                                  |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Notice and eligibility · server           | The trusted fixture records a versioned notice, restriction, reinstatement or exit.                                                                       | No client eligibility switch, pre-interval history or earlier revision. Retain the revision trail for the fixture lifetime.                                               |
+| Optional use or rights request · listener | An authenticated request records a permission revision or a distinct request category.                                                                    | No impersonation, no effect on core coverage, no external recipient. Retain the receipt for the fixture lifetime.                                                         |
+| Decision and exposure · selector          | The fixture submits a decision for an owned room, DJ and revision. The server assigns fresh identifiers. A visible report identifies an exact suggestion. | A placement alone proves no impression. No late or superseded confirmation. Keep the references for the fixture lifetime.                                                 |
+| Queue action · server                     | The committed queue row and its playback event agree on the actor, recording, room, DJ and origin.                                                        | Count only deliberate host choices. Keep guest placement, automation and unknown intent separate. Retain event references for the fixture lifetime.                       |
+| Attempt and response · player             | A matching server command issues an attempt. The authenticated player reports a start or failure for its actual recording.                                | Count a delivery result once. No credit after a revision gap, including unrelated queue edits. A missing response remains unknown. Retain links for the fixture lifetime. |
+
+**Storage and checks.** Migration 0026 adds six tables with account scope, foreign keys and soft deletion. Account locks serialise updates. The account and revision prefix supports access and observation reads. Unique event, queue and attempt references prevent duplicate credit. Rollback refuses to discard recorded data. Synthetic tests remove their isolated schemas. Existing telemetry retention is unchanged.
+
+**Observed tests.** The failing commits `c686afd`, `6e96e7b`, `152c81b`, `4d3e7d6`, `89783cc` and `3a66175` precede their respective fixes `7f79596`, `b1bdedf`, `d67976a`, `09fc6e9`, `78b673c` and `45af591`. Six MI tests and the soft-delete query guard passed at the final implementation change. An earlier broad run encountered a rollback test that assumed 0023 was the last migration after removing 0024 and 0025. Pinning the test to 0023 restored its data-loss assertion. CI remains disabled and inherited findings remain open. No implementation exception applies.
 
 **Validation boundary** — A deliberate eligible host selection contributes positive evidence automatically. An automatic queue fill and a guest request do not. A second account cannot access the first account’s records. Declining all optional uses leaves the core profile active.
 
@@ -469,5 +489,17 @@ This record preserves the original review decision. Only a new independent revie
 - Impact: F0.1 remains recorded as merged with a verification gap. This grants no exception for later work.
 - Remedy: Preserve both entries, restore the separator in the F1.1 README update and check the resulting branch. Post-merge checks cannot establish pre-merge approval.
 - Requires re-approval: no (historical record only, no change to scope or gates).
+- Re-approved by: n/a
+- Re-approved date: n/a
+
+### F1.1 · Verification detail
+
+- Date: 2026-12-31 14:55 Australia/Sydney
+- Recorded by: Codex
+- Deviation: Document the test-only enforcement boundary and reject playback attribution whenever a room revision is missing from the chain.
+- Reason: A return to the same DJ and recording can otherwise revive an earlier placement.
+- Impact: The synthetic trace may omit a valid delivery after an unrelated queue edit. No change to live playback, collection authority or the approved stage boundary.
+- Remedy: Test the switch-back case. Revisit ambiguous gaps before a live trial.
+- Requires re-approval: no (conservative handling of unknown intent within the approved contract).
 - Re-approved by: n/a
 - Re-approved date: n/a
