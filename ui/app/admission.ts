@@ -98,6 +98,8 @@ export function transition(state: AdmissionState, event: AdmissionEvent): Admiss
       if (state.phase !== 'signing-in') return reject('invalid')
       return { state: state.token ? { phase: 'invited', token: state.token } : INVALID }
     case 'admissionFailed':
+      // This tab has already joined. Reopen by ID subject to live membership.
+      if (state.phase === 'admitted') return reject('stale')
       // Other tabs may hold unrelated valid invitations. Never select one
       // merely because this browser now has an authenticated session.
       if (
