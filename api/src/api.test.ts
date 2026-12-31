@@ -35,7 +35,11 @@ import {
   type ListeningEventRepository,
 } from './repositories/listening-event-repository.ts'
 import { json } from './test-utils.ts'
-import { InMemoryRoomRepository } from './repositories/room-repository.ts'
+import {
+  InMemoryRoomRepository,
+  KnexRoomRepository,
+  type RoomRepository,
+} from './repositories/room-repository.ts'
 import { InMemoryQueueRepository } from './repositories/queue-repository.ts'
 
 const base = 'https://app.test'
@@ -67,7 +71,7 @@ function setup(
     pitch?: SuggestionPitch
     logger?: Logger
     djEventRepo?: DjEventRepository
-    roomRepo?: InMemoryRoomRepository
+    roomRepo?: RoomRepository
     pendingRecommendations?: Map<string, PendingRecommendation>
     queueRepo?: InMemoryQueueRepository
   } = {},
@@ -145,6 +149,7 @@ function setup(
     api,
     auth,
     listeningEventRepo,
+    clock: () => now,
     advance(ms: number) {
       now += ms
     },
@@ -475,7 +480,7 @@ test('a sign-in admitted after the host closed the room gets no membership', asy
     await stack.api(makeRequest('/api/party', { cookie: host.sessionCookie }))
   ).json()
   const members = async () =>
-    (await roomRepo.invitations.findMembershipsByRoom(hostRoom.id, Date.now())).length
+    (await roomRepo.invitations.findMembershipsByRoom(hostRoom.id, stack.clock())).length
   const before = await members()
   let release: () => void = () => {}
   hold = new Promise<void>((resolve) => (release = resolve))
@@ -490,6 +495,45 @@ test('a sign-in admitted after the host closed the room gets no membership', asy
   const { location } = await late
   assert.equal(location, '/?invite=invalid', 'the closed room refuses the late guest')
   assert.equal(await members(), before, 'no membership is recorded in a closed room')
+})
+
+test('expiry as the invitation lock is acquired refuses the callback without a membership write', async () => {
+  const db = getDb()
+  const schema = 'admission_' + Date.now()
+  await db.schema.createSchema(schema)
+  const isolated = createDb({ ...createDbConfig(), searchPath: [schema] })
+  try {
+    await isolated.migrate.latest()
+    const roomRepo = new KnexRoomRepository(isolated)
+    const stack = setup({ roomRepo, accountRepo: new KnexAccountRepository(isolated) })
+    const { account } = await signIn(stack, 'expiry-host')
+    const room = await roomRepo.create({
+      ownerId: account.id,
+      dj: 'Rusty',
+      currentTrack: null,
+      hostKey: 'host',
+      guestKey: 'guest',
+    })
+    const token = 'e'.repeat(32)
+    const expiry = 1000
+    await roomRepo.invitations.createInvitation(room.id, token, expiry)
+    // Advance virtual time as PostgreSQL returns the locked invitation. No
+    // sleeps or wall-clock deadlines, even on a busy test runner.
+    isolated.on('query-response', (_rows, { sql }) => {
+      if (sql.includes('"invitations"') && sql.includes('for share')) stack.advance(expiry)
+    })
+    const { location } = await signInFromInvite(stack, 'expiry-guest', token)
+    assert.equal(stack.clock(), expiry)
+    const guests = await isolated('memberships').where({ room_id: room.id, role: 'guest' })
+    assert.deepEqual(
+      { location, writes: guests.length },
+      { location: '/?invite=invalid', writes: 0 },
+    )
+  } finally {
+    await isolated.destroy()
+    await db.raw('DROP SCHEMA IF EXISTS ?? CASCADE', [schema])
+    await closeDb()
+  }
 })
 
 async function beginListenBrainz(stack: Stack, cookie: string, shareForAi = true) {

@@ -741,12 +741,12 @@ async function mockSpotify(context, code, outcome = 'approve') {
 // browser allowed it) and the return is kept for another tab to load.
 // Fails with a clear message, rather than hanging, if sign-in never gets there.
 const SPOTIFY_RETURN_TIMEOUT_MS = 10000
-function callbackFrom(page) {
+function callbackFrom(page, timeout = SPOTIFY_RETURN_TIMEOUT_MS) {
   const authorise = accountsBase + '/authorize**'
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => reject(new Error('sign-in never reached the Spotify mock')),
-      SPOTIFY_RETURN_TIMEOUT_MS,
+      timeout,
     )
     page
       .route(authorise, async (route) => {
@@ -763,6 +763,93 @@ function callbackFrom(page) {
       })
       .catch(reject)
   })
+}
+
+// #389: no provider navigation must leave no interceptor behind.
+async function checkCallbackTimeout() {
+  const routes = new Set()
+  const page = {
+    route: async (pattern) => routes.add(pattern),
+    unroute: async (pattern) => routes.delete(pattern),
+  }
+  await assert.rejects(callbackFrom(page, 1), /never reached the Spotify mock/)
+  assert.equal(routes.size, 0, 'timeout removes the provider route')
+}
+
+async function checkProviderHandover(invite) {
+  const context = await browser.newContext()
+  try {
+    await mockSpotify(context, 'handover-guest')
+    const tab = await context.newPage()
+    let starts = 0
+    tab.on('request', (request) => {
+      if (request.url().endsWith('/api/auth/spotify/start')) starts++
+    })
+    const held = Promise.withResolvers()
+    await tab.route(accountsBase + '/authorize**', (route) => {
+      held.resolve(route)
+    })
+    await tab.goto(invite)
+    const button = tab.getByRole('button', { name: /Continue with Spotify/ })
+    const box = await button.boundingBox()
+    const click = () => tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const navigating = tab.waitForRequest(accountsBase + '/authorize**', {
+      timeout: SPOTIFY_RETURN_TIMEOUT_MS,
+    })
+    await click()
+    await navigating
+    await click()
+    await tab.waitForTimeout(300)
+    assert.equal(starts, 1, 'a click during provider navigation cannot replace the state cookie')
+    await (await held.promise).abort()
+    await tab.reload()
+    await button.waitFor()
+    assert.equal(await button.isEnabled(), true, 'an abandoned start can be retried on return')
+  } finally {
+    await context.close()
+  }
+}
+
+async function checkFailedReturn(invite, sameTab) {
+  const context = await browser.newContext()
+  try {
+    await mockSpotify(context, sameTab ? 'same-tab-retry' : 'other-tab-retry')
+    const first = await context.newPage()
+    await first.goto(invite)
+    const callback = callbackFrom(first)
+    await first.getByRole('button', { name: /Continue with Spotify/ }).click()
+    const address = await callback
+    const target = sameTab ? first : await context.newPage()
+    if (!sameTab) {
+      const other = await roomRepo.create({
+        ownerId: 'another-host',
+        dj: 'Rusty',
+        currentTrack: null,
+        hostKey: 'host',
+        guestKey: 'guest',
+      })
+      const token = 'b'.repeat(32)
+      await invitationRepo.createInvitation(other.id, token, Date.now() + 60000)
+      await target.goto(base + '/#invite=' + token)
+      await target.getByRole('button', { name: /Continue with Spotify/ }).waitFor()
+    }
+    const opens = []
+    target.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/party') opens.push(request.method())
+    })
+    failNextInvitationLookup = true
+    await target.goto(address)
+    if (sameTab) {
+      await target.locator('.hero h1').getByText('Two Past Midnight').waitFor({ timeout: 5000 })
+    } else {
+      await target.getByRole('button', { name: /Account menu for/ }).waitFor()
+      assert.deepEqual(opens, [], 'a failed callback must not join another tab’s invitation')
+      await target.getByText(/Could not open the invited room/).waitFor({ timeout: 5000 })
+    }
+    assert.equal(new URL(target.url()).hash, '')
+  } finally {
+    await context.close()
+  }
 }
 
 // A valid silent WAV so the guest preview tier really plays in the browser
@@ -1409,7 +1496,15 @@ try {
     .waitFor({ timeout: 5000 })
   assert.equal(await savedPhase(failedSecond), 'unavailable')
   assert.deepEqual(failedOpens, [], 'a failed admission never opens an owned room')
+  await failedSecond.goto(inviteValue)
+  await failedSecond.locator('.hero h1').getByText('Two Past Midnight').waitFor({ timeout: 5000 })
+  assert.equal(new URL(failedSecond.url()).hash, '', 'the reopened link is cleared')
   await failedContext.close()
+
+  await checkFailedReturn(inviteValue, false)
+  await checkFailedReturn(inviteValue, true)
+  await checkProviderHandover(inviteValue)
+  await checkCallbackTimeout()
 
   // Phase 13 MU3: one sign-in start at a time. A second click while the first
   // is waiting does nothing; the first then fails and the guest tries again.

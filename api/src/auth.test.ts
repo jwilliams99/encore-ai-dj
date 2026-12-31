@@ -705,7 +705,9 @@ test('a failed sign-in never admits the held invitation', async () => {
 
 test('a failure while admitting the invitation never fails the sign-in', async () => {
   const auth = inviteAuth()
-  const { state, stateCookie } = await stateOf(await startWithInvite(auth, INVITE))
+  const started = await startWithInvite(auth, INVITE)
+  const { state, stateCookie, url } = await stateOf(started)
+  const { attempt } = await started.json()
   const callback = await auth.handle(callbackRequest(state, stateCookie), {
     admit: async () => {
       throw new Error('database unavailable')
@@ -714,7 +716,11 @@ test('a failure while admitting the invitation never fails the sign-in', async (
   // Signed in, and told the admission failed: never plain home, where a new
   // tab would open the account's own room instead of the invited one.
   assert.equal(callback?.status, 302)
-  assert.equal(callback?.headers.get('location'), '/?invite=failed')
+  assert.match(attempt, /^[a-f0-9-]{36}$/)
+  assert.ok(!url.includes(attempt))
+  assert.equal(callback?.headers.get('location'), '/?invite=failed#attempt=' + attempt)
+  const another = await startWithInvite(auth, INVITE)
+  assert.notEqual((await another.json()).attempt, attempt, 'each attempt is distinct')
   assert.ok(cookies(callback!, 'encore_session'))
 })
 

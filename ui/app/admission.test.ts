@@ -18,10 +18,12 @@ import {
 const T = 'a'.repeat(32)
 const OTHER = 'b'.repeat(32)
 
+const attempt = 'a348ac27-06eb-4a6b-b209-57195587ac6c'
+
 const states: Record<AdmissionState['phase'], AdmissionState> = {
   none: NO_ADMISSION,
   invited: { phase: 'invited', token: T },
-  'signing-in': { phase: 'signing-in', token: T },
+  'signing-in': { phase: 'signing-in', token: T, attempt: null },
   admitted: { phase: 'admitted', roomId: 'room-1' },
   invalid: { phase: 'invalid' },
   unavailable: { phase: 'unavailable' },
@@ -31,11 +33,12 @@ const events: Record<string, AdmissionEvent> = {
   link: { type: 'link', token: OTHER },
   'link (malformed)': { type: 'link', token: null },
   signIn: { type: 'signIn' },
+  redirect: { type: 'redirect', token: T, attempt },
   returned: { type: 'returned', roomId: 'room-2' },
   'returned (refused)': { type: 'returned', roomId: null },
   signInFailed: { type: 'signInFailed' },
   // Signed in, but the server could not finish admitting the held invite.
-  admissionFailed: { type: 'admissionFailed' },
+  admissionFailed: { type: 'admissionFailed', attempt },
   joined: { type: 'joined', token: T, roomId: 'room-2' },
   'joined (older invite)': { type: 'joined', token: OTHER, roomId: 'room-2' },
   refused: { type: 'refused', token: T },
@@ -53,6 +56,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     link: 'invited',
     'link (malformed)': 'invalid',
     signIn: 'invalid-event',
+    redirect: 'invalid-event',
     // Spotify returned the guest in a new tab: the server admitted them.
     returned: 'admitted',
     'returned (refused)': 'invalid',
@@ -70,11 +74,11 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     link: 'invited',
     'link (malformed)': 'invalid',
     signIn: 'signing-in',
+    redirect: 'invalid-event',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
-    // This tab kept the invite: join with it now the guest is signed in.
-    admissionFailed: 'invited',
+    admissionFailed: 'unavailable',
     joined: 'admitted',
     'joined (older invite)': 'stale',
     refused: 'invalid',
@@ -86,13 +90,13 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
   'signing-in': {
     link: 'invited',
     'link (malformed)': 'invalid',
-    // Sign-in again after coming back (the earlier attempt was abandoned).
-    signIn: 'signing-in',
+    signIn: 'invalid-event',
+    redirect: 'signing-in',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     // Back without signing in (denied or failed): the invite is kept.
     signInFailed: 'invited',
-    admissionFailed: 'invited',
+    admissionFailed: 'unavailable',
     joined: 'admitted',
     'joined (older invite)': 'stale',
     refused: 'invalid',
@@ -105,6 +109,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     link: 'invited',
     'link (malformed)': 'invalid',
     signIn: 'invalid-event',
+    redirect: 'invalid-event',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
@@ -120,7 +125,8 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
   invalid: {
     link: 'invited',
     'link (malformed)': 'invalid',
-    signIn: 'invalid-event',
+    signIn: 'signing-in',
+    redirect: 'invalid-event',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
@@ -137,6 +143,7 @@ const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
     link: 'invited',
     'link (malformed)': 'invalid',
     signIn: 'invalid-event',
+    redirect: 'invalid-event',
     returned: 'admitted',
     'returned (refused)': 'invalid',
     signInFailed: 'invalid-event',
@@ -175,6 +182,7 @@ test('the states carry the invite or the room they belong to', () => {
   assert.deepEqual(transition(states.invited, events.signIn).state, {
     phase: 'signing-in',
     token: T,
+    attempt: null,
   })
   assert.deepEqual(transition(states['signing-in'], events.signInFailed).state, {
     phase: 'invited',
@@ -188,6 +196,34 @@ test('the states carry the invite or the room they belong to', () => {
     phase: 'admitted',
     roomId: 'room-2',
   })
+})
+
+test('only a matching failed callback can retry the invitation after navigation', () => {
+  const redirected = transition(states['signing-in'], events.redirect).state
+  const storage = memoryStorage()
+  saveAdmission(storage, redirected)
+  const saved = loadAdmission(storage)
+  assert.deepEqual(transition(saved, events.admissionFailed).state, states.invited)
+  for (const other of [null, 'different']) {
+    assert.deepEqual(
+      transition(saved, { type: 'admissionFailed', attempt: other }).state,
+      states.unavailable,
+    )
+  }
+  assert.equal(transition(saved, events.signIn).rejected?.reason, 'invalid')
+  assert.equal(transition(saved, events.redirect).rejected?.reason, 'stale')
+  assert.equal(
+    transition(states['signing-in'], { type: 'redirect', token: OTHER, attempt }).rejected?.reason,
+    'stale',
+  )
+})
+
+test('a malformed invitation also prevents overlapping starts and recovers after failure', () => {
+  const starting = transition(states.invalid, events.signIn).state
+  assert.equal(starting.phase, 'signing-in')
+  assert.equal(transition(starting, events.signIn).rejected?.reason, 'invalid')
+  assert.deepEqual(transition(starting, events.signInFailed).state, states.invalid)
+  assert.deepEqual(transition(starting, events.admissionFailed).state, states.unavailable)
 })
 
 test('a join result for an invite the guest has since replaced is stale', () => {
