@@ -716,3 +716,20 @@ test('a failure while admitting the invitation never fails the sign-in', async (
   assert.equal(callback?.headers.get('location'), '/')
   assert.ok(cookies(callback!, 'encore_session'))
 })
+
+// #386: a held invitation never survives a callback that fails the state
+// cookie check (another browser, or a forged return).
+test('a callback without the sign-in cookie admits nothing, even with an invitation held', async () => {
+  const auth = inviteAuth()
+  const { state } = await stateOf(await startWithInvite(auth, INVITE))
+  let asked = false
+  const callback = await auth.handle(callbackRequest(state, 'encore_oauth_state=other'), {
+    admit: async () => {
+      asked = true
+      return 'room-1'
+    },
+  })
+  assert.equal(callback?.headers.get('location'), '/?auth=invalid')
+  assert.equal(cookies(callback!, 'encore_session'), undefined)
+  assert.equal(asked, false)
+})
