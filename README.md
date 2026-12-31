@@ -101,13 +101,16 @@ docker compose down
 
 On 30 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) only. Jason Williams owns this exception until 6 January 2027. Record the local results against the exact PR commit in the PR description. Failed checks still apply. This exception leaves all other PRs and the repository settings unchanged.
 
-### Temporary exception for PR #392
+### Expired exception for PR #392
+
+This exception ended when [#392 merged](https://github.com/jwilliams99/encore-ai-dj/commit/3207b49e9a28b72b2875b3a0e3f886ffb9f99e98). Phase 11.1 uses synthetic fixtures only. Live Musical Intelligence processing remains disabled.
 
 On 31 December 2026 Jason Williams approved a documentation-only exception for [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392). Jason Williams owns the exception. It ends at merge, closure or 7 January 2027 at 14:00 Australia/Sydney, whichever comes first. It covers only the [Phase 11 plan](docs/ai-planning/encore_phase_11_musical_fingerprint.md#deviations) and this README entry.
 
 The exception covers unavailable remote checks while CI remains disabled and the inherited findings recorded against `d30889d` in the plan. The [historical matches](https://github.com/jwilliams99/encore-ai-dj/issues/291#issuecomment-8242303566) and [static analysis findings](https://github.com/jwilliams99/encore-ai-dj/discussions/393#discussioncomment-20931915) remain open. No scanner rules or repository settings change.
 
 Record the full local suite and scan results on the exact PR head. Any new finding, confirmed credential exposure, failed local check outside this exception or change beyond the two documents blocks the PR. Independent review and the owner’s subsequent GitHub merge approval are still required. The exception excludes implementation PRs and deployments.
+
 ### Temporary exception for PR #383
 
 On 31 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #383](https://github.com/jwilliams99/encore-ai-dj/pull/383) only. Jason Williams owns the exception until 6 January 2027. Record local security scans and both verification suites against the PR commit. Any failed check still blocks merge. The exception leaves repository settings and all other PRs unchanged.

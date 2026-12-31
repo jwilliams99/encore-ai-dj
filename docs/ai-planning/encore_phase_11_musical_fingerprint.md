@@ -294,13 +294,13 @@ Ignore an event from before the eligible interval. If the account becomes restri
 
 ### Status
 
-🟡 In Progress
+🟣 Other — merged with a verification gap
 
 - Step: F0.1\
-  Status: 🔎 Under Review\
+  Status: 🟪 Other — merged with a verification gap\
   Implementation action: Agree the first listener segment, musical question, buyer, catalogue and success criteria. Document whether mandatory profiling is permitted, the minimum inputs across rooms, notice for new and existing listeners, account exit, retention, optional purposes and recipients. Assign ownership of the worker foundation. Prepare the public plan for review. Define the council protocol, permitted inputs by stage and evaluation baselines. Start with scripted evidence and responses.\
   Verification action: Trace one simulated DJ selection from proposal through Spotify resolution, playback and deliberate replay. Compare it with a failed start, a guest request and an automatic repeat. Check prior history, a restriction during a build and a blocked partner export. Record each live-use decision separately. Run the plan and repository text checks before publication. Walk through the three council examples, a tied review and a failed chair. Verify the seven-call limit and the absence of any real provider request in this step.\
-  Evidence: Branch `plan/musical-fingerprint/phase-0-F0.1-plan`, [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392). The documentation walkthrough covers the scripted trace, panel disagreement and failed chair. At `1abb99a`, `npm run check` passed with 775 tests and both builds on isolated PostgreSQL. The new document had no scanner findings. Existing security findings remain unresolved. Track final-head validation, independent review and merge decisions on the PR.
+  Evidence: Branch `plan/musical-fingerprint/phase-0-F0.1-plan`, [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392). The documentation walkthrough covers the scripted trace, panel disagreement and failed chair. At `1abb99a`, `npm run check` passed with 775 tests and both builds on isolated PostgreSQL. The new document had no scanner findings. Existing security findings remain unresolved. [Independent review](https://github.com/jwilliams99/encore-ai-dj/pull/392#pullrequestreview-6569703497) and both 775-test runs covered `2b6e551`. After #383 landed, the branch moved to `7651ced` and the owner merged it as [`3207b49`](https://github.com/jwilliams99/encore-ai-dj/commit/3207b49e9a28b72b2875b3a0e3f886ffb9f99e98). The [post-merge check](https://github.com/jwilliams99/encore-ai-dj/pull/392#issuecomment-8243194475) stopped at README formatting. The plan was unchanged. GitHub lacked a new independent decision and the required owner approval comment at the final head. The exception expired on merge.
 
 **Validation boundary** — A reviewer can trace each output to permitted inputs. The live trial stays blocked until mandatory processing, notice, listener rights, exit and retention are cleared for the surface and market and the experiment has a written stop rule.
 
@@ -310,13 +310,15 @@ Ignore an event from before the eligible interval. If the account becomes restri
 
 ### Status
 
-🔵 Not Started
+🟡 In Progress
+
+Jason Williams approved F1.1 on 31 December 2026 (Australia/Sydney). Use synthetic data only. Live processing, external calls, deployment, CI changes and new gate exceptions remain outside this approval.
 
 - Step: F1.1\
-  Status: 📝 Pending Approval\
+  Status: ⏳ In Progress\
   Implementation action: Link DJ decisions, Spotify recording IDs, queue entries, attempts and listener responses. Close only verified gaps. Add notices, account eligibility, rights handling, separate optional permissions, exposure IDs and action linkage. Define each signal’s owner, trigger, exclusions and retention. Keep live processing disabled at deployment level pending authorisation.\
   Verification action: Test automatic coverage across rooms for new and existing accounts, notice timing, pre-launch history, account exit, restrictions and reinstatement. Check that no UI or API sets a core preference, including forged requests. Test host, guest and automated actions, duplicate play reports across tabs, late events, unshown offers, same-song re-offers, nullable history and migration rollback.\
-  Evidence: _pending_
+  Evidence: Branch `plan/musical-fingerprint/phase-1-F1.1-evidence` from `ba46401`. [Coordination](https://github.com/jwilliams99/encore-ai-dj/discussions/393#discussioncomment-20933166). Rechecked the prior art and threat model. Migration 0025 adds sign-in history only. Reuse server-derived playback actors and event IDs, room ownership and revision, strict request schemas and soft-delete helpers. Existing playback events lack notice and rights revisions, stable exposure identities and attempt linkage. No legacy event is eligible by default.
 
 **Validation boundary** — A deliberate eligible host selection contributes positive evidence automatically. An automatic queue fill and a guest request do not. A second account cannot access the first account’s records. Declining all optional uses leaves the core profile active.
 
@@ -457,3 +459,15 @@ Ignore an event from before the eligible interval. If the account becomes restri
 | npm audit | Two moderate results on unchanged dependencies. No new advisory is covered.                                                                                                                                                                                                                                      |
 
 This record preserves the original review decision. Only a new independent review can update that decision. No merge approval is recorded here.
+
+### F0.1 · Final merge and follow-up
+
+- Date: 2026-12-31 14:37 Australia/Sydney
+- Recorded by: Codex
+- Deviation: The owner merged #392 after its reviewed head changed. The final head lacked the required GitHub approval comment, fresh review and verified green suite.
+- Reason: Integrating #383 changed the head and joined two README sections without a blank line.
+- Impact: F0.1 remains recorded as merged with a verification gap. This grants no exception for later work.
+- Remedy: Preserve both entries, restore the separator in the F1.1 README update and check the resulting branch. Post-merge checks cannot establish pre-merge approval.
+- Requires re-approval: no (historical record only, no change to scope or gates).
+- Re-approved by: n/a
+- Re-approved date: n/a
