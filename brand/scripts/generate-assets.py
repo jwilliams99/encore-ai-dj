@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Generate brand derivatives (monochrome and the v1.1 colour set) from the immutable, outlined SVG masters.
-Requires Python 3, Inkscape CLI and ImageMagick 7 (magick).
+Requires Python 3 with defusedxml, Inkscape CLI and ImageMagick 7 (magick).
 """
 from pathlib import Path
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
 import subprocess, concurrent.futures, tempfile, sys, shutil
 ROOT=Path(__file__).resolve().parents[1]
 NS="{http://www.w3.org/2000/svg}"
 def put(path, data):
     p=ROOT/path; p.parent.mkdir(parents=True,exist_ok=True); p.write_text(data,encoding="utf-8"); return p
 def source(name):
-    r=ET.parse(ROOT/f"master/encore-{name}.svg").getroot()
+    r=ET.parse(ROOT/f"master/encore-{name}.svg", forbid_dtd=True).getroot()
     x,y,w,h=map(float,r.attrib["viewBox"].split())
     p=r.find(NS+"path")
     return p.attrib["d"],w,h
@@ -45,7 +45,7 @@ for kind in ("symbol","wordmark","stacked","horizontal"):
         body=lockup(kind,fill)
         put(f"variants/{variant}/encore-{kind}.svg",body)
         # White and black PNGs have transparency, suitable for the opposite background.
-        r=ET.fromstring(body); w=float(r.attrib["width"]); h=float(r.attrib["height"])
+        r=ET.fromstring(body, forbid_dtd=True); w=float(r.attrib["width"]); h=float(r.attrib["height"])
         scale=1200/max(w,h)
         render(body,f"variants/{variant}/encore-{kind}.png",round(w*scale),round(h*scale))
 # v1.1 colour set (transparent): amber symbol with cream wordmark for the aubergine
@@ -56,7 +56,7 @@ for variant,fill,word in COLOUR_LOCKUPS:
     for kind in ("stacked","horizontal"):
         body=lockup(kind,fill,word)
         put(f"variants/colour/encore-{kind}-{variant}.svg",body)
-        r=ET.fromstring(body); w=float(r.attrib["width"]); h=float(r.attrib["height"])
+        r=ET.fromstring(body, forbid_dtd=True); w=float(r.attrib["width"]); h=float(r.attrib["height"])
         scale=1200/max(w,h)
         render(body,f"variants/colour/encore-{kind}-{variant}.png",round(w*scale),round(h*scale))
 for name,fill in (("amber","#FFB547"),("violet","#6A4BD6"),("lavender","#C3B1FF"),("cream","#FCEBD5")):

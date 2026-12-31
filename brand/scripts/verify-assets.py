@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 from pathlib import Path
 from PIL import Image
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET
 R=Path(__file__).resolve().parents[1]
-for f in R.rglob("*.xml"): ET.parse(f)
+for f in R.rglob("*.xml"): ET.parse(f, forbid_dtd=True)
 for f in R.rglob("*.svg"):
-    root=ET.parse(f).getroot()
+    root=ET.parse(f, forbid_dtd=True).getroot()
     if f.parent.name=="master":
         assert not any(e.tag.endswith(("image","text")) for e in root.iter()), f
 def size(f,expected,mode=None):
