@@ -215,3 +215,45 @@ test('a lost response cannot reissue a charged call and later rounds never start
   assert.equal(count, 3)
   assert.equal((await db('worker_calls')).length, 3)
 })
+
+test('a result that expires while the read is pending stays hidden', async (t) => {
+  const { db, queue, clock, advance } = await fixture(t)
+  await stop(db, false)
+  await submit(db, { ...request(), expires: 150 })
+  assert.equal(await queue.run(await queue.claim()), 'council')
+  t.mock.method(Date, 'now', clock)
+  assert.equal((await current(db, 'host', 'r')).path, 'council')
+  const pending = current(db, 'host', 'r')
+  advance(50)
+  assert.equal(await pending, null)
+})
+
+test('a late commit is picked up and a replacement during review fences publication', async (t) => {
+  const { db, clock, queue } = await fixture(t)
+  await stop(db, false)
+  const early = await db.transaction(async (tx) => {
+    assert.ok(await submit(tx, request('a')))
+    assert.ok(await submit(db, request('z', 1, 'other')))
+    const committed = await queue.claim()
+    assert.ok(committed)
+    assert.equal(await queue.claim(), null)
+    return committed
+  })
+  assert.equal(await queue.run(early), 'council')
+  const claim = await queue.claim()
+  assert.ok(claim)
+  let changed = false
+  const outcome = await queue.run(claim, async (r) => {
+    if (!changed && r.round === 'review') {
+      changed = true
+      await submit(db, request('a', 2))
+    }
+    return simulate(r)
+  })
+  assert.ok(changed)
+  assert.equal(outcome, 'stale')
+  assert.equal(await current(db, 'host', 'a', clock()), null)
+  assert.equal(await queue.run(await queue.claim()), 'council')
+  assert.equal((await db('worker_snapshots')).length, 2)
+  assert.equal((await current(db, 'other', 'z', clock())).path, 'council')
+})

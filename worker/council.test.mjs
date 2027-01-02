@@ -100,3 +100,14 @@ test('invalid inputs, duplicate members, missing opinions and token overruns fai
   assert.equal((await run(change('chair', () => ({ abstain: true })))).path, 'unknown')
   assert.equal((await run(change('review', () => ({ abstain: true })))).path, 'council')
 })
+
+test('fallback records the failed round without copying a response or error text', async () => {
+  for (const round of ['opinion', 'review', 'chair']) {
+    const result = await run(
+      change(round, () => {
+        throw Error('private detail')
+      }),
+    )
+    assert.deepEqual(result, { path: 'fallback', claims: [], reason: round })
+  }
+})
