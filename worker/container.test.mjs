@@ -63,3 +63,17 @@ test('the production stage ships the runtime and locked worker dependencies with
   assert.match(runtime, /COPY --from=build \/app\/node_modules /)
   assert.match(runtime, /apk [^\n]*upgrade/)
 })
+
+test('only PostgreSQL receives the bootstrap secret and routine setup uses a distinct login', async () => {
+  const { services } = parse(read('compose.worker.yaml'))
+  assert.equal(services['worker-db'].environment.POSTGRES_USER, 'mi_bootstrap')
+  assert.deepEqual(Object.keys(services.setup.environment), ['WORKER_OPERATOR_PASSWORD'])
+  assert.doesNotMatch(JSON.stringify(services.setup), /WORKER_ADMIN_PASSWORD/)
+  const { config } = await import('./src/config.ts')
+  const env = { WORKER_ADMIN_PASSWORD: globalThis.crypto.randomUUID() }
+  assert.throws(() => config(env, true))
+  env.WORKER_OPERATOR_PASSWORD = globalThis.crypto.randomUUID()
+  const { connection } = config(env, true)
+  assert.equal(connection.user, 'mi_operator')
+  assert.ok(connection.password === env.WORKER_OPERATOR_PASSWORD)
+})
