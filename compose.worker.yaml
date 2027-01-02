@@ -10,7 +10,7 @@ services:
       WORKER_PASSWORD: ${WORKER_PASSWORD:?set WORKER_PASSWORD}
     volumes:
       - fixture:/var/lib/postgresql/data
-      - ./worker/provision.sh:/docker-entrypoint-initdb.d/provision.sh:ro
+      - ./worker/provision.sql:/docker-entrypoint-initdb.d/provision.sql:ro
     healthcheck:
       test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'mi_operator', '-d', 'mi_fixture']
       interval: 3s
