@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { env } from 'node:process'
 
 // Never inherit a hook's Git directory or temporary index in the disposable repo.
-function fixture(t) {
+function temporaryRepo(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'encore-scanners-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const clean = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('GIT_')))
@@ -19,6 +19,11 @@ function fixture(t) {
   const base = git('commit-tree', git('write-tree').trim(), '-m', 'empty base').trim()
   git('update-ref', 'HEAD', base)
   git('update-ref', 'refs/remotes/origin/main', base)
+  return { cwd, options, git }
+}
+
+function fixture(t) {
+  const { cwd, options, git } = temporaryRepo(t)
   mkdirSync(join(cwd, 'scripts'))
   for (const file of ['package.json', 'scripts/test-tracked-secrets.sh', '.gitleaks.toml']) {
     copyFileSync(file, join(cwd, file))
@@ -72,4 +77,28 @@ test('commits and the full check both require the same scanner and brand checks'
   for (const step of ['scan:secrets', 'format:check', 'lint', 'typecheck', 'check:brand']) {
     assert.ok(scripts['check:local'].split(' && ').includes('npm run ' + step), step)
   }
+})
+
+test('a working copy fix cannot hide a bad staged README from the commit hook', (t) => {
+  const { cwd, options, git } = temporaryRepo(t)
+  const readme = join(cwd, 'README.md')
+  const valid = 'First section.\n\n### Next section\n'
+  const broken = valid.replace('\n\n', '\n')
+  const hook = resolve('.githooks/pre-commit')
+  // Exercise the real hook and formatter without the unrelated database or Docker checks.
+  options.env.PATH = resolve('node_modules/.bin') + ':' + options.env.PATH
+  writeFileSync(
+    join(cwd, 'package.json'),
+    JSON.stringify({ scripts: { 'check:local': 'prettier --check README.md' } }),
+  )
+  writeFileSync(readme, broken)
+  git('add', 'README.md', 'package.json')
+  writeFileSync(readme, valid)
+  const blocked = spawnSync(hook, [], options)
+  assert.notEqual(blocked.status, 0, 'the staged document is still missing the separator')
+  assert.equal(git('show', ':README.md'), broken)
+  assert.equal(readFileSync(readme, 'utf8'), valid)
+  git('add', 'README.md')
+  const allowed = spawnSync(hook, [], options)
+  assert.equal(allowed.status, 0, allowed.stderr)
 })
