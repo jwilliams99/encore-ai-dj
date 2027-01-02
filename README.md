@@ -148,7 +148,9 @@ The server applies Knex migrations at startup. Migration `0013` preserves existi
 
 ### Dependency updates
 
-Once [the Dependabot configuration](.github/dependabot.yml) reaches the default branch, it schedules daily version checks for the root npm workspace and the Python requirements in `brand/`. Verify the first runs in GitHub after merge. Review the proposed changes and run the normal checks before merging. Apply critical security fixes within 72 hours and high-severity fixes within seven days. These schedules do not enable automatic merging or change security alert settings.
+Once [the Dependabot configuration](.github/dependabot.yml) reaches the default branch, it schedules daily version checks for the root npm workspace and the Python requirements in `brand/`. Verify the first runs in GitHub after merge. Routine version proposals wait seven days after a release. Review each change and run the normal checks before merging.
+
+Apply critical security fixes within 72 hours and high-severity fixes within seven days. While automated security fixes are disabled, check dependency audits daily and open urgent fixes manually without waiting for a routine proposal. These schedules do not enable automatic merging or change security alert settings.
 
 ## Configuration
 

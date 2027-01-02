@@ -28,7 +28,7 @@ The quality tools read the working tree. A local correction could hide a broken 
 
 The hooks execute project code and pinned development tools in a trusted checkout. Keep scanner containers offline with read-only copies of tracked files. Never send candidate credentials for verification. Fail on a missing scanner, a non-zero scanner exit, a missing comparison base or a broken Python check. The checks require local Docker and Python tooling. Install only the declared tool versions in an isolated environment. Keep remote CI disabled.
 
-Dependabot will propose dependency updates against the default branch. Treat version changes as untrusted until reviewed. Keep automatic merging off and require the same verification as other changes. Triage critical fixes within 72 hours and high fixes within seven days. This adds no secrets or repository permissions and makes no changes to GitHub security or CI settings.
+Dependabot will propose dependency updates against the default branch. Treat version changes as untrusted until reviewed. Keep automatic merging off and require the same verification as other changes. Wait seven days before routine version proposals to reduce exposure to newly published packages. Check audits daily and raise urgent fixes manually while automated security fixes are disabled. Apply critical fixes within 72 hours and high fixes within seven days. This adds no secrets or repository permissions and makes no changes to GitHub security or CI settings.
 
 ### Baseline at ba46401
 
@@ -83,7 +83,7 @@ The [review of `4d57099`](https://github.com/jwilliams99/encore-ai-dj/pull/395#i
 
 ### Second review on 2 January 2027
 
-The [review of `68e5a6a`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8295803257) confirmed the original findings were resolved. The new Dependabot guard failed at `68160db` on a missing file. It passed at `cced04d` for the root npm workspace and brand Python requirements. Live version checks depend on the configuration reaching the default branch.
+The [review of `68e5a6a`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8295803257) confirmed the original findings were resolved. The new Dependabot guard failed at `68160db` on a missing file. It passed at `cced04d` for the root npm workspace and brand Python requirements. Semgrep then flagged two missing cooldowns at `11a58f7`. The guard at `4004e81` failed on the missing setting. Require an explicit seven-day cooldown for both ecosystems and rerun the scans. Live version checks depend on the configuration reaching the default branch.
 
 The real hook accepted an incorrectly staged README at `a47ec7f` when the working copy alone had the missing separator. Test the hook in a disposable repository with the actual formatter, verify rejection preserves both versions and verify success after staging the correction. The guard affects commits with unstaged tracked changes. It never stages, resets or stashes files.
 
