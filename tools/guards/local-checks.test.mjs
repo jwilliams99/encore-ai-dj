@@ -94,11 +94,46 @@ test('a working copy fix cannot hide a bad staged README from the commit hook', 
   writeFileSync(readme, broken)
   git('add', 'README.md', 'package.json')
   writeFileSync(readme, valid)
+  const unrelated = join(cwd, 'untracked.txt')
+  writeFileSync(unrelated, 'local notes')
   const blocked = spawnSync(hook, [], options)
   assert.notEqual(blocked.status, 0, 'the staged document is still missing the separator')
   assert.equal(git('show', ':README.md'), broken)
   assert.equal(readFileSync(readme, 'utf8'), valid)
+  assert.equal(readFileSync(unrelated, 'utf8'), 'local notes')
   git('add', 'README.md')
   const allowed = spawnSync(hook, [], options)
   assert.equal(allowed.status, 0, allowed.stderr)
+})
+
+test('a Git comparison error stops the hook without changing the index or local files', (t) => {
+  const { cwd, options, git } = temporaryRepo(t)
+  const tracked = join(cwd, 'tracked.txt')
+  const unrelated = join(cwd, 'untracked.txt')
+  writeFileSync(tracked, 'staged')
+  // Downstream checks would succeed if the hook ignored the failed comparison.
+  writeFileSync(
+    join(cwd, 'package.json'),
+    JSON.stringify({ scripts: { 'check:local': 'node -v' } }),
+  )
+  git('add', 'tracked.txt', 'package.json')
+  const tree = git('write-tree')
+  writeFileSync(tracked, 'working copy')
+  writeFileSync(unrelated, 'local notes')
+
+  // Ask Git to read a malformed alternative index, leaving the real one intact.
+  const invalid = join(cwd, 'broken-index')
+  writeFileSync(invalid, 'invalid')
+  const withBadIndex = { ...options, env: { ...options.env, GIT_INDEX_FILE: invalid } }
+  const compare = spawnSync('git', ['diff', '--quiet'], withBadIndex)
+  assert.ok(compare.status > 1, 'fixture must cause a Git error, not a normal difference')
+  const result = spawnSync(resolve('.githooks/pre-commit'), [], withBadIndex)
+  assert.ok(result.status > 0, 'the commit must stop')
+  assert.equal(git('write-tree'), tree)
+  assert.equal(git('show', ':tracked.txt'), 'staged')
+  assert.equal(readFileSync(tracked, 'utf8'), 'working copy')
+  assert.equal(readFileSync(unrelated, 'utf8'), 'local notes')
+  assert.equal(readFileSync(invalid, 'utf8'), 'invalid')
+  assert.match(result.stderr, /could not compare/i)
+  assert.equal(result.status, compare.status)
 })
