@@ -55,20 +55,20 @@ For documentation-only [PR #397](https://github.com/jwilliams99/encore-ai-dj/pul
 
 ## Phase 0 — Record the decision
 
-Status: 🟡 In Progress
+Status: 🟢 Complete
 
 - Step: G0
-  Status: 🔎 Under Review
+  Status: ✅ Complete
   Implementation action: On approval, publish this plan on `plan/guest-access/phase-0-G0-plan` in one PR. Record the rule change separately in its own commit and resolve the open guest decision in `PRODUCT.md`. Distinguish intended access from the currently shipped experience.
   Verification action: Check the plan, repository text, formatting, scope and security wording. Run the repository checks and obtain independent review and owner merge approval before G1.
-  Evidence: [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397) opened at `e403d60`. The pre-push check passed with 785 tests, no skips or failures and both builds. Gitleaks found no leaks in the staged patches. The [independent review](https://github.com/jwilliams99/encore-ai-dj/pull/397#issuecomment-8246409145) held `08ec652` for DJ history privacy and outstanding CI checks.
+  Evidence: [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397) opened at `e403d60`. The pre-push check passed with 785 tests, no skips or failures and both builds. Gitleaks found no leaks in the staged patches. The [independent review](https://github.com/jwilliams99/encore-ai-dj/pull/397#issuecomment-8246409145) held `08ec652` for DJ history privacy and outstanding CI checks. The [final review](https://github.com/jwilliams99/encore-ai-dj/pull/397#issuecomment-8246609737) approved `bd60256` after both findings were resolved, with all 785 tests and both builds passing. The [owner comment](https://github.com/jwilliams99/encore-ai-dj/pull/397#issuecomment-8246695547) used “approved to merge” instead of the prescribed wording. GitHub recorded the merge at `e53f520`.
 
 ## Phase 1 — Join, chat and request a song
 
-Status: 🔵 Not Started
+Status: 🟡 In Progress
 
 - Step: G1
-  Status: ⛔ Blocked until G0 merges
+  Status: ⏳ In Progress
   Implementation action: Deliver the migration, guest admission, room permissions, live chat, DJ requests and invite screen together on `plan/guest-access/phase-1-G1-join` in one PR. Update README, product and design guidance. Coordinate changes to the room page, server and migration order with concurrent work.
   Verification action: Start with failing denial tests. Cover the threat model, allowed actions, transition table, stale results, cleanup and migrations on empty and populated isolated databases. Run `npm run check` and `npm run test:e2e`. Verify desktop, phone, keyboard, focus and reduced motion. Require independent review and owner approval at the latest head.
   Evidence: _pending_

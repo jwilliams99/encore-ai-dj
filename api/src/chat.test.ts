@@ -139,10 +139,11 @@ function openChat(
   roomId: string | null,
   cookie?: string,
   origin?: string,
+  path = CHAT_PATH,
 ): Promise<Client> {
   return new Promise((resolve, reject) => {
     const query = roomId === null ? '' : `?room=${encodeURIComponent(roomId)}`
-    const ws = new WebSocket(`ws://127.0.0.1:${port}${CHAT_PATH}${query}`, {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}${query}`, {
       headers: cookie ? { cookie } : undefined,
       origin,
     })
@@ -1020,5 +1021,70 @@ test('party chat sends and relays DJ messages with action cards', async () => {
     } finally {
       hostClient.ws.terminate()
     }
+  })
+})
+
+test('named guests cannot inherit host rights, pre-join messages or a delayed DJ reply', async () => {
+  const history = new InMemoryChatMessageRepository()
+  await withChatServer({ chatMessageRepo: history }, async ({ port, hub, signIn, createRoom }) => {
+    const host = await signIn('Host')
+    const id = await createRoom(host.account.id, [])
+    const other = await createRoom(host.account.id, [])
+    const origin = 'http://127.0.0.1:' + port
+    const join = async () => {
+      const invite = randomBytes(24).toString('base64url')
+      await hub.invitationRepo.createInvitation(id, invite, hub.now() + 5000)
+      const { createApi } = await import('./api.ts')
+      const api = createApi(createAuth({ clientId: 'id', redirectUri: origin }), {
+        roomRepo: hub.roomRepo,
+        clock: hub.now,
+      })
+      const res = await api(
+        new Request(origin + '/api/guest/join', {
+          method: 'POST',
+          headers: { origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ invite, name: 'Lee' }),
+        }),
+      )
+      assert.equal(res.status, 201)
+      const { guestId } = (await res.json()) as { guestId: string }
+      const cookie = res.headers.get('set-cookie')!.split(';')[0] + '; ' + host.cookie
+      const path = '/api/guest/' + guestId + '/chat'
+      await assert.rejects(openChat(port, other, cookie, origin, path), { status: 403 })
+      await assert.rejects(openChat(port, id, host.cookie, origin, path), { status: 401 })
+      return () => openChat(port, id, cookie, origin, path)
+    }
+    const owner = await openChat(port, id, host.cookie)
+    owner.send('Before anyone joined')
+    await owner.waitForMessage()
+    hub.advance(10)
+    const first = await (await join())()
+    hub.advance(10)
+    first.send('Before the second guest')
+    const msg = await owner.waitForMessage((m) => m.text === 'Before the second guest')
+    assert.notEqual(msg.senderId, host.account.id)
+    assert.match(msg.senderName, /Lee.*Guest/i)
+    const since = hub.now() - 1
+    hub.advance(10)
+    const reconnect = await join()
+    const second = await reconnect()
+    hub.advance(10)
+    await hub.chat.sendDjMessage(id, { text: 'Delayed context', contextSince: since })
+    await first.waitForMessage((m) => m.text === 'Delayed context')
+    owner.send('Everyone can see this')
+    await second.waitForMessage((m) => m.text === 'Everyone can see this')
+    second.ws.close()
+    await second.closed
+    const again = await reconnect()
+    await again.waitForMessage((m) => m.text === 'Everyone can see this')
+    for (const client of [second, again])
+      assert.deepEqual(
+        client.messages.map((m) => m.text),
+        ['Everyone can see this'],
+      )
+    await hub.invitationRepo.revokeByRoom(id)
+    again.send('Too late')
+    assert.equal((await again.closed).code, 1008)
+    assert.ok(!owner.messages.some((m) => m.text === 'Too late'))
   })
 })

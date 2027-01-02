@@ -150,3 +150,35 @@ test("the chat DJ's fallback pick comes only from its own queue, never the room'
   const empty = await ask([])
   assert.equal(empty?.actionCard, undefined, 'nothing of its own to offer: no card')
 })
+
+test('the DJ provider sees only eligible context after the newest admission, even for host questions', async () => {
+  const captured: string[] = []
+  const engine = createConversationalDjEngine({
+    openRouter: { apiKey: 'test', model: 'mock' },
+    fetcher: async (_url, init) => {
+      captured.push(String(init?.body))
+      return new Response(null, { status: 500 })
+    },
+  })
+  const question = request('@Steel DJ what should we listen to?')
+  const chatHistory = ['privateBefore', 'uncertainTime', 'sharedAfter'].map((text, i) => ({
+    ...question.message,
+    id: String(i),
+    text,
+    createdAt: new Date(100 + i).toISOString(),
+  }))
+  for (const senderId of ['host', 'guest']) {
+    await engine.handleMessage({
+      ...question,
+      roomOwnerId: 'host',
+      message: { ...question.message, senderId },
+      chatHistory,
+      contextSince: 102,
+    })
+  }
+  assert.equal(captured.length, 2)
+  for (const body of captured) {
+    assert.doesNotMatch(body, /privateBefore|uncertainTime/)
+    assert.match(body, /sharedAfter/)
+  }
+})
