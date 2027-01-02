@@ -43,6 +43,7 @@ export type ConversationalDjOptions = {
 }
 
 export type ConversationalDjInput = {
+  contextSince?: number
   message: DjChatMessage
   djName: string
   djStyle?: string
@@ -349,7 +350,10 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
 
     const playlistEnabled = isPlaylistEvidenceEnabled()
     const validPlaylistEvidence =
-      playlistEnabled && input.playlistEvidence && input.playlistEvidence.length > 0
+      input.contextSince === undefined &&
+      playlistEnabled &&
+      input.playlistEvidence &&
+      input.playlistEvidence.length > 0
         ? input.playlistEvidence.slice(0, MAX_PLAYLIST_EVIDENCE_SIGNALS)
         : undefined
 
@@ -372,6 +376,9 @@ export function createConversationalDjEngine(options: ConversationalDjOptions) {
       // A prior suggestion can reappear as a DJ reply, candidate or current track.
       // Keep those catalogue surfaces local even after the host accepts the card.
       recentChat: (input.chatHistory ?? [])
+        .filter(
+          (m) => input.contextSince === undefined || Date.parse(m.createdAt) >= input.contextSince,
+        )
         .filter((m) => m.sender === 'human' && !directRequest(m.text, input.djName))
         .slice(-5)
         .map((m) => ({ sender: m.sender, text: m.text })),

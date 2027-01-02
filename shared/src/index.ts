@@ -222,6 +222,9 @@ export const partySchema = z
     djGenre: z.string().max(64).optional(),
     requests: z.array(z.string().min(1).max(64)),
     requestTracks: z.array(roomTrackSchema),
+    guestRequests: z
+      .array(z.object({ trackId: roomTrackSchema.shape.id, name: z.string().max(64) }).strict())
+      .optional(),
     revision: z.number().int().nonnegative(),
     // How many songs the DJ keeps queued; the host page tops the queue up.
     queueDepth: z.number().int().min(1).max(MAX_DJ_QUEUE_DEPTH).optional(),
@@ -805,6 +808,7 @@ export const djChatMessageSchema = z
     senderName: z.string().min(1).max(64),
     text: z.string().min(1).max(MAX_CHAT_MESSAGE_LENGTH),
     mentions: z.array(z.string().min(1).max(64)).max(MAX_CHAT_MENTIONS),
+    contextSince: z.number().int().nonnegative().optional(),
     actionCard: djChatActionCardSchema.optional(),
     dj: z.string().min(1).max(64).optional(),
     createdAt: z.string(),
@@ -1113,3 +1117,30 @@ export const listenerActionSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('exit') }).strict(),
 ])
+export const GUEST_POLL_MS = 2500
+export const GUEST_WINDOW_MS = 60_000
+export const GUEST_RATE_KEYS = 10000
+export const GUEST_JOINS_PER_MINUTE = 30
+export const GUEST_LOOKUPS_PER_MINUTE = 10
+export const GUEST_ROOM_LOOKUPS_PER_MINUTE = 30
+export const GUEST_ROOM_CHAT_PER_MINUTE = 90
+export const GUEST_NAME_LENGTH = 32
+export const guestNameSchema = z
+  .string()
+  .normalize('NFKC')
+  .trim()
+  .min(1)
+  .max(GUEST_NAME_LENGTH)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{N}\p{M} '’-]*$/u)
+  .refine((name) => !/(?:^| )(?:host|dj|guest|encore|admin|system)(?: |$)/i.test(name))
+export const guestJoinSchema = z
+  .object({ invite: z.string().regex(INVITATION_TOKEN_PATTERN), name: guestNameSchema })
+  .strict()
+export const guestRequestSchema = resolveTrackInputSchema.extend({
+  revision: partySchema.shape.revision,
+})
+export const guestPath = (
+  id: string,
+  action: 'room' | 'leave' | 'requests' | 'chat',
+  roomId: string,
+) => '/api/guest/' + encodeURIComponent(id) + '/' + action + '?room=' + encodeURIComponent(roomId)

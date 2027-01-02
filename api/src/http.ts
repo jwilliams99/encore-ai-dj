@@ -178,6 +178,7 @@ export function createEncoreServer(
             if (typeof value === 'string') headers.set(name, value)
           }
           headers.set(REQUEST_ID_HEADER, requestId)
+          headers.set('x-encore-peer', req.socket.remoteAddress ?? 'local')
           let length = 0
           const chunks: Buffer[] = []
           for await (const chunk of req) {

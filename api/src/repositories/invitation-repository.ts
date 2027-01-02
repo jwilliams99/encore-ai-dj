@@ -135,6 +135,17 @@ export class KnexInvitationRepository implements InvitationRepository {
       .merge(['role', 'invitation_id'])
   }
 
+  async lockValid(roomId: string, invitationId: string, clock: () => number) {
+    const open = await live(this.db, 'rooms').where({ id: roomId }).forShare().first('id')
+    if (!open) return false
+    const valid = await this.db('invitations')
+      .where({ id: invitationId, room_id: roomId, revoked: false })
+      .forShare()
+      .first('expires_at')
+    // Either lock can wait past expiry. Sample time only after both return.
+    return !!valid && Number(valid.expires_at) > clock()
+  }
+
   async recordGuestMembership(
     roomId: string,
     accountId: string,
@@ -144,20 +155,9 @@ export class KnexInvitationRepository implements InvitationRepository {
     return this.db.transaction(async (trx) => {
       // FOR SHARE holds off closing the room and revokeByRoom until this
       // commits; a close or revocation that committed first leaves no row.
-      const open = await live(trx, 'rooms').where({ id: roomId }).forShare().first('id')
-      if (!open) return false
-      const valid = await trx('invitations')
-        .where({ id: invitationId, room_id: roomId, revoked: false })
-        .forShare()
-        .first('expires_at')
-      // Either lock can wait past expiry. Sample time only after both return.
-      if (!valid || Number(valid.expires_at) <= clock()) return false
-      await new KnexInvitationRepository(trx).recordMembership(
-        roomId,
-        accountId,
-        'guest',
-        invitationId,
-      )
+      const repo = new KnexInvitationRepository(trx)
+      if (!(await repo.lockValid(roomId, invitationId, clock))) return false
+      await repo.recordMembership(roomId, accountId, 'guest', invitationId)
       return true
     })
   }

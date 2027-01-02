@@ -17,8 +17,7 @@ Encore is a social music app built around an AI DJ.
 
 - **Host:** starts a room, plays music, picks the DJ and shares the room.
 - **Guest:** joins from an invite, requests songs and chats.
-- **Current access** — Every host and guest signs in with Spotify.
-- **Approved guest access** — The [guest access plan](docs/ai-planning/guest_access.md) lets an invited friend enter a display name without Spotify, chat in that room and request songs from the DJ. They can see messages sent since they joined. Access ends when they leave, the invitation expires or is replaced or revoked, or the host closes the room. Hosting and personal music still require Spotify.
+- **Guest access** — [Invited friends](docs/ai-planning/guest_access.md) can enter a display name, chat in the room and request songs from the DJ without Spotify. They can see messages sent since they joined. Access ends when they leave, when the invitation expires or when the host replaces the link, revokes it or closes the room. Hosting and personal music still require Spotify.
 
 ## Privacy promises
 

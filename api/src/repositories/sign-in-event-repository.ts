@@ -4,7 +4,7 @@ import { live, withDeleted } from './live.ts'
 
 // Every successful sign-in (migration 0025), kept forever as telemetry.
 // Sessions themselves are credentials and are not kept.
-export type SignInProvider = 'spotify'
+export type SignInProvider = 'spotify' | 'guest'
 export type SignInEvent = {
   id: string
   accountId: string

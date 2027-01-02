@@ -30,6 +30,13 @@ async function isolated(run: (db: Knex) => Promise<void>) {
   }
 }
 
+// Queue entries and playback events are stamped by PostgreSQL. Start the
+// synthetic timeline there too, even when the test runner's clock is ahead.
+async function databaseTime(db: Knex) {
+  const [row] = await db.select({ time: db.fn.now() })
+  return (row.time as Date).getTime()
+}
+
 test('0027 supports fresh databases, populated upgrades and lossless rollback without importing history', async () => {
   await isolated(async (db) => {
     const tables = [
@@ -163,7 +170,7 @@ test('only attributable host choices cross rooms, never automatic picks, guest r
       })
     const a = await open(),
       b = await open()
-    let now = Date.now()
+    let now = await databaseTime(db)
     const clock = () => now
     const mi = createEvidence(db, clock)
     let user = host
@@ -339,15 +346,17 @@ test('party routes link a synthetic selection, queue row, command and callback w
       current: async () => host,
       accessToken: async () => null,
     }
+    const now = await databaseTime(db)
+    const clock = () => now
     const options = {
+      clock,
       syntheticEvidence: db,
       roomRepo: rooms,
       queueRepo: new KnexQueueRepository(db),
       playbackEventRepo: new KnexPlaybackEventRepository(db),
     }
     const api = createApi(auth, options)
-    const mi = createEvidence(db, Date.now)
-    const now = Date.now()
+    const mi = createEvidence(db, clock)
     await mi.change(host.id, {
       type: 'notice',
       cohort: 'existing',

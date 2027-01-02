@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
+  guestPath,
   MAX_CHAT_MESSAGE_LENGTH,
   type DjChatMessage,
   type Party,
@@ -125,7 +126,11 @@ export type DjSuggestion = {
 
 export type ChatPaneProps = {
   room: Party
-  callApi: RoomApiCall
+  callApi?: RoomApiCall
+  namedGuest?: {
+    id: string
+    request: (song: { title: string; artist: string }) => Promise<boolean>
+  }
   onPartyUpdated?: (party: Party) => void
   // Called for live DJ announcements that carry a voice clip.
   onAnnouncement?: (announcementId: string) => void
@@ -156,6 +161,7 @@ function formatChatTime(createdAt: string): string {
 export function ChatPane({
   room,
   callApi,
+  namedGuest,
   onPartyUpdated,
   onAnnouncement,
   isHost = false,
@@ -166,6 +172,7 @@ export function ChatPane({
   onSpotifyLimited,
 }: ChatPaneProps) {
   const { id: roomId, dj: djName } = room
+  const guestId = namedGuest?.id
   const [messages, setMessages] = useState<DjChatMessage[]>([])
   const [status, setStatus] = useState<ChatConnectionStatus>('disconnected')
   const [humansPresent, setHumansPresent] = useState(1)
@@ -178,6 +185,9 @@ export function ChatPane({
   useEffect(() => {
     announcementRef.current = onAnnouncement
   }, [onAnnouncement])
+  const [sendError, setSendError] = useState('')
+  const lastSent = useRef('')
+  const followChat = useRef(true)
   const messagesEndRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -186,7 +196,10 @@ export function ChatPane({
     if (!roomId) return
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const url = `${protocol}//${window.location.host}/api/party/chat?room=${encodeURIComponent(roomId)}`
+    const path = guestId
+      ? guestPath(guestId, 'chat', roomId)
+      : '/api/party/chat?room=' + encodeURIComponent(roomId)
+    const url = protocol + '//' + window.location.host + path
 
     const client = new ChatClient({
       url,
@@ -204,6 +217,11 @@ export function ChatPane({
       onPresence: (count) => {
         setHumansPresent(count)
       },
+      onError: () => {
+        if (!guestId) return
+        setDraftText((current) => current || lastSent.current)
+        setSendError('Message not sent. Wait a minute and try again.')
+      },
       onStatusChange: (nextStatus) => {
         setStatus(nextStatus)
       },
@@ -216,27 +234,35 @@ export function ChatPane({
     client.connect()
 
     let active = true
-    callApi<{ messages: DjChatMessage[] }>(
-      `party/messages?dj=${encodeURIComponent(djName)}`,
-      roomId,
-    )
-      .then(({ messages }) => {
-        if (active) setMessages((prev) => mergeChatMessages(prev, messages))
-      })
-      .catch(() => {
-        // The socket also replays persisted messages when it connects.
-      })
+    if (!guestId && callApi)
+      callApi<{ messages: DjChatMessage[] }>(
+        `party/messages?dj=${encodeURIComponent(djName)}`,
+        roomId,
+      )
+        .then(({ messages }) => {
+          if (active) setMessages((prev) => mergeChatMessages(prev, messages))
+        })
+        .catch(() => {
+          // The socket also replays persisted messages when it connects.
+        })
     return () => {
       active = false
       client.disconnect()
       clientRef.current = null
     }
-  }, [roomId, djName, callApi])
+  }, [roomId, djName, callApi, guestId])
 
   // Scroll to the bottom when a message or suggestion arrives or the DJ starts
   // typing; never on other redraws, so reading back up stays put.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const log = messagesEndRef.current?.parentElement
+    if (log && followChat.current)
+      log.scrollTo({
+        top: log.scrollHeight,
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth',
+      })
   }, [messages, isDjTyping, suggestion?.at])
 
   const handleSend = (e: FormEvent) => {
@@ -245,6 +271,9 @@ export function ChatPane({
     if (!trimmed || !clientRef.current) return
     const sent = clientRef.current.send(trimmed)
     if (sent) {
+      lastSent.current = trimmed
+      followChat.current = true
+      setSendError('')
       setDraftText('')
     }
   }
@@ -257,6 +286,8 @@ export function ChatPane({
   // A song from a DJ list: confirmed on Spotify, then added to the end of
   // Coming up (the host's as a DJ pick, a guest's as their request).
   const addListedSong = async (song: DjListSong): Promise<boolean> => {
+    if (namedGuest) return namedGuest.request(song)
+    if (!callApi) return false
     const named = `"${song.title}" by ${song.artist}`
     try {
       const { track } = await callApi<{ track: ResolvedSpotifyTrack | null }>(
@@ -288,6 +319,8 @@ export function ChatPane({
   // A song the DJ attached: already confirmed on Spotify, so it goes straight
   // to the end of Coming up (the host's as a DJ pick, a guest's as a request).
   const addAttachedSong = async (track: RoomTrack): Promise<boolean> => {
+    if (namedGuest) return namedGuest.request(track)
+    if (!callApi) return false
     const named = `"${track.title}" by ${track.artist}`
     try {
       const updated = await addRequest(callApi, room, track, { djPick: isHost, origin: 'chat' })
@@ -351,6 +384,10 @@ export function ChatPane({
 
       <div
         className="chat-pane-messages"
+        onScroll={(e) => {
+          const log = e.currentTarget
+          followChat.current = Math.ceil(log.scrollTop + log.clientHeight) >= log.scrollHeight
+        }}
         role="log"
         aria-live="polite"
         aria-label="Party chat stream"
@@ -407,6 +444,15 @@ export function ChatPane({
       </div>
 
       <form className="chat-input-form" onSubmit={handleSend}>
+        {guestId && (
+          <div className="guest-help">
+            {sendError ? (
+              <span role="alert">{sendError}</span>
+            ) : (
+              'Mention the DJ, then tap + beside a song to request it.'
+            )}
+          </div>
+        )}
         <div className="chat-input-toolbar">
           <button
             type="button"
@@ -428,7 +474,9 @@ export function ChatPane({
             ref={inputRef}
             type="text"
             className="chat-input"
-            placeholder={`Message party or mention @${djName}…`}
+            placeholder={guestId ? 'Message…' : `Message party or mention @${djName}…`}
+            autoComplete="off"
+            name="message"
             aria-label="Chat message"
             value={draftText}
             onChange={(e) => setDraftText(e.target.value)}

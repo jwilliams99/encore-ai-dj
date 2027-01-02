@@ -28,7 +28,12 @@ import { KnexPlaybackEventRepository } from './repositories/playback-event-repos
 import { KnexPlaylistRepository } from './repositories/playlist-repository.ts'
 import { KnexChatMessageRepository } from './repositories/chat-message-repository.ts'
 import { KnexListeningEventRepository } from './repositories/listening-event-repository.ts'
-import { type DjChatMessage, type Evidence, type RoomTrack } from '@encore/contracts'
+import {
+  GUEST_WINDOW_MS,
+  type DjChatMessage,
+  type Evidence,
+  type RoomTrack,
+} from '@encore/contracts'
 import { commentaryTemplate, createConversationalDjEngine } from './dj/conversational.ts'
 import { createSongPackager } from './dj/song-packages.ts'
 import { coverCardHook, createCoverScout } from './dj/covers.ts'
@@ -235,6 +240,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     coverCard: coverCardHook({ scout: coverScout, roomRepo, queueRepo, djRepo, blocklistFor }),
   })
   const api = createApi(auth, {
+    resolveGuestTrack: (title, artist) => resolveTrack(title, artist),
     packager,
     covers: coverScout,
     picker: djPicker,
@@ -348,7 +354,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     }
   }
   const djPipeline = {
-    async onHumanMessage(message: DjChatMessage) {
+    async onHumanMessage(message: DjChatMessage, contextSince?: number) {
       try {
         const room = await roomRepo.findById(message.roomId)
         if (!room || message.dj !== room.dj) return
@@ -362,6 +368,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         ).filter((track) => track.id === room.currentTrack || !blocklist.blocks(track))
         const currentRecord = candidates.find((r) => r.id === room.currentTrack)
         const chatHistory = await chatMessageRepo.findByRoom(room.id, {
+          guestSince: contextSince,
           dj: room.dj,
           sinceMs: Date.now() - settings.chat.retentionMs,
           // Keep the existing inference window separate from room replay until #265.
@@ -371,7 +378,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
         const humansPresent = chatRef ? chatRef.humansPresent(room.id) : 1
         let playlistEvidence: Evidence[] | undefined
         const ownerAccess = await entitlementsFor(room.ownerId)
-        if (playlistRepo && ownerAccess.features.playlistEvidence) {
+        if (contextSince === undefined && playlistRepo && ownerAccess.features.playlistEvidence) {
           try {
             const playlists = await playlistRepo.findByAccount(room.ownerId)
             const signals = extractPlaylistPreferenceSignals(playlists)
@@ -381,6 +388,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           }
         }
         const reply = await conversationalDj.handleMessage({
+          contextSince,
           message,
           djName: room.dj,
           djStyle,
@@ -397,6 +405,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           const delivered = await chatRef.sendDjMessage(room.id, {
             dj: room.dj,
             text: reply.text,
+            contextSince: contextSince ?? 0,
             // The DJ never offers a song on the host's mute list.
             actionCard: filterActionCard(reply.actionCard, blocklist),
           })
@@ -422,6 +431,13 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const port = options.port ?? settings.server.port
   const host = options.host ?? settings.server.host
 
+  const sweep = setInterval(() => {
+    void roomRepo.guests
+      .sweep(Date.now())
+      .catch(() => console.warn('Guest credential cleanup failed'))
+  }, GUEST_WINDOW_MS)
+  sweep.unref()
+  server.once('close', () => clearInterval(sweep))
   let stopping = false
   server.stop = async () => {
     if (stopping) return

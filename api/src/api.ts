@@ -105,6 +105,7 @@ import {
   hashRoomKey,
   InMemoryRoomRepository,
 } from './repositories/room-repository.ts'
+import { createGuestApi } from './guest.ts'
 import { roomAccessId } from './repositories/invitation-repository.ts'
 import { type QueueRepository, InMemoryQueueRepository } from './repositories/queue-repository.ts'
 import {
@@ -181,6 +182,7 @@ export type ApiOptions = {
   trackPlayRepo?: TrackPlayRepository
   roomRepo?: RoomRepository
   queueRepo?: QueueRepository
+  resolveGuestTrack?: (title: string, artist: string) => Promise<RoomTrack | null>
   roomTrackRepo?: RoomTrackRepository
   djRepo?: DjRepository
   profileRepo?: ProfileRepository
@@ -872,6 +874,41 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     return Response.json(recommendationSchema.parse(recommendation))
   }
 
+  // Use the queue snapshot from the accepted mutation, even if the host
+  // advances playback before the event is written.
+  const recordQueuedTrack = async (
+    room: RoomRecord,
+    accountId: string,
+    actorClass: PlaybackActorClass,
+    trackId: string,
+    requests: string[],
+    origin: NewPlaybackEvent['origin'],
+    trackSource: string,
+  ) =>
+    recordRoomEvent(room, accountId, actorClass, {
+      trackId,
+      kind: actorClass === 'host' ? 'queue-add' : 'request',
+      origin,
+      trackSource,
+      toIndex: requests.indexOf(trackId),
+      queueLength: requests.length,
+      replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, trackId)),
+    })
+  const guestApi = createGuestApi({
+    recordRequest: async (room, id, trackId, requests) => {
+      await recordQueuedTrack(room, id, 'guest', trackId, requests, 'chat', 'request')
+    },
+    rooms: roomRepo,
+    queue: queueRepo,
+    tracks: roomTrackRepo,
+    clock,
+    partyState,
+    resolve: options.resolveGuestTrack,
+    error,
+    queueError,
+    isJson,
+    readJson,
+  })
   return async function api(req: Request): Promise<Response> {
     const url = new URL(req.url)
     const path = url.pathname
@@ -884,6 +921,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (isMutating && !isTrustedOrigin(req)) {
       return error(403, 'Untrusted request origin')
     }
+    if (path.startsWith('/api/guest/')) return guestApi(req, url)
     // Before the first await, capture order only. The authorised room ID
     // may come from the owner's latest room instead of a URL parameter.
     const started = suggestions.stamp()
@@ -1763,7 +1801,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       })
     }
     if (path === '/api/party' && req.method === 'GET') {
-      return Response.json(await partyState(room))
+      const party = await partyState(room)
+      if (isHost && party.requests.length) {
+        const labels = await queueRepo.guestRequests(room.id, room.dj)
+        if (labels.length) party.guestRequests = labels
+      }
+      return Response.json(party)
     }
     if (path === '/api/party' && req.method === 'DELETE') {
       if (!isHost) return error(403, 'Host access required')
@@ -1996,17 +2039,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const added = parsed.data.track.id
         // Queueing the waiting suggestion takes it up (see suggestions.ts).
         const suggested = suggestions.waiting(room.id, now, started)?.trackId === added
-        const placement = await recordRoomEvent(room, account.id, actorClass, {
-          trackId: added,
-          kind: actorClass === 'host' ? 'queue-add' : 'request',
-          origin:
-            parsed.data.origin ??
-            (suggested ? 'suggestion' : parsed.data.djPick ? 'dj-pick' : null),
-          trackSource: parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
-          toIndex: result.requests.indexOf(added),
-          queueLength: result.requests.length,
-          replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, added)),
-        })
+        const placement = await recordQueuedTrack(
+          room,
+          account.id,
+          actorClass,
+          added,
+          result.requests,
+          parsed.data.origin ?? (suggested ? 'suggestion' : parsed.data.djPick ? 'dj-pick' : null),
+          parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
+        )
         if (
           mi &&
           placement &&

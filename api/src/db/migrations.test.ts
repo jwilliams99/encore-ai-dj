@@ -1561,16 +1561,15 @@ test('migration 0023 makes deletes soft: the DJ ceiling counts live DJs and roll
     await testDb('custom_djs').insert({ ...dj(21), name: 'DJ 1' })
     await assert.rejects(testDb('custom_djs').insert(dj(22)), /custom DJs per account/)
     // Rolling back would lose the soft-deleted DJ, so it is refused.
-    await testDb.migrate.down({ name: '0025_sign_in_events.ts' })
-    await testDb.migrate.down({ name: '0024_host_telemetry.ts' })
+    const softDeleteMigration = { name: '0023_soft_delete.ts' }
     await assert.rejects(
-      testDb.migrate.down({ name: '0023_soft_delete.ts' }),
+      testDb.migrate.down(softDeleteMigration),
       /export it before rolling back soft deletes/,
     )
     assert.equal(await testDb.schema.hasColumn('custom_djs', 'deleted_at'), true)
     // With no soft-deleted data, the rollback restores the earlier schema.
     await testDb('custom_djs').where({ account_id: 'acc_0023' }).delete()
-    await testDb.migrate.down({ name: '0023_soft_delete.ts' })
+    await testDb.migrate.down(softDeleteMigration)
     assert.equal(await testDb.schema.hasColumn('custom_djs', 'deleted_at'), false)
     assert.equal(await testDb.schema.hasColumn('rooms', 'closed_at'), false)
     assert.equal(await testDb.schema.hasTable('queue_item_history'), false)

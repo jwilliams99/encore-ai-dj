@@ -21,6 +21,8 @@ const OTHER = 'b'.repeat(32)
 const attempt = 'a348ac27-06eb-4a6b-b209-57195587ac6c'
 
 const states: Record<AdmissionState['phase'], AdmissionState> = {
+  joining: { phase: 'joining', token: T, attempt },
+  named: { phase: 'named', roomId: 'room-1', guestId: 'guest1' },
   none: NO_ADMISSION,
   invited: { phase: 'invited', token: T },
   'signing-in': { phase: 'signing-in', token: T, attempt: null },
@@ -52,6 +54,8 @@ const events: Record<string, AdmissionEvent> = {
 // Every phase × every event: the next phase, or the rejection.
 type Outcome = AdmissionState['phase'] | 'invalid-event' | 'stale'
 const table: Record<AdmissionState['phase'], Record<string, Outcome>> = {
+  joining: guestRow(),
+  named: { ...guestRow(), lost: 'invalid', 'lost (another room)': 'stale' },
   none: {
     link: 'invited',
     'link (malformed)': 'invalid',
@@ -274,7 +278,7 @@ test('the admission survives a reload through one storage key', () => {
   const storage = memoryStorage()
   for (const state of Object.values(states)) {
     saveAdmission(storage, state)
-    assert.deepEqual(loadAdmission(storage), state)
+    assert.deepEqual(loadAdmission(storage), state.phase === 'joining' ? states.invited : state)
   }
   saveAdmission(storage, NO_ADMISSION)
   assert.equal(storage.items.size, 0, 'no admission leaves nothing stored')
@@ -308,4 +312,46 @@ test('a tab from before this change keeps its invite or room', () => {
   // Saving moves it to the one key and clears the old ones.
   saveAdmission(joined, loadAdmission(joined))
   assert.deepEqual([...joined.items.keys()], ['encore-admission'])
+})
+
+function guestRow(): Record<string, Outcome> {
+  return Object.fromEntries(
+    Object.keys(events).map((key) => [
+      key,
+      (
+        {
+          link: 'invited',
+          'link (malformed)': 'invalid',
+          leave: 'none',
+          admissionFailed: 'stale',
+          returned: 'stale',
+          'returned (refused)': 'stale',
+        } as Record<string, Outcome>
+      )[key] ?? 'invalid-event',
+    ]),
+  )
+}
+test('only the current guest attempt can open a room and a reload keeps no invite after joining', () => {
+  const result = { type: 'guestJoined', attempt, roomId: 'room-1', guestId: 'guest1' } as const
+  for (const state of Object.values(states)) {
+    const start = transition(state, { type: 'joinGuest', attempt })
+    assert.equal(start.state.phase, state.phase === 'invited' ? 'joining' : state.phase)
+    assert.equal(
+      transition(state, result).state.phase,
+      state.phase === 'joining' ? 'named' : state.phase,
+    )
+    const failed = transition(state, { type: 'guestFailed', attempt, refused: false })
+    assert.equal(failed.state.phase, state.phase === 'joining' ? 'invited' : state.phase)
+  }
+  const stale = transition(states.joining, { ...result, attempt: 'old' })
+  assert.equal(stale.rejected?.reason, 'stale')
+  const store = memoryStorage()
+  saveAdmission(store, states.joining)
+  assert.deepEqual(loadAdmission(store), states.invited)
+  saveAdmission(store, transition(states.joining, result).state)
+  assert.deepEqual(loadAdmission(store), states.named)
+  assert.equal(
+    transition(states.joining, { type: 'guestFailed', attempt, refused: true }).state.phase,
+    'invalid',
+  )
 })

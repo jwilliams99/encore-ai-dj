@@ -507,6 +507,7 @@ const packager = createSongPackager({
   coverCard: (input) => coverCardHook({ scout: coverScout, roomRepo, queueRepo, djRepo })(input),
 })
 const encoreApi = createApi(auth, {
+  resolveGuestTrack: (title, artist) => resolveTrackForDj(title, artist),
   fetcher: apiFetcher,
   packager,
   covers: coverScout,
@@ -550,7 +551,7 @@ const conversationalDj = createConversationalDjEngine({
 })
 
 const djPipeline = {
-  async onHumanMessage(message) {
+  async onHumanMessage(message, contextSince) {
     try {
       const room = await roomRepo.findById(message.roomId)
       if (!room || message.dj !== room.dj) return
@@ -570,12 +571,14 @@ const djPipeline = {
       )
       const currentRecord = candidates.find((r) => r.id === room.currentTrack)
       const chatHistory = await chatMessageRepo.findByRoom(room.id, {
+        guestSince: contextSince,
         limit: 10,
         dj: room.dj,
         window: 'oldest',
       })
       const humansPresent = partyChat ? partyChat.humansPresent(room.id) : 1
       const reply = await conversationalDj.handleMessage({
+        contextSince,
         message,
         djName: room.dj,
         djStyle,
@@ -590,6 +593,7 @@ const djPipeline = {
         await partyChat.sendDjMessage(room.id, {
           dj: room.dj,
           text: reply.text,
+          contextSince: contextSince ?? 0,
           actionCard: reply.actionCard,
         })
       }
@@ -1970,6 +1974,84 @@ try {
   )
   // Unmute it again so the rest of the journey is unaffected.
   await hostPage.evaluate(() => fetch('/api/library/muted/sp-red-1', { method: 'DELETE' }))
+  const namedContext = await browser.newContext({
+    viewport: { width: 375, height: 812 },
+    reducedMotion: 'reduce',
+  })
+  const named = await namedContext.newPage()
+  const oauth = []
+  named.on('request', (r) => {
+    if (r.url().includes('/auth/spotify') || r.url().includes('/spotify/player-token'))
+      oauth.push(r.url())
+  })
+  await named.goto(inviteValue)
+  const field = named.getByLabel('Display name')
+  await field.waitFor({ timeout: 5000 })
+  await field.fill('Host')
+  await field.press('Enter')
+  await named.getByText(/Use a name/).waitFor({ timeout: 3000 })
+  assert.equal(await field.evaluate((input) => document.activeElement === input), true)
+  assert.equal(await field.evaluate((input) => getComputedStyle(input).outlineStyle), 'solid')
+  await field.fill('Alex')
+  await field.press('Enter')
+  await named.getByRole('button', { name: 'Leave party' }).waitFor()
+  await named.getByLabel('Chat message').fill('G1 hello')
+  await named.getByRole('button', { name: 'Send' }).click()
+  await hostPage.getByText('G1 hello', { exact: true }).waitFor()
+  await named.reload()
+  await named.getByText('G1 hello', { exact: true }).waitFor()
+  await hostPage.getByLabel('Chat message').fill('Welcome Alex')
+  await hostPage.getByRole('button', { name: 'Send', exact: true }).click()
+  await named.getByText('Welcome Alex', { exact: true }).waitFor({ timeout: 5000 })
+  assert.equal(await named.locator('.controls, .account-actions, .room-tabs').count(), 0)
+  assert.equal(await named.getByRole('button', { name: 'Invite friends' }).count(), 0)
+  assert.equal(await named.getByText('Hello room!', { exact: true }).count(), 0)
+  await named.getByRole('button', { name: /Mention @/ }).click()
+  await named.getByLabel('Chat message').pressSequentially('play You Suffer Pt. 2 by Napalm Death')
+  await named.getByRole('button', { name: 'Send' }).click()
+  const offer = named.getByRole('button', { name: 'Add You Suffer Pt. 2 to the queue' })
+  await offer.waitFor({ timeout: 5000 })
+  await named.reload()
+  await offer.click({ timeout: 5000 })
+  await named.getByText(/Added .* to Coming up/).waitFor()
+  const requested = hostPage.locator('.queue .track').filter({ hasText: /You Suffer Pt\. 2/ })
+  await requested.waitFor({ timeout: 6000 })
+  assert.equal(await requested.count(), 1)
+  assert.match(await requested.innerText(), /Alex · Guest/)
+  for (const width of [320, 1280]) {
+    await named.setViewportSize({ width, height: 800 })
+    assert.ok(await named.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
+  const another = await namedContext.newPage()
+  await another.routeWebSocket('**/chat?*', (ws) =>
+    ws.onMessage(() =>
+      ws.send(
+        JSON.stringify({
+          type: 'error',
+          code: 'rate_limited',
+          message: 'Too many chat frames; slow down',
+        }),
+      ),
+    ),
+  )
+  await another.goto(inviteValue)
+  await another.getByLabel('Display name').fill('Alex')
+  await another.getByRole('button', { name: 'Join as guest' }).click()
+  await another.getByLabel('Chat message').waitFor()
+  assert.equal(await another.getByText('Welcome Alex', { exact: true }).count(), 0)
+  const draft = another.getByLabel('Chat message')
+  await draft.fill('Please keep this draft')
+  await another.getByRole('button', { name: 'Send' }).click()
+  await another.getByText(/wait a minute/i).waitFor({ timeout: 3000 })
+  assert.equal(await draft.inputValue(), 'Please keep this draft')
+  await draft.fill('')
+  await another.getByRole('button', { name: 'Leave party' }).click()
+  await another.getByRole('link', { name: 'Continue with Spotify' }).waitFor()
+  assert.equal(await another.locator('.chat-pane').count(), 0)
+  await another.close()
+  await named.reload()
+  await named.getByText('Welcome Alex', { exact: true }).waitFor({ timeout: 5000 })
+  assert.deepEqual(oauth, [])
   const revoked = await hostPage.evaluate(async (id) => {
     const response = await fetch(`/api/party/invitations?room=${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -1977,6 +2059,9 @@ try {
     return response.status
   }, initialRoom.id)
   assert.equal(revoked, 200)
+  await named.getByText('This invitation is invalid or has expired.').waitFor({ timeout: 6500 })
+  assert.equal(await named.locator('.chat-pane').count(), 0)
+  await namedContext.close()
   await guestPage.getByText('This invitation is invalid or has expired.').waitFor({ timeout: 6000 })
   assert.equal(await guestPage.locator('.chat-pane').count(), 0)
   assert.equal(
@@ -2432,7 +2517,7 @@ try {
   await restoredLogin.waitFor()
   assert.equal(await restoredLogin.count(), 1)
 
-  // There is no demo sign-in: Spotify is the only way in.
+  // Without an invitation the welcome screen offers only Spotify sign-in.
   assert.equal(
     await deniedPage.getByRole('button', { name: /demo/i }).count(),
     0,

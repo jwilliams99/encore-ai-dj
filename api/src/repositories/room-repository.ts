@@ -1,3 +1,8 @@
+import {
+  KnexGuestSessions,
+  InMemoryGuestSessions,
+  type GuestSessions,
+} from './guest-session-repository.ts'
 import { randomBytes } from 'node:crypto'
 import { MAX_ACTIVE_ROOMS_PER_OWNER, MAX_TOTAL_ACTIVE_ROOMS } from '@encore/contracts'
 import type { Knex } from 'knex'
@@ -41,6 +46,7 @@ export type CreateRoomOptions = {
 }
 
 export interface RoomRepository {
+  readonly guests: GuestSessions
   readonly invitations: InvitationRepository
   create(input: CreateRoomInput, options?: CreateRoomOptions): Promise<RoomRecord>
   findById(id: string): Promise<RoomRecord | null>
@@ -75,11 +81,13 @@ function mapRoomRow(row: Record<string, unknown>): RoomRecord {
 
 export class KnexRoomRepository implements RoomRepository {
   private readonly db: Knex
+  readonly guests: GuestSessions
   readonly invitations: InvitationRepository
 
   constructor(db: Knex) {
     this.db = db
     this.invitations = new KnexInvitationRepository(db)
+    this.guests = new KnexGuestSessions(db)
   }
 
   async create(input: CreateRoomInput, options: CreateRoomOptions = {}): Promise<RoomRecord> {
@@ -205,6 +213,7 @@ export class KnexRoomRepository implements RoomRepository {
 export class InMemoryRoomRepository implements RoomRepository {
   private readonly rooms = new Map<string, RoomRecord>()
   readonly invitations = new InMemoryInvitationRepository((id) => this.rooms.has(id))
+  readonly guests = new InMemoryGuestSessions(this.invitations)
 
   async create(input: CreateRoomInput, options: CreateRoomOptions = {}): Promise<RoomRecord> {
     const { maxPerOwner = MAX_ACTIVE_ROOMS_PER_OWNER, maxTotal = MAX_TOTAL_ACTIVE_ROOMS } = options

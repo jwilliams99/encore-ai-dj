@@ -1,11 +1,18 @@
 import { randomBytes } from 'node:crypto'
 import type { Knex } from 'knex'
 import { live, withDeleted, softDelete } from './live.ts'
-import { type DjChatMessage, MAX_CHAT_MESSAGES_PER_ROOM } from '@encore/contracts'
+import {
+  djChatActionCardSchema,
+  type DjChatActionCard,
+  type RoomTrack,
+  type DjChatMessage,
+  MAX_CHAT_MESSAGES_PER_ROOM,
+} from '@encore/contracts'
 import { KnexRoomRepository, type RoomRepository } from './room-repository.ts'
 import { roomAccessId, type InvitationRepository } from './invitation-repository.ts'
 
 type ChatReadOptions = {
+  guestSince?: number
   sinceMs?: number
   limit?: number
   dj?: string
@@ -70,7 +77,26 @@ export function redactSecrets(text: string): string {
   return cleaned
 }
 
+// Only retain fields used by a replayed song button. A click still goes
+// through the usual catalogue and room checks for the named guest.
+function songOffer(sender: unknown, value: unknown): DjChatActionCard | undefined {
+  if (sender !== 'dj' || value == null) return
+  const card = djChatActionCardSchema.safeParse(value)
+  if (!card.success) return
+  const track = ({ id, provider, uri, title, artist }: RoomTrack) => ({
+    id,
+    provider,
+    uri,
+    title,
+    artist,
+  })
+  const offer = card.data
+  if (offer.type === 'queue_suggestion') return { type: offer.type, track: track(offer.track) }
+  if (offer.type === 'running_order') return { type: offer.type, tracks: offer.tracks.map(track) }
+}
+
 function mapChatMessageRow(row: Record<string, unknown>): DjChatMessage {
+  const actionCard = songOffer(row.sender, row.song_offer)
   let mentions: string[] = []
   if (Array.isArray(row.mentions)) {
     mentions = row.mentions as string[]
@@ -89,6 +115,8 @@ function mapChatMessageRow(row: Record<string, unknown>): DjChatMessage {
     senderName: String(row.sender_name),
     text: String(row.text),
     mentions,
+    ...(actionCard ? { actionCard } : {}),
+    ...(row.context_since != null ? { contextSince: Number(row.context_since) } : {}),
     ...(row.dj ? { dj: String(row.dj) } : {}),
     createdAt:
       row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
@@ -120,6 +148,8 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
         text: sanitizedText,
         mentions: JSON.stringify(message.mentions || []),
         dj: message.dj ?? null,
+        context_since: message.contextSince ?? null,
+        song_offer: songOffer(message.sender, message.actionCard) ?? null,
         created_at: message.createdAt ? new Date(message.createdAt) : this.db.fn.now(),
       })
       .onConflict('id')
@@ -139,7 +169,13 @@ export class KnexChatMessageRepository implements ChatMessageRepository {
     if (options?.sinceMs !== undefined) {
       query = query.andWhere('created_at', '>=', new Date(options.sinceMs))
     }
-    if (options?.dj !== undefined) {
+    const since = options?.guestSince
+    if (since !== undefined) {
+      query = query
+        .andWhere({ dj: options?.dj })
+        .andWhere('created_at', '>=', new Date(since))
+        .andWhere((b) => b.whereNull('context_since').orWhere('context_since', '>=', since))
+    } else if (options?.dj !== undefined) {
       query = query.andWhere((b) => b.where({ dj: options.dj }).orWhereNull('dj'))
     }
     const rows = await query.limit(options?.limit ?? MAX_CHAT_MESSAGES_PER_ROOM)
@@ -263,6 +299,10 @@ export class InMemoryChatMessageRepository implements ChatMessageRepository {
         (m) =>
           m.roomId === roomId &&
           !m.deletedAt &&
+          (options?.guestSince === undefined ||
+            (m.dj === dj &&
+              Date.parse(m.createdAt) >= options.guestSince &&
+              (m.contextSince === undefined || m.contextSince >= options.guestSince))) &&
           (sinceMs === undefined || Date.parse(m.createdAt) >= sinceMs) &&
           (dj === undefined || m.dj === undefined || m.dj === null || m.dj === dj),
       )
