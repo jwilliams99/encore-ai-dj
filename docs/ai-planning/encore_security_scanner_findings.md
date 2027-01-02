@@ -87,6 +87,10 @@ The [review of `68e5a6a`](https://github.com/jwilliams99/encore-ai-dj/pull/395#i
 
 The real hook accepted an incorrectly staged README at `a47ec7f` when the working copy alone had the missing separator. Test the hook in a disposable repository with the actual formatter, verify rejection preserves both versions and verify success after staging the correction. The guard affects commits with unstaged tracked changes. It never stages, resets or stashes files.
 
+### Third review on 2 January 2027
+
+The [review of `356dea4`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8296237629) identified missing tests for comparison errors and untracked file preservation. The original mismatch test did not cover these requirements. In a retrospective run against the hook at `a47ec7f`, the new test showed that a failed Git comparison did not stop the commit. At `db7e1ea` the hook already stopped the commit but reported an ordinary difference and lost the Git error status. Report the comparison failure separately and return the original status. Check that the index, working copy and untracked file survive both rejection paths.
+
 ## Deviations
 
 - Date: 2026-12-31 16:53 Australia/Sydney
