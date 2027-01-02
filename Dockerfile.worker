@@ -1,0 +1,8 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY worker/package.json worker/package.json
+RUN npm ci --workspace @encore/worker --omit=dev --ignore-scripts --no-audit && npm cache clean --force
+COPY worker/src ./worker/src
+USER node
+CMD ["node", "worker/src/main.ts"]
