@@ -1,0 +1,41 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { parse } from 'yaml'
+const read = (name) => readFileSync(name, 'utf8')
+
+test('the simulator has no API, provider credentials, network egress or listening port', () => {
+  const config = parse(read('compose.worker.yaml'))
+  const runner = config.services.worker
+  assert.equal(config.networks.default.internal, true)
+  assert.equal(runner.ports, undefined)
+  assert.equal(runner.expose, undefined)
+  assert.equal(runner.volumes, undefined)
+  assert.equal(runner.read_only, true)
+  assert.equal(runner.user, 'node')
+  assert.deepEqual(runner.cap_drop, ['ALL'])
+  assert.match(JSON.stringify(runner.healthcheck), /heartbeat/)
+  assert.deepEqual(Object.keys(runner.environment).sort(), ['WORKER_PASSWORD', 'WORKER_POLL_MS'])
+  assert.equal(runner.env_file, undefined)
+  assert.ok(!read('compose.yaml').includes('worker'))
+  assert.doesNotMatch(read('Dockerfile.worker'), /COPY (api|ui|\. )|EXPOSE/)
+  assert.match(read('Dockerfile.worker'), /USER node/)
+  assert.match(read('package.json'), /worker\/\*\.test\.mjs/)
+})
+
+test('worker settings reject placeholders, impossible timings and production endpoints', async () => {
+  const { config, heartbeatFresh } = await import('./src/config.ts')
+  for (const password of ['', 'changeme', 'replace_me', 'passwordpasswordpasswordpassword']) {
+    assert.throws(() => config({ WORKER_PASSWORD: password }))
+  }
+  const options = { WORKER_PASSWORD: globalThis.crypto.randomUUID(), POSTGRES_HOST: 'forbidden' }
+  for (const poll of ['0', '-1', 'bad', '100000'])
+    assert.throws(() => config({ ...options, WORKER_POLL_MS: poll }))
+  const { worker, fingerprint, connection } = config(options)
+  assert.equal(connection.host, 'worker-db')
+  assert.equal(connection.user, 'mi_runner')
+  assert.equal(fingerprint.processor, 'simulated')
+  assert.equal(heartbeatFresh(100, 100 + worker.healthMs - 1), true)
+  assert.equal(heartbeatFresh(100, 100 + worker.healthMs), false)
+  assert.equal(heartbeatFresh(200, 100), false)
+})
