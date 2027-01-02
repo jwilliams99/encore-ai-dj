@@ -138,3 +138,11 @@ Acceptance requires a Spotify host and a fresh browser with no Spotify session. 
   - Requires re-approval: yes
   - Re-approved by: Jason Williams
   - Re-approved date: 2027-01-02 14:33 Australia/Sydney
+
+- Date: 2027-01-02 15:52 Australia/Sydney
+  - Recorded by: Codex
+  - Deviation: Align two synthetic listener fixtures with PostgreSQL time when integrating [#409](https://github.com/jwilliams99/encore-ai-dj/pull/409) into G1.
+  - Reason: One of 188 tests failed in the merge preview. In six diagnostic trials the database timestamp put the queue entry 30–40 ms before the selection. The existing ordering check rejected it. Advancing the test process clock by five seconds reproduced both affected failures with the code in `342df54`.
+  - Impact: Test setup only. The queue helper still records a single event and returns it for synthetic placement checks. Guest access, consent and the ordering checks are unchanged.
+  - Remedy: Start each affected fixture with PostgreSQL time and share its clock with the test API. Both tests passed with the same five-second offset. The merge retains both sets of shared contracts and tests rollback by migration name.
+  - Requires re-approval: no
