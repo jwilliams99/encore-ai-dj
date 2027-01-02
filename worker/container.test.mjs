@@ -39,3 +39,17 @@ test('worker settings reject placeholders, impossible timings and production end
   assert.equal(heartbeatFresh(100, 100 + worker.healthMs), false)
   assert.equal(heartbeatFresh(200, 100), false)
 })
+
+test('a database bootstrap on a non-executable mount loads SQL without executing a host script', () => {
+  const { services } = parse(read('compose.worker.yaml'))
+  const mounts = services['worker-db'].volumes.filter((v) =>
+    v.includes('/docker-entrypoint-initdb.d/'),
+  )
+  assert.equal(mounts.length, 1)
+  const [source, destination, mode] = mounts[0].split(':')
+  assert.match(destination, /\.sql$/)
+  assert.equal(mode, 'ro')
+  const sql = read(source)
+  assert.match(sql, /CREATE ROLE mi_runner LOGIN NOSUPERUSER/)
+  assert.match(sql, /\\getenv secret WORKER_PASSWORD/)
+})
