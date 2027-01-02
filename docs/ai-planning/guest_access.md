@@ -68,10 +68,10 @@ Status: 🟢 Complete
 Status: 🟡 In Progress
 
 - Step: G1
-  Status: 🧪 Testing
+  Status: 🔎 Under Review
   Implementation action: Deliver the migration, guest admission, room permissions, live chat, DJ requests and invite screen together on `plan/guest-access/phase-1-G1-join` in one PR. Update README, product and design guidance. Coordinate changes to the room page, server and migration order with concurrent work.
   Verification action: Start with failing denial tests. Cover the threat model, allowed actions, transition table, stale results, cleanup and migrations on empty and populated isolated databases. Run `npm run check` and `npm run test:e2e`. Verify desktop, phone, keyboard, focus and reduced motion. Require independent review and owner approval at the latest head.
-  Evidence: Red tests at `c7647f3` covered admission, guest rights and the DJ provider payload. The owner confirmed a guest-first invite and authorised G1 security commits on 2 January 2027. Waiting for checks at the final head and independent review. Remote CI remains disabled. The G0 exception does not cover G1.
+  Evidence: Red tests at `c7647f3` covered admission, guest rights and the DJ provider payload. The owner confirmed a guest-first invite and authorised G1 security commits on 2 January 2027. [PR #401](https://github.com/jwilliams99/encore-ai-dj/pull/401) opened at `224c320`. The local pre-push check passed all 795 tests with no skips and both builds. The mocked browser suite passed, including two named guests, keyboard entry, rejected messages, leaving, revocation and the existing Spotify journey. Gitleaks found no matches in the two G1 commits. Independent review was commissioned on opening. Remote CI is manually disabled and the configured baseline scan reported 11 historical matches. The G0 exception does not cover G1. Merge remains blocked pending verification, independent review and owner approval at the latest head.
 
 ### G1 implementation notes
 
