@@ -384,6 +384,8 @@ Jason Williams approved F2.1 on 2 January 2027 at 14:57 Australia/Sydney. Infras
 
 **[PR #411 role remediation](https://github.com/jwilliams99/encore-ai-dj/pull/411#issuecomment-8300134981).** The PostgreSQL image made its initial login a superuser. The initial runbook reused it for routine commands. The configuration test and a new Docker test reproduced this at `d3464a4`, including all six elevated flags. Keep the initial login separate. Grant the operator only connection to the fixture database and usage and creation in its public schema. Keep previous volumes offline. Test denied cluster operations and normal migrations, reject a subsequently elevated role and request a fresh independent decision.
 
+**[PR #411 verification follow-up](https://github.com/jwilliams99/encore-ai-dj/pull/411#issuecomment-8300718840).** The second review confirmed the operator fix at `ca77cd4`. Its 814 host tests excluded the nested Docker privilege test, which had only run separately. Add a guard for the missing step. Run `npm run test:worker:roles` sequentially after the host tests in `npm run check` and require success before building. Record both counts on the PR.
+
 ## Phase 11.3 · Musical feature enrichment
 
 ### Status

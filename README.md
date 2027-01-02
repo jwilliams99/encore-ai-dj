@@ -141,7 +141,7 @@ Phase 11.1 is a synthetic test harness. Migration `0027` creates six empty table
 
 ### Run the Phase 11.2 worker simulation
 
-The [worker runbook](worker/README.md) covers starting the separate Compose project, queuing a fictional analysis, checking its heartbeat, pausing, recovery and rollback. It starts paused. The service has no listening port, live source or model provider. The API stays independent. Use three distinct, disposable database credentials from the local secret file described in the runbook. The worker has its own migration history. The normal test suite uses temporary PostgreSQL roles and schemas, so use an isolated development cluster with permission to create both.
+The [worker runbook](worker/README.md) covers starting the separate Compose project, queuing a fictional analysis, checking its heartbeat, pausing, recovery and rollback. It starts paused. The service has no listening port, live source or model provider. The API stays independent. Use three distinct, disposable database credentials from the local secret file described in the runbook. The worker has its own migration history. The normal test suite uses temporary PostgreSQL roles and schemas, so use an isolated development cluster with permission to create both. The full check also requires Docker Compose for a separate [operator privilege test](worker/README.md). It runs sequentially after the host tests and removes its disposable project.
 
 ### Verify on the host
 

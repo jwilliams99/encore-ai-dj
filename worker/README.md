@@ -19,7 +19,7 @@ Only PostgreSQL receives the bootstrap password. On first start `mi_bootstrap` c
 
 If a previous test volume used `mi_operator` as the cluster superuser, stop the stack and retain the volume offline. Do not reuse the old credentials. Start a fresh project with a new name and three new secrets. The initialisation script only runs on an empty volume. The CLI refuses the old privileged login.
 
-Run `node --test worker/integration/roles.test.mjs` on a clean commit with Docker available to test role flags, denials, normal commands and refusal of privilege drift. The test uses its own temporary Compose project and volume.
+The full check runs `npm run test:worker:roles` after the host suite and before either build. Run that command alone on a clean commit with Docker available to test role flags, denials, normal commands and refusal of privilege drift. The test uses its own temporary Compose project and volume.
 
 ## Exercise and stop the simulation
 
