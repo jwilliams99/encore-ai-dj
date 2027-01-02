@@ -188,6 +188,8 @@ Design checked against `main` at `d30889d` on 31 December 2026 (Australia/Sydney
 | `api/src/playback-telemetry.test.ts`, `api/src/repositories/host-telemetry.test.ts`, `tests/e2e/party.mjs`             | Extend existing characterisation, permission and browser tests. Add independent fixtures for permitted sources, job races, ranking quality and eligibility changes.                                                                                                                                                                                                                    |
 | `compose.yaml`, `Makefile`, `api/src/config/schema.ts`, `shared/src/index.ts`                                          | Reuse health checks, typed settings and named limits. Add a dedicated worker image and role for cost isolation, scheduling and least privilege. Keep contracts dependency-free across workspaces.                                                                                                                                                                                      |
 
+**F2.1 recheck at `6e587bf`.** Searched shared contracts, API services, migrations, tests and Compose for worker jobs, lease claims, budget reservations and peer review. None supports durable council work. Reuse Knex, PostgreSQL 17, Zod, the existing Node runtime and the explicit transition pattern. The DJ adapter and insight verifier depend on application data and cannot run in the isolated simulation. Use a separate worker entry point and migration catalogue for fictional inputs. The worker never imports API code. The application does not connect to the simulator.
+
 ### Threat model
 
 Apply the repository's `SECURITY_BY_DEFAULT.md` controls for least privilege, input validation, access checks, secret handling and logging. The owner must approve the data register, retention schedule and permitted surfaces before real-user processing.
@@ -202,6 +204,8 @@ Apply the repository's `SECURITY_BY_DEFAULT.md` controls for least privilege, in
 | Data sent to a provider or returned by a model       | Disallowed content, injection through text, unsupported evidence or invented claims                             | Local processing by default. Any approved external processor receives only eligible fields. Bound inputs, validate schema and evidence references, recompute numbers and escape output. Reject unsupported drift or instructions.                                                                        |
 | Jobs, credentials and costs                          | Duplicate work, late publication, exhausted budget or leaked secrets                                            | Atomic claims and reservations, deadlines, heartbeat, bounded retries and per-purpose stop switches. Run non-root with a read-only root and no published ports. Inject only required secrets. Log counts and error codes.                                                                                |
 | Offers and reports crossing the commercial boundary  | Hidden paid influence, re-identification or unauthorised matching                                               | Separate consent, clearly marked offers, frequency limits, restricted reporting and small-group suppression. Test repeated queries, withdrawal, refunds and absence of personal exports.                                                                                                                 |
+
+**F2.1 enforcement.** A dedicated internal Docker network and separate PostgreSQL store keep the synthetic worker away from credentials, raw listener records and provider networks. Give the runner no operator, migration or application credentials. Require immutable input versions and recheck the current scope, stop state, lease and expiry before dispatch and publication. Record dispatches before computation. An uncertain response cannot authorise another charge. Restrict the council to local evidence identifiers and typed signals. Exercise late replies, forged claims and stale leases through the worker interfaces. Do not log raw responses.
 
 **F1.1 enforcement.** The test-only API accepts strict, authenticated requests after the existing origin check. It resolves the account from the session and validates issued identifiers against current ownership, eligibility and playback events. A browser cannot declare its own role or grant core access. Keep evidence out of shared party responses. No new database role, model access or deployment permission is granted.
 
@@ -312,12 +316,12 @@ Ignore an event from before the eligible interval. If the account becomes restri
 
 ### Status
 
-🟡 In Progress
+🟣 Other — merged with an approval wording gap
 
 Jason Williams approved F1.1 on 31 December 2026 (Australia/Sydney). Use synthetic data only. Live processing, external calls, deployment, CI changes and new gate exceptions remain outside this approval.
 
 - Step: F1.1\
-  Status: ⏳ In Progress\
+  Status: 🟪 Other — merged with an approval wording gap\
   Implementation action: Link DJ decisions, Spotify recording IDs, queue entries, attempts and listener responses. Close only verified gaps. Add notices, account eligibility, rights handling, separate optional permissions, exposure IDs and action linkage. Define each signal’s owner, trigger, exclusions and retention. Keep live processing disabled at deployment level pending authorisation.\
   Verification action: Test automatic coverage across rooms for new and existing accounts, notice timing, pre-launch history, account exit, restrictions and reinstatement. Check that no UI or API sets a core preference, including forged requests. Test host, guest and automated actions, duplicate play reports across tabs, late events, unshown offers, same-song re-offers, nullable history and migration rollback.\
   Evidence: Branch `plan/musical-fingerprint/phase-1-F1.1-evidence` from `ba46401`. [Coordination](https://github.com/jwilliams99/encore-ai-dj/discussions/393#discussioncomment-20933166). Rechecked the prior art and threat model. Migration 0025 adds sign-in history only. Reuse server-derived playback actors and event IDs, room ownership and revision, strict request schemas and soft-delete helpers. Existing playback events lack notice and rights revisions, stable exposure identities and attempt linkage. No legacy event is eligible by default.
@@ -325,6 +329,8 @@ Jason Williams approved F1.1 on 31 December 2026 (Australia/Sydney). Use synthet
 Verification at `6098a94` passed on isolated PostgreSQL. `npm run check` passed all 791 tests with no skips, both builds and 0.96% duplication. `npm run test:e2e` passed in Chromium with simulated providers and the site passed at six widths with both text sizes. The trial used no live listener data. PostgreSQL query plans for the account, permissions, exposure, attempt and observation lookups used indexes on an empty migrated schema. This does not measure production performance.
 
 **Earlier push block.** On 31 December 2026 (Australia/Sydney), Gitleaks found no matches in the 14 branch commits at `6098a94`. TruffleHog found none in the changed files with verification disabled. The full history still contains the same [11 matches](https://github.com/jwilliams99/encore-ai-dj/issues/291#issuecomment-8242303566). Semgrep scanned all 12 changed files with no findings there. Across the tree it reported four inherited errors, eight warnings, one informational finding and one scanner lexical error. The dependency audit reported two moderate advisories. CI was disabled. The #392 exception expired at merge. The branch stayed local pending remediation.
+
+**Merge record.** [#409](https://github.com/jwilliams99/encore-ai-dj/pull/409) merged on 2 January 2027 at 14:56 Australia/Sydney as `6e587bf`. Its tree matches `748c535`. Author and [independent reviewer](https://github.com/jwilliams99/encore-ai-dj/pull/409#issuecomment-8297857191) passed 796 tests without skips, both builds and the Chromium suite. The reviewer approved that head. The [owner comment](https://github.com/jwilliams99/encore-ai-dj/pull/409#issuecomment-8298279734) said “approved to merge”, differing from the required “Approved for merge”. This record grants no retrospective waiver.
 
 **Integration on 2 January 2027.** [#395](https://github.com/jwilliams99/encore-ai-dj/pull/395) removed the four inherited errors on main. Commit `aa09b0b` integrated `10e3214` and retained both sets of README guidance. [Coordination with #401](https://github.com/jwilliams99/encore-ai-dj/discussions/402#discussioncomment-21003002) reserves 0026 for guest sessions. The unpublished MI migration moves to 0027 without changing the schema. At `bc6a661` the named rollback failed because 0027 was absent. After the rename all six MI tests and the soft-delete guard passed. The migration test now covers all six tables. In separate PostgreSQL schemas the two migrations applied together, with the guest migration first and with MI first. Both rolled back and reapplied in all three cases. These checks used the guest migration at `537b6a4` without adding guest code to F1.1. Recheck the combined API, contracts and tests before the second PR merges.
 
@@ -356,13 +362,15 @@ The fixture supplies a fictional notice delivery time, join date, policy, rights
 
 ### Status
 
-🔵 Not Started
+🟡 In Progress
+
+Jason Williams approved F2.1 on 2 January 2027 at 14:57 Australia/Sydney. Infrastructure and fictional jobs only. Live processing, paid calls, deployments and CI changes remain disabled.
 
 - Step: F2.1\
-  Status: 📝 Pending Approval\
+  Status: ⏳ In Progress\
   Implementation action: Build or reuse the shared worker foundation. Implement polling, job transitions, atomic budgets, restricted roles, stale-claim rejection, coalescing, heartbeat and an operator stop switch. Document container start, recovery and rollback. Add the common council runner, simulated model adapter, immutable round IDs, anonymous peer routing, chair validation and deterministic fallback.\
   Verification action: Race two workers for one job and two rooms for the final budget slot. Crash after claim and after computation. Test late commits, retries, lease expiry, account exit, rights expiry, worker restart and new events during a build. Confirm the API neither waits for the worker nor performs a build. Test three independent inputs, shuffled anonymous reviews without self-ranking, duplicate models, ties, missing members, injected peer text, forged citations, overspend, replay after crash and a late chair. Assert zero network requests with the simulated adapter.\
-  Evidence: _pending_
+  Evidence: Branch `plan/musical-fingerprint/phase-2-F2.1-worker` from `6e587bf`. [Coordination](https://github.com/jwilliams99/encore-ai-dj/discussions/410#discussioncomment-21004113). Verify through isolated PostgreSQL, the job and council interfaces and local Docker Compose health checks.
 
 **Validation boundary** — One eligible publication for each input version. No duplicate charges in the simulated budget. With the worker offline, the ordinary DJ still works. A lost provider response must not trigger an unbounded paid retry.
 
@@ -523,3 +531,27 @@ This record preserves the original review decision. Only a new independent revie
 - Requires re-approval: yes
 - Re-approved by: Jason Williams
 - Re-approved date: 2027-01-02 14:12 Australia/Sydney
+
+### F1.1 · Merge record
+
+- Date: 2027-01-02 14:56 Australia/Sydney
+- Recorded by: Codex F2.1 implementer
+- Deviation: The owner merged #409 after a comment with different approval wording.
+- Reason: The comment used “approved to merge” instead of “Approved for merge”.
+- Impact: The reviewed tree was unchanged. No exception carries forward.
+- Remedy: Keep the wording gap on record and verify the required wording on the next PR.
+- Requires re-approval: no (historical record)
+- Re-approved by: n/a
+- Re-approved date: n/a
+
+### F2.1 · Local verification
+
+- Date: 2027-01-02 14:59 Australia/Sydney
+- Recorded by: Codex F2.1 implementer
+- Deviation: The [F2.1-only exception](../../README.md#temporary-exception-for-phase-112-worker) covers unavailable remote checks and exactly the eleven historical matches through 7 January 2027 Australia/Sydney. Jason Williams owns it.
+- Reason: CI stays disabled and the previously recorded historical locations remain in Git.
+- Impact: No new findings or other failures, other PRs, review, merge, deployment or live processing are covered.
+- Remedy: Test isolated database roles, durable jobs, the council and Docker health. Check the exact head locally, compare the full historical register, obtain independent review and require subsequent owner approval.
+- Requires re-approval: yes
+- Re-approved by: Jason Williams (including the test boundaries and security-sensitive commits)
+- Re-approved date: 2027-01-02 14:59 Australia/Sydney
