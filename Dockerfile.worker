@@ -1,0 +1,16 @@
+FROM node:24-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY worker/package.json worker/package.json
+RUN npm ci --workspace @encore/worker --omit=dev --ignore-scripts --no-audit
+
+FROM alpine:3.25
+RUN apk --no-cache upgrade && apk --no-cache add libstdc++ \
+    && addgroup -g 1000 node && adduser -D -u 1000 -G node node
+WORKDIR /app
+COPY --from=build /usr/local/bin/node /usr/local/bin/node
+COPY --from=build /app/node_modules ./node_modules
+COPY worker/package.json ./worker/package.json
+COPY worker/src ./worker/src
+USER node
+CMD ["node", "worker/src/main.ts"]

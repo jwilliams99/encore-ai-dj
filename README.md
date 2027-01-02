@@ -131,9 +131,17 @@ On 2 January 2027 Jason Williams authorised an exception for unavailable remote 
 
 On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on the [F1.1 evidence](docs/ai-planning/encore_phase_11_musical_fingerprint.md#phase-111--eligible-telemetry-and-listener-rights) PR only, from `plan/musical-fingerprint/phase-1-F1.1-evidence`. He owns the exception through 7 January 2027 (Australia/Sydney). CI remains disabled. Record the local suite, browser checks and security scans against the exact PR head. Local failures and new findings still block. The [historical matches](#historical-gitleaks-matches-for-s1-and-f11) have a separate decision. Independent review and subsequent owner approval on GitHub remain mandatory. This grants no merge, deployment or live processing authority.
 
+### Temporary exception for Phase 11.2 worker
+
+On 2 January 2027 Jason Williams authorised and owns an exception through 7 January 2027 (Australia/Sydney) for the [F2.1 worker](docs/ai-planning/encore_phase_11_musical_fingerprint.md#phase-112--independent-worker-and-durable-jobs) PR only, from `plan/musical-fingerprint/phase-2-F2.1-worker`. It covers unavailable remote checks while CI remains disabled and exactly the [eleven registered historical matches](docs/ai-planning/encore_security_scanner_findings.md#historical-scan-decision). Compare commit, file, lines and rule. Keep all scans enabled and record the exact-head results. Local failures, new findings and confirmed exposure still block. Independent review and subsequent owner approval remain mandatory. No other PR, merge, deployment or live processing is authorised.
+
 ### Musical Intelligence fixtures
 
 Phase 11.1 is a synthetic test harness. Migration `0027` creates six empty tables. The deployed server does not connect the API to the MI store. No listener data is collected for MI and no model calls are made by this harness. With a dedicated empty PostgreSQL test database configured, run `node --env-file=.env --test api/src/mi/*.test.ts`. The tests use fictional accounts and drop their own schemas. See the [fixture boundaries and known limitations](docs/ai-planning/encore_phase_11_musical_fingerprint.md#f11-synthetic-contracts).
+
+### Run the Phase 11.2 worker simulation
+
+The [worker runbook](worker/README.md) covers starting the separate Compose project, queuing a fictional analysis, checking its heartbeat, pausing, recovery and rollback. It starts paused. The service has no listening port, live source or model provider. The API stays independent. Use three distinct, disposable database credentials from the local secret file described in the runbook. The worker has its own migration history. The normal test suite uses temporary PostgreSQL roles and schemas, so use an isolated development cluster with permission to create both. The full check also requires Docker Compose for a separate [operator privilege test](worker/README.md). It runs sequentially after the host tests and removes its disposable project.
 
 ### Verify on the host
 

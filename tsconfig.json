@@ -14,5 +14,11 @@
     "erasableSyntaxOnly": true,
     "types": ["node", "react", "react-dom"]
   },
-  "include": ["shared/src/**/*.ts", "api/src/**/*.ts", "ui/app/**/*.ts", "ui/app/**/*.tsx"]
+  "include": [
+    "shared/src/**/*.ts",
+    "api/src/**/*.ts",
+    "ui/app/**/*.ts",
+    "ui/app/**/*.tsx",
+    "worker/src/**/*.ts"
+  ]
 }

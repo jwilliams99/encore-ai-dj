@@ -1,0 +1,60 @@
+# Standalone synthetic stack. Do not overlay this file onto the application.
+name: encore-sim
+services:
+  worker-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: mi_fixture
+      POSTGRES_USER: mi_bootstrap
+      POSTGRES_PASSWORD: ${WORKER_ADMIN_PASSWORD:?set WORKER_ADMIN_PASSWORD}
+      WORKER_PASSWORD: ${WORKER_PASSWORD:?set WORKER_PASSWORD}
+      WORKER_OPERATOR_PASSWORD: ${WORKER_OPERATOR_PASSWORD:?set WORKER_OPERATOR_PASSWORD}
+    volumes:
+      - fixture:/var/lib/postgresql/data
+      - ./worker/provision.sql:/docker-entrypoint-initdb.d/provision.sql:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'mi_operator', '-d', 'mi_fixture']
+      interval: 3s
+      timeout: 3s
+      retries: 15
+  setup:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    command: ['node', 'worker/src/operator.ts', 'init']
+    depends_on:
+      worker-db:
+        condition: service_healthy
+    environment:
+      WORKER_OPERATOR_PASSWORD: ${WORKER_OPERATOR_PASSWORD:?set WORKER_OPERATOR_PASSWORD}
+    user: node
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    environment:
+      WORKER_PASSWORD: ${WORKER_PASSWORD:?set WORKER_PASSWORD}
+      WORKER_POLL_MS: ${WORKER_POLL_MS:-1000}
+    user: node
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1m
+    healthcheck:
+      test: ['CMD', 'node', 'worker/src/heartbeat.ts']
+      interval: 5s
+      timeout: 3s
+      retries: 4
+networks:
+  default:
+    internal: true
+volumes:
+  fixture:
