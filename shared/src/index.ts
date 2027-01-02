@@ -1082,3 +1082,34 @@ export const rotationInputSchema = z
       .max(ROTATION_WINDOW - 1),
   })
   .strict()
+
+// MI is exercised only with synthetic evidence. Mandatory eligibility and
+// provider rights are server decisions. There is no client policy setter.
+export const optionalPurposes = ['research', 'commercial', 'disclosure'] as const
+export type OptionalPurpose = (typeof optionalPurposes)[number]
+export const exposureIdSchema = z.uuid()
+const exposure = z
+  .object({
+    exposureId: exposureIdSchema,
+    recording: roomTrackSchema.shape.id,
+  })
+  .strict()
+const listenerReportSchema = z.discriminatedUnion('type', [
+  exposure.extend({ type: z.literal('visible') }),
+  exposure.extend({ type: z.enum(['started', 'failed']), attemptId: z.uuid() }),
+])
+export type ListenerReport = z.infer<typeof listenerReportSchema>
+const rightSchema = z.enum(['access', 'correction', 'objection', 'restriction', 'erasure'])
+export type ListenerRight = z.infer<typeof rightSchema>
+export const listenerActionSchema = z.discriminatedUnion('type', [
+  ...listenerReportSchema.options,
+  z.object({ type: z.literal('right'), right: rightSchema }).strict(),
+  z
+    .object({
+      type: z.literal('permission'),
+      purpose: z.enum(optionalPurposes),
+      allowed: z.boolean(),
+    })
+    .strict(),
+  z.object({ type: z.literal('exit') }).strict(),
+])
