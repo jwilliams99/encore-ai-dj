@@ -50,7 +50,7 @@ export interface GuestSessions {
   latest(roomId: string, now: number): Promise<number | null>
   remove(digest: string): Promise<void>
   sweep(now: number): Promise<void>
-  request(input: RequestInput): Promise<'queued' | 'duplicate' | 'denied'>
+  request(input: RequestInput): Promise<{ requests: string[] } | 'duplicate' | 'denied'>
 }
 
 function identity(invite: InvitationRecord, name: string, joinedAt: number): GuestSession {
@@ -67,7 +67,7 @@ async function enqueue({ guest, track, revision, dj, queue, tracks }: RequestInp
   const result = await queue.addTrack(guest.roomId, track.id, guest.account.id, revision, dj)
   if (!result.queued) return 'duplicate' as const
   await tracks.upsert(guest.roomId, track, 'request', guest.account.id)
-  return 'queued' as const
+  return { requests: result.requests }
 }
 
 export class KnexGuestSessions implements GuestSessions {

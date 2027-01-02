@@ -21,7 +21,7 @@ This is the **MySubscriptions take-home project**. Phase 1 foundation work is im
 
 ### Telemetry and data retention
 
-User-generated data, telemetry and chat logs are kept forever for later analysis (owner direction, 26 and 28 December 2026). Their deletes are soft: the row is marked (`deleted_at`, or `closed_at` for a room) and the app stops showing it, but nothing is erased. Sessions hold credentials. Leaving as a named guest, signing out of Spotify or reaching expiry removes the corresponding credential, and each successful sign-in is kept as telemetry in `sign_in_events` (migration 0025: the account, provider and time, with no key or token). A guard test fails on any other hard delete. Soft deletes cover:
+User-generated data, telemetry and chat logs are kept forever for later analysis (owner direction, 26 and 28 December 2026). Their deletes are soft: the row is marked (`deleted_at`, or `closed_at` for a room) and the app stops showing it, but nothing is erased. Sessions hold credentials. Encore removes credentials when a guest leaves, a Spotify user signs out or a session expires. It keeps each successful sign-in as telemetry in `sign_in_events` (migration 0025: the account, provider and time, with no key or token). A guard test fails on any other hard delete. Soft deletes cover:
 
 - Playback events, likes and unlikes, mute and unmute events, play history (`track_plays`, `listening_events`) and stored recent plays.
 - What people delete themselves: playback history (`DELETE /api/playback/events`), like history (`DELETE /api/library/like-events`), mute history (`DELETE /api/library/mute-events`), listening history, their own chat messages, synced playlists, unmuted songs and artists, unliked songs and deleted custom DJs. Liking, muting or syncing the same thing again brings its row back. A deleted DJ's name can be used again.
@@ -47,7 +47,7 @@ Rooms have no four-hour time limit. Signing out does not close your room. Sign i
 
 A named guest can reload the same tab or reconnect and see messages sent since joining. The DJ uses the latest named guest’s arrival as the earliest point for shared chat context. A new arrival cannot see a reply generated from earlier context. **Leave party** ends that guest session. Rejoining creates a fresh identity, even with the same name.
 
-Guest access ends four hours after the invitation is issued by default, or sooner if the host revokes or replaces it. Sign-in sessions expire separately. Reconnecting restores up to the latest 100 messages from the past 24 hours for the selected DJ. **End party** closes the room, its queues and chat for everyone; the data is archived, not erased (see [Telemetry and data retention](#telemetry-and-data-retention)). **Open my room** starts a new room; it does not reopen a closed one.
+By default, guest access ends four hours after the host issues the invitation. The host can end access earlier by revoking or replacing the link. Sign-in sessions expire separately. Reconnecting restores up to the latest 100 messages from the past 24 hours for the selected DJ. **End party** closes the room, its queues and chat for everyone; the data is archived, not erased (see [Telemetry and data retention](#telemetry-and-data-retention)). **Open my room** starts a new room; it does not reopen a closed one.
 
 A sample/fallback result is clearly labelled separately from a connected model result. Concerts and Merch remain visible `coming_soon` screens and API responses.
 
@@ -133,6 +133,8 @@ npm run test:e2e   # browser checks (requires a Playwright browser)
 `npm run check` also runs the repository guards in `tools/guards/`. They check plan governance in `docs/ai-planning/`, look for conflict markers and machine paths in tracked files, and confirm compose publishes only on loopback. ESLint enforces workspace boundaries and parameterised raw SQL. `AGENTS.md` lists each rule beside the check that enforces it.
 
 The server applies Knex migrations at startup. Migration `0026` adds guest credentials and a chat column recording the earliest context used by each conversational reply. Stop guest admission before rolling back. Rollback ends guest sessions and removes the context column. It preserves accounts, messages, song requests and sign-in events. Guest rate limits are per server process. Behind a proxy, connections sharing the same immediate peer share the join limit.
+
+Migration `0028` saves the catalogue details for new DJ song offers so guests can reload the chat and still request a song. Earlier messages stay unchanged. The saved offer excludes audio and preview links. Rollback stops if any message, including an archived one, has a saved offer. Accepted guest requests use the existing playback event history.
 
 Migration `0013` preserves existing rooms and requires guests to rejoin with a valid invitation. Migration `0014` allows the same song in different DJs’ queues. Before rolling back, resolve duplicate songs across DJs in each room and choose a track for every idle room. Rolling back `0013` removes saved artwork and restores timed room expiry.
 

@@ -80,6 +80,12 @@ type Dependencies = {
   tracks: RoomTrackRepository
   clock: Clock
   partyState: (room: RoomRecord) => Promise<Party>
+  recordRequest: (
+    room: RoomRecord,
+    guestId: string,
+    trackId: string,
+    requests: string[],
+  ) => Promise<void>
   resolve: ((title: string, artist: string) => Promise<RoomTrack | null>) | undefined
   error: (status: number, message: string) => Response
   queueError: (err: unknown) => Response
@@ -93,6 +99,7 @@ export function createGuestApi({
   tracks,
   clock,
   partyState,
+  recordRequest,
   resolve,
   error,
   queueError,
@@ -174,6 +181,7 @@ export function createGuestApi({
         })
         if (status === 'denied') return ended()
         if (status === 'duplicate') return error(409, 'That song is already playing or queued.')
+        await recordRequest(room, guest.account.id, result.data.id, status.requests)
       } catch (err) {
         return queueError(err)
       }

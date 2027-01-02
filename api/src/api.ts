@@ -868,7 +868,29 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     return Response.json(recommendationSchema.parse(recommendation))
   }
 
+  // Use the queue snapshot from the accepted mutation, even if the host
+  // advances playback before the event is written.
+  const recordQueuedTrack = async (
+    room: RoomRecord,
+    accountId: string,
+    actorClass: PlaybackActorClass,
+    trackId: string,
+    requests: string[],
+    origin: NewPlaybackEvent['origin'],
+    trackSource: string,
+  ) =>
+    recordRoomEvent(room, accountId, actorClass, {
+      trackId,
+      kind: actorClass === 'host' ? 'queue-add' : 'request',
+      origin,
+      trackSource,
+      toIndex: requests.indexOf(trackId),
+      queueLength: requests.length,
+      replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, trackId)),
+    })
   const guestApi = createGuestApi({
+    recordRequest: (room, id, trackId, requests) =>
+      recordQueuedTrack(room, id, 'guest', trackId, requests, 'chat', 'request'),
     rooms: roomRepo,
     queue: queueRepo,
     tracks: roomTrackRepo,
@@ -1977,17 +1999,15 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
         const added = parsed.data.track.id
         // Queueing the waiting suggestion takes it up (see suggestions.ts).
         const suggested = suggestions.waiting(room.id, now, started)?.trackId === added
-        await recordRoomEvent(room, account.id, actorClass, {
-          trackId: added,
-          kind: actorClass === 'host' ? 'queue-add' : 'request',
-          origin:
-            parsed.data.origin ??
-            (suggested ? 'suggestion' : parsed.data.djPick ? 'dj-pick' : null),
-          trackSource: parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
-          toIndex: result.requests.indexOf(added),
-          queueLength: result.requests.length,
-          replay: await telemetryRead(null, () => queueRepo.wasPlayed(room.id, added)),
-        })
+        await recordQueuedTrack(
+          room,
+          account.id,
+          actorClass,
+          added,
+          result.requests,
+          parsed.data.origin ?? (suggested ? 'suggestion' : parsed.data.djPick ? 'dj-pick' : null),
+          parsed.data.djPick ? 'dj' : isHost ? 'host' : 'request',
+        )
         return Response.json(await partyState({ ...room, revision: result.revision }))
       } catch (err: unknown) {
         return queueError(err)
