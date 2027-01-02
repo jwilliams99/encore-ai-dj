@@ -127,9 +127,13 @@ On 31 December 2026 Jason Williams approved an exception for [PR #397](https://g
 
 On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) only. He owns it through 7 January 2027 (Australia/Sydney). CI stays disabled. Record local checks and security scans against the exact PR head. A failed local check or a new finding still blocks merge. The [historical Gitleaks decision](#historical-gitleaks-matches-for-s1-and-f11) remains separate. Independent review and subsequent owner approval on GitHub are still required. This exception grants no merge or deployment authority.
 
+### Temporary exception for Phase 11.1 evidence
+
+On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on the [F1.1 evidence](docs/ai-planning/encore_phase_11_musical_fingerprint.md#phase-111--eligible-telemetry-and-listener-rights) PR only, from `plan/musical-fingerprint/phase-1-F1.1-evidence`. He owns the exception through 7 January 2027 (Australia/Sydney). CI remains disabled. Record the local suite, browser checks and security scans against the exact PR head. Local failures and new findings still block. The [historical matches](#historical-gitleaks-matches-for-s1-and-f11) have a separate decision. Independent review and subsequent owner approval on GitHub remain mandatory. This grants no merge, deployment or live processing authority.
+
 ### Musical Intelligence fixtures
 
-Phase 11.1 is a synthetic test harness. The deployed API has no MI store. No listener data is collected for MI and no model calls are made by this harness. With a dedicated empty PostgreSQL test database configured, run `node --env-file=.env --test api/src/mi/*.test.ts`. The tests use fictional accounts and drop their own schemas. See the [fixture boundaries and known limitations](docs/ai-planning/encore_phase_11_musical_fingerprint.md#f11-synthetic-contracts).
+Phase 11.1 is a synthetic test harness. Migration `0027` creates six empty tables. The deployed server does not connect the API to the MI store. No listener data is collected for MI and no model calls are made by this harness. With a dedicated empty PostgreSQL test database configured, run `node --env-file=.env --test api/src/mi/*.test.ts`. The tests use fictional accounts and drop their own schemas. See the [fixture boundaries and known limitations](docs/ai-planning/encore_phase_11_musical_fingerprint.md#f11-synthetic-contracts).
 
 ### Verify on the host
 
