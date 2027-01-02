@@ -30,11 +30,18 @@ async function isolated(run: (db: Knex) => Promise<void>) {
   }
 }
 
-test('0026 supports fresh databases, populated upgrades and lossless rollback without importing history', async () => {
+test('0027 supports fresh databases, populated upgrades and lossless rollback without importing history', async () => {
   await isolated(async (db) => {
-    const tables = ['mi_access', 'mi_permissions', 'mi_exposures', 'mi_attempts', 'mi_observations']
+    const tables = [
+      'mi_access',
+      'mi_permissions',
+      'mi_rights_requests',
+      'mi_exposures',
+      'mi_attempts',
+      'mi_observations',
+    ]
     for (const table of tables) assert.equal(await db.schema.hasTable(table), true, table)
-    await db.migrate.down({ name: '0026_mi_evidence.ts' })
+    await db.migrate.down({ name: '0027_mi_evidence.ts' })
     for (const table of tables) assert.equal(await db.schema.hasTable(table), false)
     const host = await new KnexAccountRepository(db).upsertBySpotifyId('fixture', 'Fixture')
     const events = new KnexPlaybackEventRepository(db)
@@ -132,7 +139,7 @@ test('only the authenticated listener can see the notice, authorise optional use
     assert.equal((await account({ type: 'exit' })).status, 200)
     assert.equal((await current()).eligible, false)
     assert.equal(await mi.change(host.id, { ...notice, at: time, effectiveAt: time + 1 }), false)
-    await assert.rejects(db.migrate.down({ name: '0026_mi_evidence.ts' }), /Preserve MI evidence/)
+    await assert.rejects(db.migrate.down({ name: '0027_mi_evidence.ts' }), /Preserve MI evidence/)
   })
 })
 
