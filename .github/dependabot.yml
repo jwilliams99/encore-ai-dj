@@ -1,0 +1,12 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: cron
+      cronjob: '0 3 * * *'
+  - package-ecosystem: pip
+    directory: /brand
+    schedule:
+      interval: cron
+      cronjob: '0 4 * * *'

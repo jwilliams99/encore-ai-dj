@@ -144,6 +144,10 @@ Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests
 
 The server applies Knex migrations at startup. Migration `0013` preserves existing rooms and requires guests to rejoin with a valid invitation. Migration `0014` allows the same song in different DJs’ queues. Before rolling back, resolve duplicate songs across DJs in each room and choose a track for every idle room. Rolling back `0013` removes saved artwork and restores timed room expiry.
 
+### Dependency updates
+
+Once [the Dependabot configuration](.github/dependabot.yml) reaches the default branch, it schedules daily version checks for the root npm workspace and the Python requirements in `brand/`. Verify the first runs in GitHub after merge. Review the proposed changes and run the normal checks before merging. Apply critical security fixes within 72 hours and high-severity fixes within seven days. These schedules do not enable automatic merging or change security alert settings.
+
 ## Configuration
 
 The server reads every setting through one validated, read-only interface (`config()` in `api/src/config/`). Values come from three layers, each overriding the one before:
