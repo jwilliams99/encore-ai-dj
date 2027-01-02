@@ -136,6 +136,8 @@ npm run check      # formatting, lint, typecheck, duplication scan, tests, produ
 npm run test:e2e   # browser checks (requires a Playwright browser)
 ```
 
+Before committing, run `git diff` to check for unstaged changes to tracked files. The pre-commit hook stops if any tracked file differs from its staged version, including a partially staged file. This prevents a local fix from hiding a failing version in the commit. The hook leaves both copies intact. Keep unrelated work separate, for example in another worktree.
+
 The pre-commit hook and `npm run check` both run `npm run check:local`. It checks the Git index with Gitleaks, runs TruffleHog offline on indexed files changed since the common ancestor with `origin/main`, then checks formatting, lint, types and brand assets in the working tree. The secret checks exclude untracked files and unstaged edits. Keep running full-history checks separately. A missing scanner or failed check stops the command.
 
 Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests and the asset verifier. No native renderer is needed for verification. Before re-enabling CI, check that the runner provides `uv`, Python 3.14, Docker and the Git history needed for these checks.

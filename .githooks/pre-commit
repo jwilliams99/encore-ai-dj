@@ -1,2 +1,8 @@
 #!/bin/sh
+# The scanners read the index, but the quality tools read tracked files on disk.
+# Refuse a mismatch without changing the index or the contributor's edits.
+if ! git diff --quiet --ignore-submodules=none --; then
+  echo "Cannot verify the staged version. Check git diff and separate any unstaged tracked edits before committing." >&2
+  exit 1
+fi
 exec npm run check:local

@@ -24,6 +24,8 @@ Treat local XML inputs as untrusted at the parser boundary. Reject document type
 
 The local checks follow the secrets and dependency controls in `SECURITY_BY_DEFAULT.md`. Run `scripts/test-tracked-secrets.sh` from a checkout with `origin/main` fetched. It scans the full Git index and changed files offline in temporary read-only Docker mounts. The separate history check still applies. The logger generates database URLs with random passwords on a reserved domain and checks the exact redacted output. No test contacts that domain.
 
+The quality tools read the working tree. A local correction could hide a broken staged version. Before invoking those tools, the commit hook must reject a difference between tracked files and the Git index or a failure to compare them. It must leave the index, local edits and untracked files alone.
+
 The hooks execute project code and pinned development tools in a trusted checkout. Keep scanner containers offline with read-only copies of tracked files. Never send candidate credentials for verification. Fail on a missing scanner, a non-zero scanner exit, a missing comparison base or a broken Python check. The checks require local Docker and Python tooling. Install only the declared tool versions in an isolated environment. Keep remote CI disabled.
 
 Dependabot will propose dependency updates against the default branch. Treat version changes as untrusted until reviewed. Keep automatic merging off and require the same verification as other changes. Triage critical fixes within 72 hours and high fixes within seven days. This adds no secrets or repository permissions and makes no changes to GitHub security or CI settings.
@@ -78,6 +80,12 @@ At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned 
 ### Review remediation on 2 January 2027
 
 The [review of `4d57099`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8247236141) identified a missing README separator after the merge of `main`. At that head `npm run format:check` failed on the root README. Preserve both plans and separate their headings. Restore the generator options and key handling notes for [#400](https://github.com/jwilliams99/encore-ai-dj/issues/400) without a credential example. Document the existing pre-commit hook and remove the unused stand-alone scanner stub. Check the generator in dry-run mode only. Record the exact new head, local checks, scans and fresh independent review on the PR.
+
+### Second review on 2 January 2027
+
+The [review of `68e5a6a`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8295803257) confirmed the original findings were resolved. The new Dependabot guard failed at `68160db` on a missing file. It passed at `cced04d` for the root npm workspace and brand Python requirements. Live version checks depend on the configuration reaching the default branch.
+
+The real hook accepted an incorrectly staged README at `a47ec7f` when the working copy alone had the missing separator. Test the hook in a disposable repository with the actual formatter, verify rejection preserves both versions and verify success after staging the correction. The guard affects commits with unstaged tracked changes. It never stages, resets or stashes files.
 
 ## Deviations
 
