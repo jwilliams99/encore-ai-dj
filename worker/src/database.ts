@@ -31,7 +31,6 @@ type Limits = { enabled: boolean; epoch: number; global_limit: number; account_l
 
 // Row locking requires UPDATE on at least one column. The guard has no meaning or authority.
 export async function grantRunner(db: Knex, role: string, schema = role) {
-  await db.raw('grant usage on schema ?? to ??', [schema, role])
   for (const table of ['worker_control', 'worker_scopes', 'worker_accounts']) {
     await db.raw('grant select, update (guard) on ??.?? to ??', [schema, table, role])
   }

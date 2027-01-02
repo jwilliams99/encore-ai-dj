@@ -56,6 +56,7 @@ async function fixture(t) {
     await db.destroy()
   })
   await db.raw('create role ?? nologin', [name])
+  await db.raw('grant usage on schema ?? to ??', [name, name])
   await db.migrate.latest(migrations)
   await grantRunner(db, name, name)
   let now = 100

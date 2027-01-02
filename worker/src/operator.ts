@@ -6,6 +6,19 @@ async function operator(action: string) {
   const { connection } = config(undefined, true)
   const db = knex({ client: 'pg', connection })
   try {
+    // Refuse a privileged login, including a volume initialised by an older image.
+    const allowed = await db('pg_roles')
+      .whereRaw('rolname = current_user')
+      .where({
+        rolsuper: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolinherit: false,
+        rolreplication: false,
+        rolbypassrls: false,
+      })
+      .first('rolname')
+    if (!allowed) throw Error('Unsafe operator privileges')
     switch (action) {
       case 'init':
         await db.migrate.latest(migrations)

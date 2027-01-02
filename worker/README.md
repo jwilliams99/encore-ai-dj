@@ -4,18 +4,22 @@ This separate Docker Compose project exercises a fictional analysis. It has no a
 
 ## Start locally
 
-From the repository root on a clean commit, generate two distinct secrets once. Keep them for the lifetime of the database volume. The local secret file is excluded from Git and Docker build contexts. For longer use, keep the credentials in the operator's secret manager and rotate them when replacing the disposable stack.
+From the repository root on a clean commit, generate three distinct secrets once. Keep them for the lifetime of the database volume. The local secret file is excluded from Git and Docker build contexts. For longer use, keep the credentials in the operator's secret manager and rotate them when replacing the disposable stack.
 
 ```sh
 test ! -e .env.worker && (
   umask 077
-  printf 'WORKER_ADMIN_PASSWORD=%s\nWORKER_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env.worker
+  printf 'WORKER_ADMIN_PASSWORD=%s\nWORKER_OPERATOR_PASSWORD=%s\nWORKER_PASSWORD=%s\n' "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env.worker
 )
 docker compose --env-file .env.worker -f compose.worker.yaml up --build -d --wait
 docker compose --env-file .env.worker -f compose.worker.yaml ps
 ```
 
-The database initialises `mi_runner` from a mounted SQL file on the first start. The one-shot setup container applies the worker's Knex migrations and grants access using `mi_operator`. The non-root runner receives only its own password and polling interval. Its filesystem is read-only apart from a temporary heartbeat directory. Never put worker credentials in the app's environment. The default hostname and database are fixed. The API neither imports the worker nor waits for it.
+Only PostgreSQL receives the bootstrap password. On first start `mi_bootstrap` creates the restricted logins `mi_operator` and `mi_runner`. The one-shot setup container receives only the operator password. This role can create and migrate tables in the fixture schema and grant access to its own tables. It cannot manage databases or roles. The CLI checks its role flags before running any command. The non-root runner receives only its own password and polling interval. Its filesystem is read-only apart from a temporary heartbeat directory. Never put worker credentials in the app's environment. The default hostname and database are fixed. The API neither imports the worker nor waits for it.
+
+If a previous test volume used `mi_operator` as the cluster superuser, stop the stack and retain the volume offline. Do not reuse the old credentials. Start a fresh project with a new name and three new secrets. The initialisation script only runs on an empty volume. The CLI refuses the old privileged login.
+
+Run `node --test worker/integration/roles.test.mjs` on a clean commit with Docker available to test role flags, denials, normal commands and refusal of privilege drift. The test uses its own temporary Compose project and volume.
 
 ## Exercise and stop the simulation
 

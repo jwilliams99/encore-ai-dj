@@ -11,7 +11,7 @@ const healthMs = 45_000
 export const heartbeat = '/tmp/mi-heartbeat'
 export const heartbeatFresh = (at: number, now: number) => now >= at && now - at < healthMs
 export function config(env = process.env, operator = false) {
-  const password = secret.parse(operator ? env.WORKER_ADMIN_PASSWORD : env.WORKER_PASSWORD)
+  const password = secret.parse(operator ? env.WORKER_OPERATOR_PASSWORD : env.WORKER_PASSWORD)
   return {
     worker: { pollMs: poll.parse(env.WORKER_POLL_MS ?? 1000), healthMs },
     fingerprint: { processor: 'simulated', version, ...settings },

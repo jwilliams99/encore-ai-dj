@@ -5,9 +5,10 @@ services:
     image: postgres:17-alpine
     environment:
       POSTGRES_DB: mi_fixture
-      POSTGRES_USER: mi_operator
+      POSTGRES_USER: mi_bootstrap
       POSTGRES_PASSWORD: ${WORKER_ADMIN_PASSWORD:?set WORKER_ADMIN_PASSWORD}
       WORKER_PASSWORD: ${WORKER_PASSWORD:?set WORKER_PASSWORD}
+      WORKER_OPERATOR_PASSWORD: ${WORKER_OPERATOR_PASSWORD:?set WORKER_OPERATOR_PASSWORD}
     volumes:
       - fixture:/var/lib/postgresql/data
       - ./worker/provision.sql:/docker-entrypoint-initdb.d/provision.sql:ro
@@ -25,7 +26,7 @@ services:
       worker-db:
         condition: service_healthy
     environment:
-      WORKER_ADMIN_PASSWORD: ${WORKER_ADMIN_PASSWORD:?set WORKER_ADMIN_PASSWORD}
+      WORKER_OPERATOR_PASSWORD: ${WORKER_OPERATOR_PASSWORD:?set WORKER_OPERATOR_PASSWORD}
     user: node
     cap_drop: [ALL]
     read_only: true
