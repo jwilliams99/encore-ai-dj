@@ -10,6 +10,7 @@ import { KnexQueueRepository } from './repositories/queue-repository.ts'
 import { KnexRoomTrackRepository } from './repositories/room-track-repository.ts'
 import { KnexAccountRepository } from './repositories/account-repository.ts'
 import { KnexChatMessageRepository } from './repositories/chat-message-repository.ts'
+import { KnexPlaybackEventRepository } from './repositories/playback-event-repository.ts'
 import { hashSecret } from './repositories/crypto.ts'
 import type { Knex } from 'knex'
 
@@ -40,7 +41,11 @@ async function fixture(db?: Knex, resolveGuestTrack = async () => track) {
     clock: () => now,
     resolveGuestTrack,
     ...(db
-      ? { queueRepo: new KnexQueueRepository(db), roomTrackRepo: new KnexRoomTrackRepository(db) }
+      ? {
+          playbackEventRepo: new KnexPlaybackEventRepository(db),
+          queueRepo: new KnexQueueRepository(db),
+          roomTrackRepo: new KnexRoomTrackRepository(db),
+        }
       : {}),
   })
   function send(path: string, body?: unknown, cookie = '', site = origin) {
@@ -139,7 +144,7 @@ test('revocation during provider lookup prevents a late request', async () => {
   assert.equal((await a.call()).status, 403)
 })
 
-test('guest credentials, attribution and rollback keep user data separate', async () => {
+test('guest credentials, attribution and rollback keep user data separate', async (t) => {
   const schema = 'guest_' + randomUUID().replaceAll('-', '')
   const root = createDb()
   const db = createDb({ ...createDbConfig(), searchPath: [schema] })
@@ -168,6 +173,22 @@ test('guest credentials, attribution and rollback keep user data separate', asyn
     assert.equal(attributed.length, 1)
     assert.equal(attributed[0].trackId, track.id)
     assert.match(attributed[0].name, /Ana · Guest/)
+    await t.test('a retry never duplicates the guest request event', async () => {
+      assert.equal((await call('requests', { ...song, revision: 2 })).status, 409)
+      const events = await new KnexPlaybackEventRepository(db).findByAccount(guestId)
+      assert.equal(events.length, 1)
+      const [event] = events
+      assert.equal(event.accountId, guestId)
+      assert.equal(event.actorClass, 'guest')
+      assert.equal(event.kind, 'request')
+      assert.equal(event.roomId, room.id)
+      assert.equal(event.trackId, track.id)
+      assert.equal(event.dj, room.dj)
+      assert.equal(event.origin, 'chat')
+      assert.equal(event.trackSource, 'request')
+      assert.equal(event.toIndex, 0)
+      assert.equal(event.queueLength, 1)
+    })
     const since = Number(credential.joined_at) + 1
     assert.equal(await rooms.guests.latest(room.id, since), since - 1)
     const history = new KnexChatMessageRepository(db)
@@ -204,12 +225,61 @@ test('guest credentials, attribution and rollback keep user data separate', asyn
     advance()
     assert.equal((await call()).status, 401)
     assert.equal((await db('guest_sessions')).length, 0)
-    await db.migrate.down()
+    await db.migrate.down({ name: '0026_guest_sessions.ts' })
     assert.equal(await db.schema.hasTable('guest_sessions'), false)
     await db.migrate.latest()
     assert.equal((await db('chat_messages')).length, 3)
     assert.equal((await db('queue_items')).length, 1)
     assert.equal((await db('sign_in_events')).length, 1)
+    const migration = { name: '0028_chat_song_offers.ts' }
+    await t.test('the offer column rolls back safely before the first offer', async () => {
+      await db.migrate.down(migration)
+      assert.equal(await db.schema.hasColumn('chat_messages', 'song_offer'), false)
+      await db.migrate.up(migration)
+      assert.equal((await history.findById('eligible'))?.actionCard, undefined)
+    })
+    await t.test(
+      'eligible direct song offers survive PostgreSQL replay without preview URLs',
+      async () => {
+        const offer = {
+          ...message,
+          id: 'offer',
+          text: 'I found Daylight by Band on Spotify.',
+          actionCard: {
+            type: 'queue_suggestion' as const,
+            track: { ...track, previewUrl: 'https://example.test/preview' },
+          },
+        }
+        await history.create(offer)
+        await history.create({
+          ...offer,
+          id: 'earlier-context',
+          contextSince: 0,
+          createdAt: new Date(since + 50).toISOString(),
+        })
+        const replay = await history.findByRoom(room.id, { dj: room.dj, guestSince: since })
+        assert.deepEqual(replay.find((m) => m.id === 'offer')?.actionCard, {
+          type: 'queue_suggestion',
+          track,
+        })
+        assert.equal(
+          replay.some((m) => m.id === 'earlier-context'),
+          false,
+        )
+        assert.equal(JSON.stringify(replay).includes('preview'), false)
+        const stored = await db('chat_messages').where({ id: offer.id }).first('song_offer')
+        assert.equal(JSON.stringify(stored.song_offer).includes('preview'), false)
+        const order = {
+          ...offer,
+          id: 'order',
+          actionCard: { type: 'running_order' as const, tracks: [track] },
+        }
+        await history.create(order)
+        assert.deepEqual((await history.findById('order'))?.actionCard, order.actionCard)
+        await assert.rejects(db.migrate.down(migration), /song offers/)
+        assert.equal((await history.findById('offer'))?.actionCard?.type, 'queue_suggestion')
+      },
+    )
   } finally {
     await db.destroy()
     await root.schema.dropSchemaIfExists(schema, true)
