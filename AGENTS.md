@@ -6,6 +6,7 @@ Read `README.md`, `docs/README.md` and the active plan in `docs/ai-planning/` be
 
 These rules fail `npm run check`, a lint or a git hook. Don't restate them in prose; fix the code until the check passes. Run `npm run hooks:install` once per clone.
 
+- The pre-commit hook runs `npm run check:local` (secret scans, format, lint, typecheck and brand checks). See `.githooks/pre-commit` and the [host setup](README.md#verify-on-the-host).
 - Every branch push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds); deletions and tag pushes skip it: `.githooks/pre-push`, `tools/guards/pre-push.mjs`.
 - Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`. Bodies are factual bullet points (not checked).
 - No conflict markers, and no machine paths in any tracked file (the repository is public): `tools/guards/repo-text.test.mjs`.

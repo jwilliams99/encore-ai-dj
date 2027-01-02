@@ -110,7 +110,17 @@ The Play Store icon is 512×512 RGBA PNG; feature artwork is 1024×500 RGB PNG. 
 
 ## Regenerate
 
-Requires Python 3, Inkscape CLI and ImageMagick 7 (`magick` on PATH). From this folder:
+Use Python 3.14 in an isolated environment. Run the parser tests from this folder before regenerating any files. Both scripts reject document type declarations in XML and SVG. Only render reviewed masters.
+
+```sh
+env_dir=$(mktemp -d)
+python3 -m venv "$env_dir"
+. "$env_dir/bin/activate"
+python -m pip install -r requirements.txt
+python scripts/test_xml.py
+```
+
+Regeneration also needs Inkscape CLI and ImageMagick 7 (`magick` on PATH).
 
 ```sh
 bash scripts/generate-assets.sh

@@ -115,20 +115,34 @@ Record the full local suite and scan results on the exact PR head. Any new findi
 
 On 31 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #383](https://github.com/jwilliams99/encore-ai-dj/pull/383) only. Jason Williams owns the exception until 6 January 2027. Record local security scans and both verification suites against the PR commit. Any failed check still blocks merge. The exception leaves repository settings and all other PRs unchanged.
 
+### Historical Gitleaks matches for S1 and F1.1
+
+Jason Williams owns a temporary exception through 7 January 2027 (Australia/Sydney) for the [eleven reviewed test and documentation matches](docs/ai-planning/encore_security_scanner_findings.md#historical-scan-decision) in Git history. It applies only to the S1 security branch and Phase 11.1. Keep full scans enabled and compare every historical result with the recorded location and rule. Current files and new commits must pass. Any other match, confirmed exposure or expiry blocks publication. CI remains disabled. This decision grants no other exception or merge approval.
+
 ### Temporary exception for PR #397
 
 On 31 December 2026 Jason Williams approved an exception for [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397), which documents [guest access](docs/ai-planning/guest_access.md). Jason Williams owns it until 7 January 2027 Australia/Sydney. It covers only disabled remote CI and the 11 existing [historical scan matches](https://github.com/jwilliams99/encore-ai-dj/issues/291). Record the local checks and scans on the exact head. Any failed local check outside this exception or new finding blocks merge. Independent review and the owner’s GitHub merge approval remain required. The exception excludes implementation and deployment.
 
+### Temporary exception for PR #395
+
+On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) only. He owns it through 7 January 2027 (Australia/Sydney). CI stays disabled. Record local checks and security scans against the exact PR head. A failed local check or a new finding still blocks merge. The [historical Gitleaks decision](#historical-gitleaks-matches-for-s1-and-f11) remains separate. Independent review and subsequent owner approval on GitHub are still required. This exception grants no merge or deployment authority.
+
 ### Verify on the host
 
-Use a disposable PostgreSQL database for tests.
+Use a disposable PostgreSQL database for tests. Install Docker, Git and `uv` and fetch `origin/main` before running the local checks. The first run downloads the pinned scanner images and builds an isolated Python 3.14 environment with the dependencies in `brand/requirements-dev.txt`.
 
 ```sh
 npm ci
-npm run hooks:install  # once per clone: commit-message and pre-push hooks
+npm run hooks:install  # once per clone: pre-commit, commit-message and pre-push hooks
 npm run check      # formatting, lint, typecheck, duplication scan, tests, production build
 npm run test:e2e   # browser checks (requires a Playwright browser)
 ```
+
+Before committing, run `git diff` to check for unstaged changes to tracked files. The pre-commit hook stops if any tracked file differs from its staged version, including a partially staged file. This prevents a local fix from hiding a failing version in the commit. The hook leaves both copies intact. Keep unrelated work separate, for example in another worktree.
+
+The pre-commit hook and `npm run check` both run `npm run check:local`. It checks the Git index with Gitleaks, runs TruffleHog offline on indexed files changed since the common ancestor with `origin/main`, then checks formatting, lint, types and brand assets in the working tree. The secret checks exclude untracked files and unstaged edits. Keep running full-history checks separately. A missing scanner or failed check stops the command.
+
+Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests and the asset verifier. No native renderer is needed for verification. Before re-enabling CI, check that the runner provides `uv`, Python 3.14, Docker and the Git history needed for these checks.
 
 `npm run check` also runs the repository guards in `tools/guards/`. They check plan governance in `docs/ai-planning/`, look for conflict markers and machine paths in tracked files, and confirm compose publishes only on loopback. ESLint enforces workspace boundaries and parameterised raw SQL. `AGENTS.md` lists each rule beside the check that enforces it.
 
@@ -137,6 +151,12 @@ The server applies Knex migrations at startup. Migration `0026` adds guest crede
 Migration `0028` saves the catalogue details for new DJ song offers so guests can reload the chat and still request a song. Earlier messages stay unchanged. The saved offer excludes audio and preview links. Rollback stops if any message, including an archived one, has a saved offer. Accepted guest requests use the existing playback event history.
 
 Migration `0013` preserves existing rooms and requires guests to rejoin with a valid invitation. Migration `0014` allows the same song in different DJs’ queues. Before rolling back, resolve duplicate songs across DJs in each room and choose a track for every idle room. Rolling back `0013` removes saved artwork and restores timed room expiry.
+
+### Dependency updates
+
+Once [the Dependabot configuration](.github/dependabot.yml) reaches the default branch, it schedules daily version checks for the root npm workspace and the Python requirements in `brand/`. Verify the first runs in GitHub after merge. Routine version proposals wait seven days after a release. Review each change and run the normal checks before merging.
+
+Apply critical security fixes within 72 hours and high-severity fixes within seven days. While automated security fixes are disabled, check dependency audits daily and open urgent fixes manually without waiting for a routine proposal. These schedules do not enable automatic merging or change security alert settings.
 
 ## Configuration
 
