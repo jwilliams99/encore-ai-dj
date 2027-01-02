@@ -53,3 +53,13 @@ test('a database bootstrap on a non-executable mount loads SQL without executing
   assert.match(sql, /CREATE ROLE mi_runner LOGIN NOSUPERUSER/)
   assert.match(sql, /\\getenv secret WORKER_PASSWORD/)
 })
+
+test('the production stage ships the runtime and locked worker dependencies without npm tooling', () => {
+  const runtime = read('Dockerfile.worker')
+    .split(/^FROM /m)
+    .at(-1)
+  assert.doesNotMatch(runtime, /npm ci|npm cache|node_modules\/npm/)
+  assert.match(runtime, /COPY --from=build \/usr\/local\/bin\/node /)
+  assert.match(runtime, /COPY --from=build \/app\/node_modules /)
+  assert.match(runtime, /apk [^\n]*upgrade/)
+})
