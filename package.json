@@ -7,7 +7,8 @@
     "api",
     "ui",
     "shared",
-    "site"
+    "site",
+    "worker"
   ],
   "engines": {
     "node": ">=24.12.0",
@@ -26,7 +27,7 @@
     "check:brand": "uv run --no-project --python 3.14 --with-requirements brand/requirements-dev.txt -- sh scripts/check-brand.sh",
     "check:local": "npm run scan:secrets && npm run format:check && npm run lint && npm run typecheck && npm run check:brand",
     "scan:duplication": "jscpd",
-    "test": "node --env-file-if-exists=.env --test \"api/src/**/*.test.ts\" \"shared/src/**/*.test.ts\" \"ui/app/**/*.test.ts\" \"site/scripts/**/*.test.mjs\" \"tools/guards/**/*.test.mjs\"",
+    "test": "node --env-file-if-exists=.env --test \"api/src/**/*.test.ts\" \"shared/src/**/*.test.ts\" \"ui/app/**/*.test.ts\" \"site/scripts/**/*.test.mjs\" \"tools/guards/**/*.test.mjs\" \"worker/*.test.mjs\"",
     "test:e2e": "npm run build && node tests/e2e/party.mjs && npm run build:site && node tests/e2e/site-layout.mjs",
     "eval:dj": "node scripts/evaluate-dj.mjs",
     "voice:audition": "node --env-file-if-exists=.env scripts/voice-audition.mjs",
