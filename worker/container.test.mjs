@@ -77,3 +77,12 @@ test('only PostgreSQL receives the bootstrap secret and routine setup uses a dis
   assert.equal(connection.user, 'mi_operator')
   assert.ok(connection.password === env.WORKER_OPERATOR_PASSWORD)
 })
+
+test('the full check runs the real PostgreSQL privilege test as a required sequential step', () => {
+  const { scripts } = JSON.parse(read('package.json'))
+  const steps = scripts.check.split(' && ')
+  const host = steps.indexOf('npm test')
+  assert.ok(host >= 0)
+  assert.equal(steps[host + 1], 'npm run test:worker:roles')
+  assert.equal(scripts['test:worker:roles'], 'node --test worker/integration/roles.test.mjs')
+})

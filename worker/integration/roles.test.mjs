@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 
-// Run separately from the host suite. This creates and tears down its own Compose project.
+// Run sequentially after the host tests. This creates and tears down its own Compose project.
 test('the actual fixture operator cannot manage roles, databases or unrelated objects', (t) => {
   const project = 'mi-test-' + randomUUID()
   const fresh = () => randomBytes(24).toString('hex')
@@ -30,7 +30,7 @@ test('the actual fixture operator cannot manage roles, databases or unrelated ob
       { env, encoding: 'utf8', stdio: 'pipe' },
     ).trim()
   }
-  t.after(() => compose('down', '--volumes'))
+  t.after(() => compose('down', '--volumes', '--rmi', 'local'))
   compose('up', '-d', '--wait', 'worker-db')
   const query = (user, sql) =>
     compose(
