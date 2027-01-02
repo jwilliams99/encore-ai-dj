@@ -103,7 +103,9 @@ docker compose down
 
 On 30 December 2026 Jason Williams authorised an exception for unavailable remote checks on [PR #375](https://github.com/jwilliams99/encore-ai-dj/pull/375) only. Jason Williams owns this exception until 6 January 2027. Record the local results against the exact PR commit in the PR description. Failed checks still apply. This exception leaves all other PRs and the repository settings unchanged.
 
-### Temporary exception for PR #392
+### Expired exception for PR #392
+
+This exception ended when [#392 merged](https://github.com/jwilliams99/encore-ai-dj/commit/3207b49e9a28b72b2875b3a0e3f886ffb9f99e98). Phase 11.1 uses synthetic fixtures only. Live Musical Intelligence processing remains disabled.
 
 On 31 December 2026 Jason Williams approved a documentation-only exception for [PR #392](https://github.com/jwilliams99/encore-ai-dj/pull/392). Jason Williams owns the exception. It ends at merge, closure or 7 January 2027 at 14:00 Australia/Sydney, whichever comes first. It covers only the [Phase 11 plan](docs/ai-planning/encore_phase_11_musical_fingerprint.md#deviations) and this README entry.
 
@@ -126,6 +128,14 @@ On 31 December 2026 Jason Williams approved an exception for [PR #397](https://g
 ### Temporary exception for PR #395
 
 On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) only. He owns it through 7 January 2027 (Australia/Sydney). CI stays disabled. Record local checks and security scans against the exact PR head. A failed local check or a new finding still blocks merge. The [historical Gitleaks decision](#historical-gitleaks-matches-for-s1-and-f11) remains separate. Independent review and subsequent owner approval on GitHub are still required. This exception grants no merge or deployment authority.
+
+### Temporary exception for Phase 11.1 evidence
+
+On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on the [F1.1 evidence](docs/ai-planning/encore_phase_11_musical_fingerprint.md#phase-111--eligible-telemetry-and-listener-rights) PR only, from `plan/musical-fingerprint/phase-1-F1.1-evidence`. He owns the exception through 7 January 2027 (Australia/Sydney). CI remains disabled. Record the local suite, browser checks and security scans against the exact PR head. Local failures and new findings still block. The [historical matches](#historical-gitleaks-matches-for-s1-and-f11) have a separate decision. Independent review and subsequent owner approval on GitHub remain mandatory. This grants no merge, deployment or live processing authority.
+
+### Musical Intelligence fixtures
+
+Phase 11.1 is a synthetic test harness. Migration `0027` creates six empty tables. The deployed server does not connect the API to the MI store. No listener data is collected for MI and no model calls are made by this harness. With a dedicated empty PostgreSQL test database configured, run `node --env-file=.env --test api/src/mi/*.test.ts`. The tests use fictional accounts and drop their own schemas. See the [fixture boundaries and known limitations](docs/ai-planning/encore_phase_11_musical_fingerprint.md#f11-synthetic-contracts).
 
 ### Verify on the host
 
