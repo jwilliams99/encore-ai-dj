@@ -67,3 +67,7 @@ export function due(state: State) {
       return null
   }
 }
+
+export function owns(state: State, token: string, now: number) {
+  return state.phase === 'running' && state.token === token && state.until > now
+}
