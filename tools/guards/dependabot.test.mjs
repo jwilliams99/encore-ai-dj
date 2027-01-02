@@ -15,6 +15,7 @@ test('Dependabot checks the npm workspace and brand Python pins every day', () =
     )
     assert.ok(job, `Missing ${ecosystem} updates in ${directory}`)
     assert.equal(job.schedule.interval, 'cron')
+    assert.equal(job.cooldown?.['default-days'], 7, `${ecosystem} version release cooldown`)
     assert.match(job.schedule.cronjob, /^0 (?:[0-9]|1[0-9]|2[0-3]) \* \* \*$/)
     assert.ok((job['open-pull-requests-limit'] ?? 5) > 0)
   }
