@@ -139,6 +139,10 @@ On 2 January 2027 Jason Williams authorised and owns an exception through 7 Janu
 
 Phase 11.1 is a synthetic test harness. Migration `0027` creates six empty tables. The deployed server does not connect the API to the MI store. No listener data is collected for MI and no model calls are made by this harness. With a dedicated empty PostgreSQL test database configured, run `node --env-file=.env --test api/src/mi/*.test.ts`. The tests use fictional accounts and drop their own schemas. See the [fixture boundaries and known limitations](docs/ai-planning/encore_phase_11_musical_fingerprint.md#f11-synthetic-contracts).
 
+### Run the Phase 11.2 worker simulation
+
+The [worker runbook](worker/README.md) covers starting the separate Compose project, queuing a fictional analysis, checking its heartbeat, pausing, recovery and rollback. It starts paused. The service has no listening port, live source or model provider. The API stays independent. Use distinct, disposable database credentials from the local secret file described in the runbook. The worker has its own migration history. The normal test suite uses temporary PostgreSQL roles and schemas, so use an isolated development cluster with permission to create both.
+
 ### Verify on the host
 
 Use a disposable PostgreSQL database for tests. Install Docker, Git and `uv` and fetch `origin/main` before running the local checks. The first run downloads the pinned scanner images and builds an isolated Python 3.14 environment with the dependencies in `brand/requirements-dev.txt`.

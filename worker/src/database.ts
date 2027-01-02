@@ -123,14 +123,15 @@ export async function authority(db: Knex, id: string, clock: () => number, reser
   return account && current && Number(row.expires) > clock() ? { row, control } : null
 }
 
-export async function current(db: Knex, owner: string, room: string, now = Date.now()) {
+export async function current(db: Knex, owner: string, room: string, now?: number) {
+  const clock = () => now ?? Date.now()
   return db.transaction(async (trx) => {
     const selected = await trx('worker_scopes').where({ room }).first()
     if (!selected) return null
-    const auth = await authority(trx, selected.input_id, () => now)
+    const auth = await authority(trx, selected.input_id, clock)
     if (!auth || auth.row.owner !== owner) return null
     const snapshot = await trx('worker_snapshots').where({ job: auth.row.id, version }).first()
-    return snapshot?.result ?? null
+    return Number(auth.row.expires) > clock() ? (snapshot?.result ?? null) : null
   })
 }
 

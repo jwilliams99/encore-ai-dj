@@ -376,6 +376,12 @@ Jason Williams approved F2.1 on 2 January 2027 at 14:57 Australia/Sydney. Infras
 
 **Merge boundary** — Infrastructure and synthetic jobs only. No live model traffic or home deployment.
 
+**F2.1 verification on 2 January 2027.** Tested the simulation without application credentials, listener records or a model provider. The [operator runbook](../../worker/README.md) covers configuration, limits and recovery. The worker has a dedicated migration history and one fictional job kind. The current room revision stands for the entire synthetic rights decision and evidence window. Real eligibility, task-specific settings and integration with Phase 12 are outside this unit.
+
+- Council `0d229b2` → `6285f19`, lifecycle `d7be2eb` → `519d765`, database `780a0d1` → `fae9d96` and container `cb861c4` → `2fef508` each started with failing tests. Tested concurrent claims and budget limits, lease recovery, restricted roles, rollback, pause, expiry, account exit, replacement, uncertain replies and anonymous review. The scripted council makes no provider calls.
+- The first Compose bootstrap failed on a non-executable mount. `83ff3fc` → `b64d9ec` moved role creation to PostgreSQL’s SQL loader. The first image scan found 26 high results in Alpine and bundled npm tools. `7979e5e` → `d751d97` updated runtime packages and confined npm to the build stage. On a fresh volume, Compose started paused and healthy. One fictional job produced one tentative finding from seven simulated calls as a non-root worker.
+- `d2a8c6e` reproduced a read that returned expired evidence and a missing fallback reason. Recheck expiry after reading the snapshot and record only the failed round or budget category. All 17 worker tests passed after the fix, including a late transaction commit and replacement during review. Record exact-head suite, browser and scan results on the PR before review. Keep live processing off.
+
 ## Phase 11.3 · Musical feature enrichment
 
 ### Status

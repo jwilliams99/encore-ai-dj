@@ -89,7 +89,9 @@ type Finding = Pick<Claim, 'candidate' | 'support' | 'against'> & {
   tests: Claim['test'][]
   dissent: Score['flag'][]
 }
-export type Result = { path: 'fallback' | 'unknown' | 'council'; claims: Finding[] }
+export type Result =
+  | { path: 'unknown' | 'council'; claims: Finding[] }
+  | { path: 'fallback'; claims: []; reason: Request['round'] | 'budget' }
 const unknown: Result = { path: 'unknown', claims: [] }
 
 function citations(q: Question, key: Claim['candidate']) {
@@ -231,6 +233,7 @@ export async function council(
       return r.value
     })
   }
+  let round: Request['round'] = 'opinion'
   try {
     const opinions = await group(
       async (model, i) =>
@@ -252,6 +255,7 @@ export async function council(
       alias: alias.options[i],
       claim,
     }))
+    round = 'review'
     const reviews = await group(async (model, i) => {
       const others = shuffle(
         analysis + i,
@@ -271,6 +275,7 @@ export async function council(
       analysis + 'reviews',
       reviews.map((r) => ('scores' in r ? r.scores : [])),
     )
+    round = 'chair'
     const raw = await call(
       config.chair,
       maxCalls - 1,
@@ -282,6 +287,6 @@ export async function council(
     )
     return verifyChair(input, peers, scores, raw)
   } catch {
-    return { path: 'fallback', claims: [] }
+    return { path: 'fallback', claims: [], reason: round }
   }
 }
