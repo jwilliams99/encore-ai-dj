@@ -1,4 +1,6 @@
 'use client'
+import { GuestRoom } from './guest-room'
+import { guestNameSchema, GUEST_NAME_LENGTH } from '@encore/contracts'
 import { IconButton, TrackPanel, TrackRow, icons } from './track-list'
 import { useCallback, useEffect, useState, useRef } from 'react'
 import {
@@ -222,6 +224,34 @@ export default function Home() {
     return result
   }
   const leaveInvitation = () => admit({ type: 'leave' })
+  const [joinError, setJoinError] = useState('')
+  const joinGuest = async (form: HTMLFormElement) => {
+    const state = admission.current.current
+    if (state.phase !== 'invited') return
+    const name = guestNameSchema.safeParse(new FormData(form).get('name'))
+    if (!name.success) {
+      setJoinError('Use a name with letters or numbers. Leave out roles like host or DJ.')
+      form.querySelector('input')?.focus()
+      return
+    }
+    const attempt = crypto.randomUUID()
+    if (admit({ type: 'joinGuest', attempt }).rejected) return
+    setJoinError('')
+    try {
+      const result = await call<{ guestId: string; roomId: string }>('guest/join', undefined, {
+        name: name.data,
+        invite: state.token,
+      })
+      admit({ type: 'guestJoined', attempt, ...result })
+    } catch (err) {
+      const { status, message } = err as Error & { status?: number }
+      const refused = status === 403
+      if (!admit({ type: 'guestFailed', attempt, refused }).rejected && !refused)
+        setJoinError(
+          status === 400 || status === 429 ? message : 'Could not join. Please try again.',
+        )
+    }
+  }
   const {
     playing,
     paused,
@@ -405,6 +435,7 @@ export default function Home() {
   const style = personalDj?.style || presetDjs.find((d) => d.dj === activeDj)?.style || 'dance'
   const currentTrack = party?.currentTrack ?? null
   const requestTracks = party?.requestTracks ?? []
+  const requesters = new Map(party?.guestRequests?.map(({ trackId, name }) => [trackId, name]))
   const next = nextTrack(requestTracks)
   const playerTrack = currentTrack ?? (guest ? null : next)
 
@@ -456,11 +487,7 @@ export default function Home() {
     function reopenInvitation() {
       // Reopening the link at / changes only the fragment. Run the normal
       // initialisation so it consumes the invitation and rechecks the session.
-      if (
-        admission.current.current.phase === 'unavailable' &&
-        new URLSearchParams(location.hash.slice(1)).has('invite')
-      )
-        location.reload()
+      if (new URLSearchParams(location.hash.slice(1)).has('invite')) location.reload()
     }
     window.addEventListener('pageshow', restoreFromHistory)
     window.addEventListener('hashchange', reopenInvitation)
@@ -468,22 +495,24 @@ export default function Home() {
     if (isProfileView(location.search)) setTab('profile')
     const error = authMessage(new URLSearchParams(location.search).get('auth'))
     if (error) tell(error)
-    call<SessionInfo>('auth/session')
-      .then((info) => {
-        if (!info.authenticated || !info.user) {
+    if (admission.current.current.phase === 'named') setSession('signed-out')
+    else
+      call<SessionInfo>('auth/session')
+        .then((info) => {
+          if (!info.authenticated || !info.user) {
+            setSession('signed-out')
+            return
+          }
+          setUser(info.user)
+          setSession('signed-in')
+          call<{ djs: CustomDj[] }>('djs')
+            .then((res) => setCustomDjs(res.djs))
+            .catch(() => {})
+        })
+        .catch(() => {
           setSession('signed-out')
-          return
-        }
-        setUser(info.user)
-        setSession('signed-in')
-        call<{ djs: CustomDj[] }>('djs')
-          .then((res) => setCustomDjs(res.djs))
-          .catch(() => {})
-      })
-      .catch(() => {
-        setSession('signed-out')
-        tell('Could not check your sign-in. Reload to retry.')
-      })
+          tell('Could not check your sign-in. Reload to retry.')
+        })
     return () => {
       window.removeEventListener('pageshow', restoreFromHistory)
       window.removeEventListener('hashchange', reopenInvitation)
@@ -742,11 +771,11 @@ export default function Home() {
   }, [session, tab])
 
   useEffect(() => {
-    if (session && tab === 'listening') void loadMuted()
+    if (session === 'signed-in' && tab === 'listening') void loadMuted()
   }, [session, tab])
 
   useEffect(() => {
-    if (!session) return
+    if (session !== 'signed-in') return
     let live = true
     call<{ trackIds: string[] }>('library/likes')
       .then(({ trackIds }) => live && setLikedIds(new Set(trackIds)))
@@ -1272,11 +1301,15 @@ export default function Home() {
         setInvitation(link)
       }
       // The link shows in the status bar, the one place messages appear.
+      const warning =
+        'Anyone with this link can join until ' +
+        new Date(link.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) +
+        ' or until you revoke it.'
       try {
         await navigator.clipboard.writeText(link.url)
-        tell(`Invite link copied: ${link.url}`)
+        tell(`Invite link copied: ${link.url} ${warning}`)
       } catch {
-        tell(`Copy this invite link: ${link.url}`)
+        tell(`Copy this invite link: ${link.url} ${warning}`)
       }
     } catch {
       tell('Could not create an invitation. Please try again.')
@@ -1805,6 +1838,30 @@ export default function Home() {
     roomError === closedRoom ||
     roomError === unavailableInvitation
 
+  const entry = admission.state
+  if (session === 'signed-out' && entry.phase === 'named')
+    return (
+      <GuestRoom
+        key={entry.guestId}
+        guestId={entry.guestId}
+        roomId={entry.roomId}
+        onEnd={(left) => {
+          if (
+            admission.current.current.phase !== 'named' ||
+            admission.current.current.guestId !== entry.guestId
+          )
+            return
+          if (left) leaveInvitation()
+          else admit({ type: 'lost', roomId: entry.roomId })
+        }}
+      />
+    )
+  const invited =
+    session === 'signed-out' &&
+    (entry.phase === 'invited' ||
+      entry.phase === 'joining' ||
+      (entry.phase === 'signing-in' && !!entry.token))
+  const joining = entry.phase === 'joining' || entry.phase === 'signing-in'
   if (session !== 'signed-in')
     return (
       <main className="welcome">
@@ -1812,20 +1869,69 @@ export default function Home() {
           <a className="brand" href="/">
             <img src="/brand/encore-horizontal.svg" alt="encore" width={124} height={34} />
           </a>
-          <span className="welcome-label">Already have a room link? Open it to join.</span>
+          {!invited && (
+            <span className="welcome-label">Already have a room link? Open it to join.</span>
+          )}
         </header>
         <section className="welcome-panel">
           <div className="welcome-copy">
-            <span className="eyebrow">Listening rooms with an AI DJ</span>
-            <h1>
-              Your music.
-              <br />
-              <em>Your DJ.</em>
-            </h1>
-            <p>
-              Start a room, invite your friends and listen together. Your DJ picks the songs, takes
-              requests in the chat and keeps the night going.
-            </p>
+            {invited ? (
+              <>
+                <h1>
+                  Join the <em>party</em>
+                </h1>
+                <p>Chat with friends and ask the DJ for a song. No Spotify account needed.</p>
+                <form
+                  className="guest-join"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void joinGuest(event.currentTarget)
+                  }}
+                >
+                  <label htmlFor="guest-name">Display name</label>
+                  <input
+                    name="name"
+                    id="guest-name"
+                    autoComplete="nickname"
+                    maxLength={GUEST_NAME_LENGTH}
+                    required
+                    spellCheck={false}
+                    aria-invalid={!!joinError}
+                    aria-describedby="guest-privacy guest-error"
+                    disabled={joining}
+                    onChange={() => setJoinError('')}
+                  />
+                  <small id="guest-privacy">
+                    Everyone in the room can see your name. Encore keeps the chat and the AI DJ may
+                    process your messages.
+                  </small>
+                  <div id="guest-error" role="alert">
+                    {joinError}
+                  </div>
+                  <button className="signin" disabled={joining}>
+                    {entry.phase === 'joining' ? 'Joining…' : 'Join as guest'}
+                  </button>
+                </form>
+              </>
+            ) : (
+              <>
+                <span className="eyebrow">Listening rooms with an AI DJ</span>
+                <h1>
+                  Your music.
+                  <br />
+                  <em>Your DJ.</em>
+                </h1>
+                <p>
+                  Start a room, invite your friends and listen together. Your DJ picks the songs,
+                  takes requests in the chat and keeps the night going.
+                </p>
+              </>
+            )}
+            {session === 'signed-out' && entry.phase === 'invalid' && (
+              <p role="status" className="auth-message">
+                <span>{invalidInvitation}</span> Ask the host for a new link.
+              </p>
+            )}
             {message && (
               <p role="status" className="auth-message">
                 {message}
@@ -1835,12 +1941,12 @@ export default function Home() {
               <span className="signin-wait">Checking your sign-in…</span>
             ) : (
               <div className="signin-actions">
-                {signInRequest(admission.state) ? (
+                {invited || signInRequest(admission.state) ? (
                   <button
                     type="button"
-                    className="signin"
+                    className={invited ? 'guest-spotify' : 'signin'}
                     onClick={signInWithInvite}
-                    disabled={admission.state.phase === 'signing-in'}
+                    disabled={joining}
                   >
                     Continue with Spotify
                   </button>
@@ -1851,10 +1957,12 @@ export default function Home() {
                 )}
               </div>
             )}
-            <small>
-              Everyone signs in with Spotify, hosts and guests alike. Sharing your listening with
-              the DJ is a separate choice you can make later in My music.
-            </small>
+            {!invited && (
+              <small>
+                Hosts sign in with Spotify. Friends with a room link can join the chat and request
+                songs without an account.
+              </small>
+            )}
           </div>
           <div className="welcome-art" aria-hidden="true">
             <div className="welcome-record">
@@ -2715,7 +2823,11 @@ export default function Home() {
                   key={track.id}
                   className={draggedIndex === i ? 'dragging' : undefined}
                   title={track.title}
-                  subtitle={track.artist}
+                  subtitle={
+                    requesters.has(track.id)
+                      ? track.artist + ' · Requested by ' + requesters.get(track.id)
+                      : track.artist
+                  }
                   artUrl={track.albumArtUrl}
                   draggable={!guest}
                   onDragStart={(e) => {

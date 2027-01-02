@@ -101,6 +101,7 @@ import {
   hashRoomKey,
   InMemoryRoomRepository,
 } from './repositories/room-repository.ts'
+import { createGuestApi } from './guest.ts'
 import { roomAccessId } from './repositories/invitation-repository.ts'
 import { type QueueRepository, InMemoryQueueRepository } from './repositories/queue-repository.ts'
 import {
@@ -175,6 +176,7 @@ export type ApiOptions = {
   trackPlayRepo?: TrackPlayRepository
   roomRepo?: RoomRepository
   queueRepo?: QueueRepository
+  resolveGuestTrack?: (title: string, artist: string) => Promise<RoomTrack | null>
   roomTrackRepo?: RoomTrackRepository
   djRepo?: DjRepository
   profileRepo?: ProfileRepository
@@ -866,6 +868,18 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     return Response.json(recommendationSchema.parse(recommendation))
   }
 
+  const guestApi = createGuestApi({
+    rooms: roomRepo,
+    queue: queueRepo,
+    tracks: roomTrackRepo,
+    clock,
+    partyState,
+    resolve: options.resolveGuestTrack,
+    error,
+    queueError,
+    isJson,
+    readJson,
+  })
   return async function api(req: Request): Promise<Response> {
     const url = new URL(req.url)
     const path = url.pathname
@@ -878,6 +892,7 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
     if (isMutating && !isTrustedOrigin(req)) {
       return error(403, 'Untrusted request origin')
     }
+    if (path.startsWith('/api/guest/')) return guestApi(req, url)
     // Before the first await, capture order only. The authorised room ID
     // may come from the owner's latest room instead of a URL parameter.
     const started = suggestions.stamp()
@@ -1731,7 +1746,12 @@ export function createApi(auth: Auth, options: ApiOptions = {}) {
       })
     }
     if (path === '/api/party' && req.method === 'GET') {
-      return Response.json(await partyState(room))
+      const party = await partyState(room)
+      if (isHost && party.requests.length) {
+        const labels = await queueRepo.guestRequests(room.id, room.dj)
+        if (labels.length) party.guestRequests = labels
+      }
+      return Response.json(party)
     }
     if (path === '/api/party' && req.method === 'DELETE') {
       if (!isHost) return error(403, 'Host access required')

@@ -34,7 +34,9 @@ function checkWithdrawal(removed: boolean, addedBy?: string) {
   }
 }
 
+type GuestRequest = { name: string; trackId: string }
 export interface QueueRepository {
+  guestRequests(roomId: string, dj: string): Promise<GuestRequest[]>
   getRequests(roomId: string, dj?: string): Promise<string[]>
   // The DJ's own picks (nobody's request) queued for the room's DJ.
   getDjPicks(roomId: string, dj: string): Promise<string[]>
@@ -105,6 +107,13 @@ export class KnexQueueRepository implements QueueRepository {
     this.db = db
   }
 
+  async guestRequests(roomId: string, dj: string): Promise<GuestRequest[]> {
+    return this.db('queue_items as q')
+      .join('accounts as a', 'a.id', 'q.added_by')
+      .where({ 'q.room_id': roomId, 'q.dj': dj })
+      .whereNull('a.spotify_id')
+      .select('a.name', 'q.track_id as trackId')
+  }
   private async getRequestsTrx(trx: Knex, roomId: string, dj?: string): Promise<string[]> {
     let query = trx('queue_items')
       .where({ room_id: roomId })
@@ -327,6 +336,17 @@ export class InMemoryQueueRepository implements QueueRepository {
 
   constructor(roomRepo?: RoomRepository) {
     this.roomRepo = roomRepo
+  }
+
+  async guestRequests(roomId: string, dj: string) {
+    const result: GuestRequest[] = []
+    for (const item of this.items.get(roomId) ?? []) {
+      if (item.dj !== dj || !item.addedBy) continue
+      const account = await this.roomRepo?.guests.accounts.findById(item.addedBy)
+      if (account && account.spotifyId === null)
+        result.push({ name: account.name, trackId: item.trackId })
+    }
+    return result
   }
 
   async getRequests(roomId: string, dj?: string): Promise<string[]> {

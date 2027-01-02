@@ -68,10 +68,16 @@ Status: 🟢 Complete
 Status: 🟡 In Progress
 
 - Step: G1
-  Status: ⏳ In Progress
+  Status: 🧪 Testing
   Implementation action: Deliver the migration, guest admission, room permissions, live chat, DJ requests and invite screen together on `plan/guest-access/phase-1-G1-join` in one PR. Update README, product and design guidance. Coordinate changes to the room page, server and migration order with concurrent work.
   Verification action: Start with failing denial tests. Cover the threat model, allowed actions, transition table, stale results, cleanup and migrations on empty and populated isolated databases. Run `npm run check` and `npm run test:e2e`. Verify desktop, phone, keyboard, focus and reduced motion. Require independent review and owner approval at the latest head.
-  Evidence: _pending_
+  Evidence: Red tests at `c7647f3` covered admission, guest rights and the DJ provider payload. The owner confirmed a guest-first invite and authorised G1 security commits on 2 January 2027. Waiting for checks at the final head and independent review. Remote CI remains disabled. The G0 exception does not cover G1.
+
+### G1 implementation notes
+
+The API handles named sessions in `api/src/guest.ts` before Spotify account initialisation. Each tab stores a room and a public guest ID after joining. Its separate cookie is scoped to that guest’s API path. The server checks the hashed key, room, membership, invitation and time. The same check protects chat. The host sees the guest label beside their request. In-process limits count joins by immediate peer and invitation, and lookups and chat by guest and room.
+
+Migration 0026 stores the guest credential and the earliest eligible context on each conversational reply. A shared answer cannot use chat earlier than the latest active admission. A tie in milliseconds is excluded. Playlist evidence stays out of these answers. Guest playback, previews and personal libraries remain unavailable to named guests. Rollback instructions are in the [README](../../README.md).
 
 Acceptance requires a Spotify host and a fresh browser with no Spotify session. The host shares an invite. The guest joins by name without an OAuth redirect, exchanges messages with the host, asks the DJ for a song and adds it once. Check the stored requester ID against the guest account and confirm the host sees the attributed request. Reload preserves access. Leaving or losing access stops reading, sending and requesting, including on open sockets. No other room, private data, playback or host controls become available. Repeat the existing Spotify guest journey and confirm it still works.
 

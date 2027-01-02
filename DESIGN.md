@@ -9,6 +9,12 @@ When guidance conflicts, follow this order: the owner's explicit instruction, th
 - **Marketing site:** `design-taste-frontend` leads (agreed 28 December 2026).
 - **App:** `impeccable` leads. **Open:** the app's system is not yet recorded here; the owner's chosen direction is the I2 concept (aubergine base, lavender chat, album-tinted now playing).
 
+## App invitations
+
+Keep the room link on the existing welcome screen. Guests see the display name field, a short explanation of who sees the name and how chat is used, then **Join as guest** in amber. **Continue with Spotify** sits beneath it. Keep errors near the field and preserve the name on retry.
+
+Use the existing lavender room chat for named guests. Show their guest label, the DJ, current song and expandable **Coming up** alongside chat on desktop and above it on phones. Keep **Leave party** visible. Reuse the DJ mention and song buttons. Show confirmation after a request reaches the queue. Leave out account navigation and playback controls.
+
 ## Brand (shared by the app and the site)
 
 The brand guide is the source for colour values, type and logo use: [`brand/README.md`](brand/README.md) (v1.1). In short:

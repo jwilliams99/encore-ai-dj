@@ -1,3 +1,4 @@
+import { GUEST_LOOKUPS_PER_MINUTE } from '@encore/contracts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -8,6 +9,7 @@ import { InMemoryRoomRepository, KnexRoomRepository } from './repositories/room-
 import { KnexQueueRepository } from './repositories/queue-repository.ts'
 import { KnexRoomTrackRepository } from './repositories/room-track-repository.ts'
 import { KnexAccountRepository } from './repositories/account-repository.ts'
+import { KnexChatMessageRepository } from './repositories/chat-message-repository.ts'
 import { hashSecret } from './repositories/crypto.ts'
 import type { Knex } from 'knex'
 
@@ -144,7 +146,7 @@ test('guest credentials, attribution and rollback keep user data separate', asyn
   try {
     await root.schema.createSchema(schema)
     await db.migrate.latest()
-    const { join, room, advance } = await fixture(db)
+    const { join, room, advance, rooms } = await fixture(db)
     const { guestId, cookie, call } = await join()
     const key = cookie.split('=')[1]
     const credential = await db('guest_sessions').where({ account_id: guestId }).first()
@@ -162,12 +164,50 @@ test('guest credentials, attribution and rollback keep user data separate', asyn
       (await db('queue_items').where({ room_id: room.id })).map((row) => row.added_by),
       [guestId],
     )
+    const attributed = await new KnexQueueRepository(db).guestRequests(room.id, room.dj)
+    assert.equal(attributed.length, 1)
+    assert.equal(attributed[0].trackId, track.id)
+    assert.match(attributed[0].name, /Ana · Guest/)
+    const since = Number(credential.joined_at) + 1
+    assert.equal(await rooms.guests.latest(room.id, since), since - 1)
+    const history = new KnexChatMessageRepository(db)
+    const message = {
+      id: 'eligible',
+      roomId: room.id,
+      sender: 'dj' as const,
+      senderId: room.dj,
+      senderName: room.dj,
+      text: 'eligible',
+      dj: room.dj,
+      mentions: [],
+      createdAt: new Date(since).toISOString(),
+      contextSince: since,
+    }
+    await history.create(message)
+    await history.create({
+      ...message,
+      id: 'delayed',
+      contextSince: 0,
+      createdAt: new Date(since + 1).toISOString(),
+    })
+    await history.create({
+      ...message,
+      id: 'previous',
+      dj: 'Previous',
+      createdAt: new Date(since + 2).toISOString(),
+    })
+    const visible = await history.findByRoom(room.id, { dj: room.dj, guestSince: since, limit: 1 })
+    assert.deepEqual(
+      visible.map((m) => m.id),
+      ['eligible'],
+    )
     advance()
     assert.equal((await call()).status, 401)
     assert.equal((await db('guest_sessions')).length, 0)
     await db.migrate.down()
     assert.equal(await db.schema.hasTable('guest_sessions'), false)
     await db.migrate.latest()
+    assert.equal((await db('chat_messages')).length, 3)
     assert.equal((await db('queue_items')).length, 1)
     assert.equal((await db('sign_in_events')).length, 1)
   } finally {
@@ -175,4 +215,45 @@ test('guest credentials, attribution and rollback keep user data separate', asyn
     await root.schema.dropSchemaIfExists(schema, true)
     await root.destroy()
   }
+})
+
+test('closed rooms and replaced invitations cannot admit a late guest or reuse an old session', async () => {
+  for (const action of ['close', 'replace', 'expire']) {
+    const { rooms, room, advance, join } = await fixture()
+    const guest = await join()
+    const invitation = await rooms.invitations.findValidInvitation(invite, Date.now())
+    assert.ok(invitation)
+    const before = await rooms.invitations.findMembershipsByRoom(room.id, Date.now())
+    assert.ok(before.some((m) => m.accountId === guest.guestId))
+    if (action === 'close') await rooms.delete(room.id)
+    if (action === 'replace') {
+      await rooms.invitations.revokeByRoom(room.id)
+      await rooms.invitations.createInvitation(room.id, 'y'.repeat(32), Date.now() + 60000)
+    }
+    if (action === 'expire') advance()
+    assert.equal(
+      await rooms.guests.admit(invitation, 'Late', 'unissued', () =>
+        action === 'expire' ? invitation.expiresAt : Date.now(),
+      ),
+      null,
+    )
+    for (const res of [await guest.call(), await guest.call('requests', song)])
+      assert.equal(res.status, action === 'expire' ? 401 : 403)
+  }
+})
+
+test('stale and invalid requests spend no catalogue budget and repeated lookups stop at the limit', async () => {
+  let calls = 0
+  const { join } = await fixture(undefined, async () => {
+    calls++
+    return { ...track, uri: 'spotify:track:other' }
+  })
+  const guest = await join()
+  assert.equal((await guest.call('requests', { ...song, revision: 0 })).status, 409)
+  assert.equal((await guest.call('requests', { ...song, addedBy: 'owner' })).status, 400)
+  assert.equal(calls, 0)
+  for (let i = 0; i < GUEST_LOOKUPS_PER_MINUTE; i++)
+    assert.equal((await guest.call('requests', song)).status, 422)
+  assert.equal((await guest.call('requests', song)).status, 429)
+  assert.equal(calls, GUEST_LOOKUPS_PER_MINUTE)
 })

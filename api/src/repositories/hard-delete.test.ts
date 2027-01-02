@@ -8,6 +8,10 @@ import { fileURLToPath } from 'node:url'
 // (owner direction, 28 December 2026). A hard delete is allowed only where
 // listed here, with the reason.
 const ALLOWED_HARD_DELETES: Record<string, { count: number; reason: string }> = {
+  'repositories/guest-session-repository.ts': {
+    count: 2,
+    reason: 'Leave and expiry remove guest credentials. Accounts and sign-in events remain.',
+  },
   'repositories/session-repository.ts': {
     count: 2,
     reason:

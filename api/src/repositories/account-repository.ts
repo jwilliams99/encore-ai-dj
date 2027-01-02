@@ -19,6 +19,9 @@ export class KnexAccountRepository implements AccountRepository {
     this.db = db
   }
 
+  async createGuest(account: { id: string; name: string }) {
+    await this.db('accounts').insert(account)
+  }
   async upsertBySpotifyId(spotifyId: string, name: string): Promise<Account> {
     const id = randomBytes(16).toString('base64url')
     const [row] = await this.db('accounts')
@@ -50,6 +53,9 @@ export class KnexAccountRepository implements AccountRepository {
 
 export class InMemoryAccountRepository implements AccountRepository {
   private readonly accounts = new Map<string, Account>()
+  async createGuest(account: { id: string; name: string }) {
+    this.accounts.set(account.id, { ...account, spotifyId: null })
+  }
   private readonly bySpotify = new Map<string, string>()
 
   async upsertBySpotifyId(spotifyId: string, name: string): Promise<Account> {
