@@ -16,6 +16,8 @@ The logger masks credentials by key and token shape. The conversational DJ filte
 
 The approved extension reuses the local scanner script, npm scripts, Git hooks and Node guards in `tools/guards/`. The old `scan:secrets` catches errors and succeeds. Neither the local hooks nor the shared check command enforce Python checks. Share one local check command across commits and pushes. Use an isolated Python environment for the three brand scripts. Check the scanner exit codes in a disposable Git index without any live inputs.
 
+The repository has an npm workspace lockfile and two pinned requirements files under `brand/`. It has no version update configuration. Reuse the Node guard pattern and YAML reader from `tools/guards/compose.test.mjs` to check the public Dependabot configuration for both ecosystems.
+
 ### Threat model
 
 Treat local XML inputs as untrusted at the parser boundary. Reject document type declarations and entity processing before writing derived files. Verify both scripts with harmless declarations in temporary fixtures, plus normal assets. This does not make arbitrary SVG safe to render. Keep the existing trust boundary for reviewed master paths and native renderers. Never print scanner matches or store credentials in source. Do not change runtime authentication, grants, application data, cloud resources, CI settings, detection rules or Git history. Report full-history and current-file results separately under [#291](https://github.com/jwilliams99/encore-ai-dj/issues/291).
@@ -23,6 +25,8 @@ Treat local XML inputs as untrusted at the parser boundary. Reject document type
 The local checks follow the secrets and dependency controls in `SECURITY_BY_DEFAULT.md`. Run `scripts/test-tracked-secrets.sh` from a checkout with `origin/main` fetched. It scans the full Git index and changed files offline in temporary read-only Docker mounts. The separate history check still applies. The logger generates database URLs with random passwords on a reserved domain and checks the exact redacted output. No test contacts that domain.
 
 The hooks execute project code and pinned development tools in a trusted checkout. Keep scanner containers offline with read-only copies of tracked files. Never send candidate credentials for verification. Fail on a missing scanner, a non-zero scanner exit, a missing comparison base or a broken Python check. The checks require local Docker and Python tooling. Install only the declared tool versions in an isolated environment. Keep remote CI disabled.
+
+Dependabot will propose dependency updates against the default branch. Treat version changes as untrusted until reviewed. Keep automatic merging off and require the same verification as other changes. Triage critical fixes within 72 hours and high fixes within seven days. This adds no secrets or repository permissions and makes no changes to GitHub security or CI settings.
 
 ### Baseline at ba46401
 
@@ -53,8 +57,8 @@ Status: 🟡 In Progress
 
 - Step: S1 — `plan/security/phase-1-S1-scanner-findings`\
   Status: ⏳ In Progress\
-  Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Enforce secret scanning and the brand quality and regression checks in the local hooks and shared command. Keep the scope separate from MI.\
-  Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed. Prove failure propagation, staged input isolation and a successful local hook. Run Black, isort, Ruff and mypy against the brand scripts.\
+  Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Enforce secret scanning and the brand quality and regression checks in the local hooks and shared command. Configure Dependabot version updates for the npm workspace and brand Python tools. Keep the scope separate from MI.\
+  Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed. Prove failure propagation, staged input isolation and a successful local hook. Run Black, isort, Ruff and mypy against the brand scripts. Test the manifest locations and daily schedule. Verify live update activity separately after merge.\
   Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Initial verification covers `cd18abe`. The approved extension addresses the local checks from the [first review](https://github.com/jwilliams99/encore-ai-dj/pull/395#pullrequestreview-6570863948). The changed head needs fresh review. Remote CI remains disabled. The [PR #395 exception](../../README.md#temporary-exception-for-pr-395) applies only to unavailable remote checks through 7 January 2027 Australia/Sydney.
 
 **Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
@@ -96,3 +100,13 @@ The [review of `4d57099`](https://github.com/jwilliams99/encore-ai-dj/pull/395#i
 - Requires re-approval: yes
 - Re-approved by: Jason Williams
 - Re-approved date: 2027-01-02 12:12 Australia/Sydney
+
+- Date: 2027-01-02 12:28 Australia/Sydney
+- Recorded by: Codex S1 implementer
+- Deviation: Add a tested Dependabot configuration to S1 for the root npm workspace and Python dependencies in `brand/`.
+- Reason: The project has no automated version update configuration for the new Python dependency surface or the existing npm workspace.
+- Impact: GitHub can open version update PRs after the configuration reaches the default branch. No CI, GitHub settings, automatic merge or deployment changes.
+- Remedy: Check both ecosystems every day. Apply critical fixes within 72 hours and high fixes within seven days. Use the normal review and merge process.
+- Requires re-approval: yes
+- Re-approved by: Jason Williams
+- Re-approved date: 2027-01-02 12:28 Australia/Sydney
