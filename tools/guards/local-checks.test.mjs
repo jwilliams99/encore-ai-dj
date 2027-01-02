@@ -28,8 +28,7 @@ function fixture(t) {
   git('add', '--', 'example file', '.gitleaks.toml')
   writeFileSync(sample, 'unstaged')
   writeFileSync(join(cwd, '.env'), 'private')
-  // Emulate the external executables only. Check the actual files offered for scanning.
-  writeFileSync(join(cwd, 'gitleaks'), '#!/bin/sh\nexit 42\n', { mode: 0o755 })
+  // Stub Docker and check the actual files offered to each scanner.
   writeFileSync(
     join(cwd, 'docker'),
     `#!/bin/sh

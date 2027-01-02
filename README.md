@@ -116,9 +116,14 @@ On 31 December 2026 Jason Williams authorised an exception for unavailable remot
 ### Historical Gitleaks matches for S1 and F1.1
 
 Jason Williams owns a temporary exception through 7 January 2027 (Australia/Sydney) for the [eleven reviewed test and documentation matches](docs/ai-planning/encore_security_scanner_findings.md#historical-scan-decision) in Git history. It applies only to the S1 security branch and Phase 11.1. Keep full scans enabled and compare every historical result with the recorded location and rule. Current files and new commits must pass. Any other match, confirmed exposure or expiry blocks publication. CI remains disabled. This decision grants no other exception or merge approval.
+
 ### Temporary exception for PR #397
 
 On 31 December 2026 Jason Williams approved an exception for [PR #397](https://github.com/jwilliams99/encore-ai-dj/pull/397), which documents [guest access](docs/ai-planning/guest_access.md). Jason Williams owns it until 7 January 2027 Australia/Sydney. It covers only disabled remote CI and the 11 existing [historical scan matches](https://github.com/jwilliams99/encore-ai-dj/issues/291). Record the local checks and scans on the exact head. Any failed local check outside this exception or new finding blocks merge. Independent review and the owner’s GitHub merge approval remain required. The exception excludes implementation and deployment.
+
+### Temporary exception for PR #395
+
+On 2 January 2027 Jason Williams authorised an exception for unavailable remote checks on [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) only. He owns it through 7 January 2027 (Australia/Sydney). CI stays disabled. Record local checks and security scans against the exact PR head. A failed local check or a new finding still blocks merge. The [historical Gitleaks decision](#historical-gitleaks-matches-for-s1-and-f11) remains separate. Independent review and subsequent owner approval on GitHub are still required. This exception grants no merge or deployment authority.
 
 ### Verify on the host
 
@@ -133,7 +138,7 @@ npm run test:e2e   # browser checks (requires a Playwright browser)
 
 The pre-commit hook and `npm run check` both run `npm run check:local`. It checks the Git index with Gitleaks, runs TruffleHog offline on indexed files changed since the common ancestor with `origin/main`, then checks formatting, lint, types and brand assets in the working tree. The secret checks exclude untracked files and unstaged edits. Keep running full-history checks separately. A missing scanner or failed check stops the command.
 
-Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests and the asset verifier. No native renderer is needed for verification.
+Run `npm run check:brand` for Black, isort, Ruff, mypy, the XML regression tests and the asset verifier. No native renderer is needed for verification. Before re-enabling CI, check that the runner provides `uv`, Python 3.14, Docker and the Git history needed for these checks.
 
 `npm run check` also runs the repository guards in `tools/guards/`. They check plan governance in `docs/ai-planning/`, look for conflict markers and machine paths in tracked files, and confirm compose publishes only on loopback. ESLint enforces workspace boundaries and parameterised raw SQL. `AGENTS.md` lists each rule beside the check that enforces it.
 

@@ -55,7 +55,7 @@ Status: 🟡 In Progress
   Status: ⏳ In Progress\
   Implementation action: Harden the brand XML and SVG readers, replace credential-shaped examples and restore the missing README separator inherited from #392. Enforce secret scanning and the brand quality and regression checks in the local hooks and shared command. Keep the scope separate from MI.\
   Verification action: Demonstrate failing script tests and baseline scans, then run the brand checks, logger, DJ and room tests, both secret scanners, Semgrep, dependency audits and `npm run check` with isolated PostgreSQL. Verify no generated asset or production code changed. Prove failure propagation, staged input isolation and a successful local hook. Run Black, isort, Ruff and mypy against the brand scripts.\
-  Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Initial verification covers `cd18abe`. The approved extension addresses the local checks from the [first review](https://github.com/jwilliams99/encore-ai-dj/pull/395#pullrequestreview-6570863948). The changed head needs fresh review. Remote CI is disabled and remains outstanding.
+  Evidence: [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395) is open for review. Initial verification covers `cd18abe`. The approved extension addresses the local checks from the [first review](https://github.com/jwilliams99/encore-ai-dj/pull/395#pullrequestreview-6570863948). The changed head needs fresh review. Remote CI remains disabled. The [PR #395 exception](../../README.md#temporary-exception-for-pr-395) applies only to unavailable remote checks through 7 January 2027 Australia/Sydney.
 
 **Merge boundary** — One security PR. Publication requires passing checks or an explicitly documented decision for the exact inherited results. Review and owner approval remain separate. No deployment.
 
@@ -71,6 +71,10 @@ Status: 🟡 In Progress
 
 At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned success from npm and the pre-commit hook was missing. Both guards passed after wiring the hook and shared command. They exercise both scanners with an isolated index, a file containing a space, an unstaged edit and an untracked local settings file. The brand checks passed Black, isort, Ruff, mypy, the XML tests and the original verifier. The pinned development dependency audit reported only the existing Pillow advisory. At `23efb5d` both full runs stopped with 786 of 787 tests passing. The existing gate test looked only for a direct lint command. The updated test requires the shared local command first, verifies both lint and secret scanning inside it and still requires duplication scanning in the full command. The final push check and review status belong on the PR.
 
+### Review remediation on 2 January 2027
+
+The [review of `4d57099`](https://github.com/jwilliams99/encore-ai-dj/pull/395#issuecomment-8247236141) identified a missing README separator after the merge of `main`. At that head `npm run format:check` failed on the root README. Preserve both plans and separate their headings. Restore the generator options and key handling notes for [#400](https://github.com/jwilliams99/encore-ai-dj/issues/400) without a credential example. Document the existing pre-commit hook and remove the unused stand-alone scanner stub. Check the generator in dry-run mode only. Record the exact new head, local checks, scans and fresh independent review on the PR.
+
 ## Deviations
 
 - Date: 2026-12-31 16:53 Australia/Sydney
@@ -82,3 +86,13 @@ At `d7f7f92` the two new guards failed. A simulated scanner exit of 42 returned 
 - Requires re-approval: yes
 - Re-approved by: Jason Williams
 - Re-approved date: 2026-12-31 16:53 Australia/Sydney
+
+- Date: 2027-01-02 12:12 Australia/Sydney
+- Recorded by: Codex S1 implementer
+- Deviation: Apply a dated exception only to unavailable remote checks for [PR #395](https://github.com/jwilliams99/encore-ai-dj/pull/395). Jason Williams owns it through 7 January 2027 (Australia/Sydney).
+- Reason: The owner directed that CI remain disabled. Remote verification is unavailable.
+- Impact: S1 only. The historical match decision is separate. No local failures, new findings, other PRs, workflow changes, merge or deployment are covered.
+- Remedy: Run and record the full local suite and security checks on the exact head. Keep independent review and subsequent owner merge approval mandatory. If the exception expires before merge, the outstanding remote checks block again.
+- Requires re-approval: yes
+- Re-approved by: Jason Williams
+- Re-approved date: 2027-01-02 12:12 Australia/Sydney
