@@ -6,6 +6,7 @@ Read `README.md`, `docs/README.md` and the active plan in `docs/ai-planning/` be
 
 These rules fail `npm run check`, a lint or a git hook. Don't restate them in prose; fix the code until the check passes. Run `npm run hooks:install` once per clone.
 
+- The pre-commit hook runs `npm run check:local` (secret scans, format, lint, typecheck and brand checks). See `.githooks/pre-commit` and the [host setup](README.md#verify-on-the-host).
 - Every branch push is preceded by a clean `npm run check` (format, lint, typecheck, duplication, all tests, both builds); deletions and tag pushes skip it: `.githooks/pre-push`, `tools/guards/pre-push.mjs`.
 - Commits are `type(scope): description` with a `NO-TICKET` trailer: `.githooks/commit-msg`, `tools/guards/commit-message.mjs`. Bodies are factual bullet points (not checked).
 - No conflict markers, and no machine paths in any tracked file (the repository is public): `tools/guards/repo-text.test.mjs`.
@@ -16,7 +17,7 @@ These rules fail `npm run check`, a lint or a git hook. Don't restate them in pr
 - OAuth tokens are AES-256-GCM encrypted at rest and session rows hold `sha256(key)` only, as tested for the session repository: `api/src/repositories/repositories.test.ts`. New credential storage needs its own test.
 - User-generated data, telemetry and chat logs are kept forever: deletes are soft, and soft-deleted tables are read through `live()`. Sessions are credentials, not data: sign-out and expiry remove them, and each sign-in is kept as telemetry (`sign_in_events`). Any other hard delete fails: `api/src/repositories/hard-delete.test.ts`, `live.test.ts`, `soft-delete.test.ts`.
 - The app publishes on `127.0.0.1` only; Redis publishes nothing: `tools/guards/compose.test.mjs`.
-- Concerts and Merch answer as `coming_soon` stubs; every route needs a Spotify-registered session: `api/src/api.test.ts`.
+- Concerts and Merch answer as `coming_soon` stubs; both stubs require a Spotify-registered session: `api/src/api.test.ts`.
 - No copy-pasted blocks: `jscpd` in `npm run check`.
 
 ## Start of work
@@ -32,7 +33,7 @@ These rules fail `npm run check`, a lint or a git hook. Don't restate them in pr
 - Domain and protocol limits live in `shared/src/index.ts` and are imported by name. Never inline a limit, timeout or cap in a route or handler.
 - Keep Concerts and Merch as stubs: no ticketing or commerce.
 - Keep private listening history separate from party context. Share only the selected, permitted evidence.
-- Every host and invited guest registers through Spotify sign-in. A separate music data connection may supply permitted AI evidence. Never bypass registration, including for the sample party.
+- Hosts and personal account features require Spotify sign-in. A valid invitation may register a named guest for that room only, with access to room display, chat and song requests. Guest access ends on leaving, expiry, revocation, replacement or room closure. Never grant host, playback or personal account access through an invitation. Keep the sample party protected and separate music data consent unchanged.
 
 ## Data invariants needing judgement
 

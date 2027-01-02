@@ -1,5 +1,6 @@
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { MAX_CUSTOM_DJS_PER_ACCOUNT } from '@encore/contracts'
 import { getDb, closeDb } from '../db/connection.ts'
 import { KnexAccountRepository } from './account-repository.ts'
@@ -515,11 +516,13 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
   try {
     const account = await repoCreateAccount(accountRepo, 'sp-room-user', 'Room User')
 
+    const hostKey = randomUUID()
+    const guestKey = randomUUID()
     const room = await roomRepo.create({
       id: 'room-' + Date.now(),
       ownerId: account.id,
-      hostKey: 'hk-secret-1234',
-      guestKey: 'gk-invite-1234',
+      hostKey,
+      guestKey,
       dj: 'Rusty',
       currentTrack: null,
       revision: 1,
@@ -533,10 +536,10 @@ test('RoomRepository persists an idle room with hashed keys, updates the track a
     // Verify raw credentials are NEVER stored at rest in PostgreSQL
     const rawRow = await db('rooms').where({ id: room.id }).first()
     assert.ok(rawRow)
-    assert.notEqual(rawRow.host_key, 'hk-secret-1234')
-    assert.equal(rawRow.host_key, hashRoomKey('hk-secret-1234'))
-    assert.notEqual(rawRow.guest_key, 'gk-invite-1234')
-    assert.equal(rawRow.guest_key, hashRoomKey('gk-invite-1234'))
+    assert.notEqual(rawRow.host_key, hostKey)
+    assert.equal(rawRow.host_key, hashRoomKey(hostKey))
+    assert.notEqual(rawRow.guest_key, guestKey)
+    assert.equal(rawRow.guest_key, hashRoomKey(guestKey))
 
     // Lookup active by owner (host authority recovery)
     const ownerRooms = await roomRepo.findActiveByOwner(account.id)

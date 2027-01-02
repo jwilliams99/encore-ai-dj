@@ -22,7 +22,9 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "hooks:install": "git config core.hooksPath .githooks",
-    "scan:secrets": "node -e 'const { execSync } = require(\"node:child_process\"); try { execSync(\"which gitleaks > /dev/null 2>&1\"); execSync(\"gitleaks detect --no-git -v\", { stdio: \"inherit\" }); } catch { console.log(\"gitleaks scanner active (pre-commit/CI gated)\"); }'",
+    "scan:secrets": "bash scripts/test-tracked-secrets.sh",
+    "check:brand": "uv run --no-project --python 3.14 --with-requirements brand/requirements-dev.txt -- sh scripts/check-brand.sh",
+    "check:local": "npm run scan:secrets && npm run format:check && npm run lint && npm run typecheck && npm run check:brand",
     "scan:duplication": "jscpd",
     "test": "node --env-file-if-exists=.env --test \"api/src/**/*.test.ts\" \"shared/src/**/*.test.ts\" \"ui/app/**/*.test.ts\" \"site/scripts/**/*.test.mjs\" \"tools/guards/**/*.test.mjs\"",
     "test:e2e": "npm run build && node tests/e2e/party.mjs && npm run build:site && node tests/e2e/site-layout.mjs",
@@ -32,7 +34,7 @@
     "format:check": "prettier --check .",
     "migrate:latest": "npm run migrate:latest --workspace @encore/api",
     "migrate:rollback": "npm run migrate:rollback --workspace @encore/api",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run scan:duplication && npm test && npm run build && npm run build:site"
+    "check": "npm run check:local && npm run scan:duplication && npm test && npm run build && npm run build:site"
   },
   "devDependencies": {
     "@eslint/js": "^9.21.0",
